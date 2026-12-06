@@ -21,7 +21,7 @@ export type DamageOutcome = "Hit" | "Dodged" | "Parried" | "Blocked" | "GuardBro
 
 type StaggerHandler = (targetModel: Model, duration: number, fromPos: Vector3?) -> ()
 type ParryResetHandler = (player: Player) -> ()
-type DamageDealtHandler = (targetModel: Model, sourceModel: Model?, amount: number) -> ()
+type DamageDealtHandler = (targetModel: Model, sourceModel: Model?, amount: number, isHeavy: boolean?) -> ()
 type PlayerHitHandler = (player: Player, sourceModel: Model?) -> ()
 
 local DamageService = {}
@@ -180,7 +180,7 @@ function DamageService.ApplyDamage(
 	hum:TakeDamage(clamped)
 
 	for _, fn in damageDealtHandlers do
-		fn(targetModel, sourceModel, clamped)
+		fn(targetModel, sourceModel, clamped, heavy)
 	end
 
 	-- Apply knockback directly on server for NPCs (skip Test Dummies so they stay anchored in yard!)
@@ -189,7 +189,7 @@ function DamageService.ApplyDamage(
 			root.AssemblyLinearVelocity = kbDir * kbPower + Vector3.new(0, if heavy then 10 else 6, 0)
 		end
 		local enemyState = targetModel:GetAttribute("EnemyState")
-		if enemyState ~= "Staggered" and hum.Health > 0 then
+		if enemyState ~= "Staggered" and enemyState ~= "Hitstun" and hum.Health > 0 then
 			targetModel:SetAttribute("EnemyFlinchT", now)
 		end
 	end

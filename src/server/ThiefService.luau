@@ -31,7 +31,7 @@ local R6_L = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
 
 local ThiefService = {}
 
-type EnemyState = "Idle" | "Alert" | "Chase" | "Attack" | "Recover" | "Staggered" | "Return" | "Dead"
+type EnemyState = "Idle" | "Alert" | "Chase" | "Attack" | "Recover" | "Hitstun" | "Staggered" | "Return" | "Dead"
 
 type ThiefAgent = {
 	def: EnemyConfig.EnemyDef,
@@ -56,6 +56,10 @@ type ThiefAgent = {
 	lungeApplied: boolean,
 	hitIndex: number,
 	recoverUntil: number,
+	hitstunUntil: number,
+	hitstunChainCount: number,
+	lastHitstunAt: number,
+	hitstunImmuneUntil: number,
 	staggerUntil: number,
 	nextMoveCmdAt: number,
 	nextWanderAt: number,
@@ -555,6 +559,10 @@ local function spawnThief(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		lungeApplied = false,
 		hitIndex = 0,
 		recoverUntil = 0,
+		hitstunUntil = 0,
+		hitstunChainCount = 0,
+		lastHitstunAt = -math.huge,
+		hitstunImmuneUntil = 0,
 		staggerUntil = 0,
 		nextMoveCmdAt = 0,
 		nextWanderAt = os.clock() + rng:NextNumber(2.0, 5.5),
@@ -631,6 +639,22 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			agent.comboCooldownUntil = now + 0.55
 			setEnemyState(agent, "Recover")
 			setEnemyAnim(agent.model, "Thief_Idle", 1, true)
+		end
+		return
+	end
+
+	-- Hitstun state (brief micro-stun on incoming hits: locks movement & cancels current attack for ~280-420ms, NOT full stagger!)
+	if agent.state == "Hitstun" then
+		if now >= agent.hitstunUntil then
+			hum.AutoRotate = true
+			agent.nextMoveCmdAt = 0
+			if agent.target and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
+				setEnemyState(agent, "Chase")
+				setEnemyAnim(agent.model, "Thief_Run", 1, true)
+			else
+				setEnemyState(agent, "Idle")
+				setEnemyAnim(agent.model, "Thief_Idle", 1, true)
+			end
 		end
 		return
 	end
@@ -883,6 +907,51 @@ function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos
 	end
 end
 
+-- Brief micro-stun when a Thief takes a hit (cancels current swing & halts AI for ~280-420ms, without full Stagger/Poise Break)
+local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boolean)
+	if agent.state == "Dead" or agent.state == "Staggered" or agent.humanoid.Health <= 0 or not agent.model.Parent then
+		return
+	end
+	local now = os.clock()
+
+	-- Aggro the attacker immediately if Thief was idle/returning
+	if attacker and not agent.target then
+		local char = attacker.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if hrp and hrp:IsA("BasePart") and not WorldZones.IsSafePosition(hrp.Position) then
+			agent.target = attacker
+		end
+	end
+
+	-- Brief anti-infinite-stunlock poise grace after taking hitstunChainMax consecutive hitstuns
+	if now < agent.hitstunImmuneUntil then
+		return
+	end
+	if (now - agent.lastHitstunAt) > agent.def.hitstunChainWindow then
+		agent.hitstunChainCount = 0
+	end
+	agent.hitstunChainCount += 1
+	agent.lastHitstunAt = now
+	if agent.hitstunChainCount >= agent.def.hitstunChainMax then
+		agent.hitstunChainCount = 0
+		agent.hitstunImmuneUntil = now + agent.def.hitstunImmuneDuration
+	end
+
+	local dur = if isHeavy then agent.def.heavyHitstunDuration else agent.def.hitstunDuration
+	agent.activeAttack = nil
+	table.clear(agent.attackQueue)
+	releaseToken(agent)
+	agent.model:SetAttribute("EnemyTelegraph", "")
+	agent.humanoid:MoveTo(agent.root.Position)
+	agent.humanoid.AutoRotate = false
+	-- Push next attack back slightly so Thief cannot insta-swing the millisecond hitstun ends
+	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + dur + 0.14)
+	agent.hitstunUntil = math.max(agent.hitstunUntil, now + dur)
+
+	setEnemyState(agent, "Hitstun")
+	setEnemyAnim(agent.model, "Thief_HitFlinch", 0.95, false)
+end
+
 function ThiefService.Start()
 	if started then
 		return
@@ -890,7 +959,7 @@ function ThiefService.Start()
 	started = true
 
 	DamageService.RegisterStaggerHandler(ThiefService.ApplyStagger)
-	DamageService.RegisterDamageDealtHandler(function(targetModel: Model, sourceModel: Model?, amount: number)
+	DamageService.RegisterDamageDealtHandler(function(targetModel: Model, sourceModel: Model?, amount: number, isHeavy: boolean?)
 		local agent = agentByModel[targetModel]
 		if not agent or not sourceModel then
 			return
@@ -899,6 +968,7 @@ function ThiefService.Start()
 		if attacker then
 			agent.contributors[attacker] = (agent.contributors[attacker] or 0) + amount
 		end
+		applyHitstun(agent, attacker, isHeavy == true)
 	end)
 
 	Players.PlayerRemoving:Connect(function(p: Player)
