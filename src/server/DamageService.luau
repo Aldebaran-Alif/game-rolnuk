@@ -21,10 +21,14 @@ export type DamageOutcome = "Hit" | "Dodged" | "Parried" | "Blocked" | "GuardBro
 
 type StaggerHandler = (targetModel: Model, duration: number, fromPos: Vector3?) -> ()
 type ParryResetHandler = (player: Player) -> ()
+type DamageDealtHandler = (targetModel: Model, sourceModel: Model?, amount: number) -> ()
+type PlayerHitHandler = (player: Player, sourceModel: Model?) -> ()
 
 local DamageService = {}
 local staggerHandlers: { StaggerHandler } = {}
 local parryResetHandlers: { ParryResetHandler } = {}
+local damageDealtHandlers: { DamageDealtHandler } = {}
+local playerHitHandlers: { PlayerHitHandler } = {}
 
 function DamageService.RegisterStaggerHandler(fn: StaggerHandler)
 	table.insert(staggerHandlers, fn)
@@ -32,6 +36,14 @@ end
 
 function DamageService.RegisterParryResetHandler(fn: ParryResetHandler)
 	table.insert(parryResetHandlers, fn)
+end
+
+function DamageService.RegisterDamageDealtHandler(fn: DamageDealtHandler)
+	table.insert(damageDealtHandlers, fn)
+end
+
+function DamageService.RegisterPlayerHitHandler(fn: PlayerHitHandler)
+	table.insert(playerHitHandlers, fn)
 end
 
 local function getNumberAttr(targetModel: Model, targetPlayer: Player?, attrName: string): number
@@ -69,7 +81,8 @@ function DamageService.ApplyDamage(
 	sourceModel: Model?,
 	knockbackDir: Vector3?,
 	knockbackPower: number?,
-	isHeavy: boolean?
+	isHeavy: boolean?,
+	critKind: string?
 ): DamageOutcome
 	-- Validate finite positive damage
 	if typeof(amount) ~= "number" or amount ~= amount or amount <= 0 or amount >= math.huge then
@@ -98,7 +111,8 @@ function DamageService.ApplyDamage(
 
 	-- 2. Check Perfect Parry timing window (Pilgrammed F parry -> 0 damage + staggers enemy!)
 	local parryUntil = getNumberAttr(targetModel, targetPlayer, CombatConfig.AttrParryUntil)
-	if now <= parryUntil + CombatConfig.ParryGraceSeconds then
+	local parryBonus = getNumberAttr(targetModel, targetPlayer, "StatParryBonus")
+	if now <= parryUntil + CombatConfig.ParryGraceSeconds + parryBonus then
 		-- Consume parry window, grant brief post-parry protection, and reset parry cooldown immediately
 		targetModel:SetAttribute(CombatConfig.AttrParryUntil, 0)
 		local postInvuln = math.max(invulnUntil, now + CombatConfig.ParryPostIFrames)
@@ -146,28 +160,41 @@ function DamageService.ApplyDamage(
 		end
 	end
 
-	-- 4. Normal Hit (apply Stagger punish bonus against staggered enemies)
+	-- 4. Normal Hit (apply Defense flat + DR for players, Stagger punish bonus against staggered enemies)
 	local finalAmount = amount
-	local enemyState = targetModel:GetAttribute("EnemyState")
-	if enemyState == "Staggered" then
-		finalAmount *= CombatConfig.StaggerDamageMult
+	if targetPlayer then
+		local flatDef = getNumberAttr(targetModel, targetPlayer, "StatFlatDef")
+		local dr = math.clamp(getNumberAttr(targetModel, targetPlayer, "StatDR"), 0, 0.85)
+		finalAmount = math.max(1, (finalAmount - flatDef) * (1 - dr))
+		for _, fn in playerHitHandlers do
+			fn(targetPlayer, sourceModel)
+		end
+	else
+		local enemyState = targetModel:GetAttribute("EnemyState")
+		if enemyState == "Staggered" then
+			finalAmount *= CombatConfig.StaggerDamageMult
+		end
 	end
 
 	local clamped = math.max(1, math.floor(finalAmount + 0.5))
 	hum:TakeDamage(clamped)
 
-	-- Apply knockback directly on server for NPCs; players apply knockback on their owning client via CombatFeedback
-	if not targetPlayer then
+	for _, fn in damageDealtHandlers do
+		fn(targetModel, sourceModel, clamped)
+	end
+
+	-- Apply knockback directly on server for NPCs (skip Test Dummies so they stay anchored in yard!)
+	if not targetPlayer and targetModel:GetAttribute("IsTestDummy") ~= true then
 		if kbPower > 0 and kbDir.Magnitude > 0.1 then
 			root.AssemblyLinearVelocity = kbDir * kbPower + Vector3.new(0, if heavy then 10 else 6, 0)
 		end
-		-- Trigger non-interrupting flinch reaction on NPCs unless they are already Staggered or Dead
+		local enemyState = targetModel:GetAttribute("EnemyState")
 		if enemyState ~= "Staggered" and hum.Health > 0 then
 			targetModel:SetAttribute("EnemyFlinchT", now)
 		end
 	end
 
-	combatFeedback:FireAllClients("Hit", targetModel, sourceModel, clamped, kbDir, kbPower, heavy)
+	combatFeedback:FireAllClients("Hit", targetModel, sourceModel, clamped, kbDir, kbPower, heavy, critKind or "Normal")
 	return "Hit"
 end
 

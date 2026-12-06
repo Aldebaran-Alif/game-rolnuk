@@ -12,14 +12,35 @@ local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
 local CombatService = require(script:WaitForChild("CombatService"))
+local DamageService = require(script:WaitForChild("DamageService"))
+local EconomyService = require(script:WaitForChild("EconomyService"))
+local PlayerDataService = require(script:WaitForChild("PlayerDataService"))
+local ProgressionService = require(script:WaitForChild("ProgressionService"))
+local QuestDialogueService = require(script:WaitForChild("QuestDialogueService"))
+local StarterWorldBuilder = require(script:WaitForChild("StarterWorldBuilder"))
+local StatEquipmentService = require(script:WaitForChild("StatEquipmentService"))
 local ThiefService = require(script:WaitForChild("ThiefService"))
+local WorldTravelService = require(script:WaitForChild("WorldTravelService"))
 
+Net.InitAllServerRemotes()
 local movementEvent = Net.GetOrCreateMovementEvent()
-Net.GetOrCreateCombatActionEvent()
-Net.GetOrCreateCombatFeedbackEvent()
-Net.GetOrCreateProjectileFXEvent()
+
+StarterWorldBuilder.BuildAndBind()
+WorldTravelService.Start()
+StatEquipmentService.Start()
+EconomyService.Start()
 ThiefService.Start()
 CombatService.Start()
+ProgressionService.Start()
+QuestDialogueService.Start()
+PlayerDataService.Start()
+
+-- Track enemy-sourced hits on players so 50% carried-Gold death penalty only triggers on combat deaths
+DamageService.RegisterPlayerHitHandler(function(player: Player, sourceModel: Model?)
+	if sourceModel and Players:GetPlayerFromCharacter(sourceModel) == nil then
+		EconomyService.MarkEnemyCombatHit(player)
+	end
+end)
 
 type PlayerMoveState = {
 	timestamps: { number },
@@ -182,9 +203,11 @@ movementEvent.OnServerEvent:Connect(function(player: Player, action: unknown, pa
 		end
 		player:SetAttribute(MovementConfig.AttrSprinting, payload)
 		character:SetAttribute(MovementConfig.AttrSprinting, payload)
+		local bonusWalk = (player:GetAttribute("BonusWalkSpeed") :: number?) or 0
+		local baseWalk = MovementConfig.WalkSpeed + bonusWalk
 		hum.WalkSpeed = if payload
-			then MovementConfig.WalkSpeed * MovementConfig.SprintMultiplier
-			else MovementConfig.WalkSpeed
+			then baseWalk * MovementConfig.SprintMultiplier
+			else baseWalk
 	elseif action == "RollDash" then
 		local clipName = "Roll"
 		if payload ~= nil then

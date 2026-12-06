@@ -15,11 +15,23 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
-PROJECT_DIR = (
-    Path(sys.executable).resolve().parent
-    if getattr(sys, "frozen", False)
-    else Path(__file__).resolve().parent
-)
+def _detect_project_dir() -> Path:
+    base = (
+        Path(sys.executable).resolve().parent
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parent
+    )
+    cur = base
+    for _ in range(4):
+        if (cur / "default.project.json").exists() or (cur / ".git").exists():
+            return cur
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return base
+
+
+PROJECT_DIR = _detect_project_dir()
 DEFAULT_RBXL = Path.home() / "Documents" / "woi.rbxl"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 

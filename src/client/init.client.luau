@@ -20,9 +20,13 @@ local Net = require(Shared:WaitForChild("Net"))
 local KeyframePlayer = require(Shared:WaitForChild("KeyframePlayer"))
 local R6Clips = require(Shared:WaitForChild("R6Clips"))
 local PilgrammedCooldownHud = require(script:WaitForChild("PilgrammedCooldownHud"))
+local PilgrammedMenusController = require(script:WaitForChild("PilgrammedMenusController"))
+local PilgrammedStatusHud = require(script:WaitForChild("PilgrammedStatusHud"))
 local PilgrammedVFX = require(script:WaitForChild("PilgrammedVFX"))
 local GroundSlamVFX = require(script:WaitForChild("GroundSlamVFX"))
-local PilgrammedStatusHud = require(script:WaitForChild("PilgrammedStatusHud"))
+local QuestHudController = require(script:WaitForChild("QuestHudController"))
+local TitleSaveController = require(script:WaitForChild("TitleSaveController"))
+local WorldTravelController = require(script:WaitForChild("WorldTravelController"))
 local CombatClient = require(script:WaitForChild("CombatClient"))
 local EnemyClient = require(script:WaitForChild("EnemyClient"))
 
@@ -30,6 +34,10 @@ local LocalPlayer = Players.LocalPlayer
 local movementEvent = Net.WaitForMovementEvent()
 R6Clips.PreloadAll()
 PilgrammedStatusHud.Start()
+TitleSaveController.Start(PilgrammedStatusHud.ShowToast)
+PilgrammedMenusController.Start(PilgrammedStatusHud.ShowToast)
+WorldTravelController.Start(PilgrammedStatusHud.ShowToast)
+QuestHudController.Start()
 CombatClient.Start()
 EnemyClient.Start()
 GroundSlamVFX.Start()
@@ -67,7 +75,13 @@ local moveEndsAt = -math.huge
 local moveStartedAt = -math.huge
 local moveDir = Vector3.new(0, 0, -1)
 local activeMoverCleanup: (() -> ())? = nil
+local activeDashLV: LinearVelocity? = nil
 local activeDiveLV: LinearVelocity? = nil
+
+local function isUiInputBlocked(): boolean
+	return LocalPlayer:GetAttribute("ActiveSaveSlot") == nil
+		or LocalPlayer:GetAttribute("MenuModalOpen") == true
+end
 
 -- Smooth Wall Climb (LinearVelocity + AlignOrientation)
 local wallClimbRemaining = MovementConfig.WallClimbMaxDuration
@@ -236,8 +250,16 @@ local function applySpeed(humanoid: Humanoid)
 	for _, v in speedMults do
 		mult *= v
 	end
-	humanoid.WalkSpeed = MovementConfig.WalkSpeed * mult
+	local bonusWalk = (LocalPlayer:GetAttribute("BonusWalkSpeed") :: number?) or 0
+	humanoid.WalkSpeed = (MovementConfig.WalkSpeed + bonusWalk) * mult
 end
+
+LocalPlayer:GetAttributeChangedSignal("BonusWalkSpeed"):Connect(function()
+	local _, hum = getCharParts()
+	if hum and hum.Health > 0 then
+		applySpeed(hum)
+	end
+end)
 
 local function setSpeedMult(key: string, value: number?)
 	speedMults[key] = value
@@ -456,6 +478,8 @@ end
 -- ================================================================ Move Actions & Cleanup
 stopActiveRollOrDive = function(notifyDiveEnd: boolean?, playLandVfx: boolean?)
 	local wasDiving = (moveState == "Dive")
+	local savedDiveDir = moveDir
+	activeDashLV = nil
 	activeDiveLV = nil
 	if activeMoverCleanup then
 		local fn = activeMoverCleanup
@@ -465,6 +489,15 @@ stopActiveRollOrDive = function(notifyDiveEnd: boolean?, playLandVfx: boolean?)
 	local char, hum, root = getCharParts()
 	if wasDiving and char then
 		PilgrammedVFX.StopDive(char, playLandVfx == true, root, true)
+		if playLandVfx == true and root then
+			-- Carry gentle forward landing momentum into running so Dive touchdown feels fluid
+			local carrySpeed = MovementConfig.DiveSpeed * 0.40
+			root.AssemblyLinearVelocity = Vector3.new(
+				savedDiveDir.X * carrySpeed,
+				math.min(root.AssemblyLinearVelocity.Y, 0),
+				savedDiveDir.Z * carrySpeed
+			)
+		end
 	end
 	if moveState == "RollDash" or moveState == "Dive" then
 		if hum and hum.Health > 0 then
@@ -659,12 +692,16 @@ local function performGroundRoll(hum: Humanoid, root: BasePart)
 	lv.MaxForce = root.AssemblyMass * 2000
 	lv.Parent = root
 
+	activeDashLV = lv
 	local cleaned = false
 	local function cleanup()
 		if cleaned then
 			return
 		end
 		cleaned = true
+		if activeDashLV == lv then
+			activeDashLV = nil
+		end
 		if lv.Parent then
 			lv:Destroy()
 		end
@@ -674,7 +711,8 @@ local function performGroundRoll(hum: Humanoid, root: BasePart)
 	end
 	activeMoverCleanup = cleanup
 
-	playLocalOneShot(clipName, 1.0)
+	local clipSpd = if clipName == "Roll" then 1.14 else 1.05
+	playLocalOneShot(clipName, clipSpd, 0.04)
 	local char = LocalPlayer.Character
 	if char then
 		PilgrammedVFX.PlayRollDash(char, root, moveDir, true)
@@ -835,7 +873,7 @@ cooldownHud:OnDiveActivated(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessedEvent: boolean)
-	if gameProcessedEvent or UserInputService:GetFocusedTextBox() then
+	if gameProcessedEvent or UserInputService:GetFocusedTextBox() or isUiInputBlocked() then
 		return
 	end
 	if sprintKeySet[input.KeyCode] then
@@ -847,7 +885,7 @@ end)
 
 UserInputService.JumpRequest:Connect(function()
 	local now = os.clock()
-	if moveState == "Locked" or moveState == "RollDash" or moveState == "Mantle" then
+	if isUiInputBlocked() or moveState == "Locked" or moveState == "RollDash" or moveState == "Mantle" then
 		return
 	end
 	local char, hum, root = getCharParts()
@@ -933,12 +971,13 @@ RunService:BindToRenderStep("PilgrammedMoveController", Enum.RenderPriority.Inpu
 		cam.FieldOfView = cam.FieldOfView + (targetFov - cam.FieldOfView) * alpha
 	end
 
-	-- Update compact auto-hide Pilgrammed 2-icon Cooldown HUD
+	-- Update compact auto-hide Pilgrammed Cooldown HUD (Roll, Dive, Heavy R, Parry F)
 	local rollLeft = math.max(0, dashCooldownUntil - now)
 	local diveLeft = math.max(0, diveCooldownUntil - now)
 	local rollRatio = 1 - math.clamp(rollLeft / MovementConfig.DashCooldown, 0, 1)
 	local diveRatio = 1 - math.clamp(diveLeft / MovementConfig.DiveCooldown, 0, 1)
-	cooldownHud:Update(rollRatio, diveRatio)
+	local heavyRatio, parryRatio = CombatClient.GetCooldowns()
+	cooldownHud:Update(rollRatio, diveRatio, heavyRatio, parryRatio)
 
 	if not (char and hum and root) or moveState == "Locked" then
 		return
@@ -960,6 +999,15 @@ RunService.PreSimulation:Connect(function(dt: number)
 	if moveState == "RollDash" then
 		if now >= moveEndsAt then
 			stopActiveRollOrDive(false)
+		elseif activeDashLV then
+			-- Smooth ease-out deceleration during final 35% of Roll/Side Dash (no clanky abrupt halt!)
+			local prog = math.clamp((now - moveStartedAt) / math.max(0.05, MovementConfig.DashDuration), 0, 1)
+			local speedFactor = 1
+			if prog > 0.65 then
+				local u = (prog - 0.65) / 0.35
+				speedFactor = 1 - 0.62 * u * u
+			end
+			activeDashLV.PlaneVelocity = Vector2.new(moveDir.X, moveDir.Z) * (MovementConfig.DashSpeed * speedFactor)
 		end
 		return
 	end

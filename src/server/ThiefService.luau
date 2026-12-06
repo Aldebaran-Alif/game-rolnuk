@@ -9,10 +9,20 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
+local MeleeWeaponModels = require(Shared:WaitForChild("MeleeWeaponModels"))
 local Net = require(Shared:WaitForChild("Net"))
+local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
+local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
+
+export type ThiefKillHandler = (
+	contributors: { Player },
+	enemyId: string,
+	weaponSpec: WeaponCatalog.WeaponSpec,
+	deathPos: Vector3
+) -> ()
 
 -- Standard R6 joint rest rotations (identical to Roblox Block Rig R6)
 local R6_ROOT = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0)
@@ -25,6 +35,7 @@ type EnemyState = "Idle" | "Alert" | "Chase" | "Attack" | "Recover" | "Staggered
 
 type ThiefAgent = {
 	def: EnemyConfig.EnemyDef,
+	weaponSpec: WeaponCatalog.WeaponSpec,
 	model: Model,
 	humanoid: Humanoid,
 	root: BasePart,
@@ -47,12 +58,20 @@ type ThiefAgent = {
 	recoverUntil: number,
 	staggerUntil: number,
 	nextMoveCmdAt: number,
+	nextWanderAt: number,
 	thinkPhase: number,
+	contributors: { [Player]: number },
 }
 
 local agents: { ThiefAgent } = {}
+local agentByModel: { [Model]: ThiefAgent } = {}
+local killHandlers: { ThiefKillHandler } = {}
 local targetTokens: { [Player]: number } = {}
 local rng = Random.new()
+
+function ThiefService.RegisterKillHandler(fn: ThiefKillHandler)
+	table.insert(killHandlers, fn)
+end
 
 local function getEnemiesFolder(): Folder
 	local existing = workspace:FindFirstChild(EnemyConfig.FolderName)
@@ -96,8 +115,13 @@ local function createMotor(name: string, p0: BasePart, p1: BasePart, c0: CFrame,
 	return m
 end
 
--- Build a clean, stylized blocky R6 Pilgrammed Thief rig with hood, bandana, and dagger
-local function buildThiefModel(def: EnemyConfig.EnemyDef, spawnPos: Vector3, yawDeg: number): (Model, Humanoid, BasePart)
+-- Build a clean, stylized blocky R6 Pilgrammed Thief rig wielding Wooden Dagger, Old Sword, or Copper Sword
+local function buildThiefModel(
+	def: EnemyConfig.EnemyDef,
+	weaponSpec: WeaponCatalog.WeaponSpec,
+	spawnPos: Vector3,
+	yawDeg: number
+): (Model, Humanoid, BasePart)
 	local model = Instance.new("Model")
 	model.Name = def.displayName
 
@@ -176,100 +200,24 @@ local function buildThiefModel(def: EnemyConfig.EnemyDef, spawnPos: Vector3, yaw
 	belt.Parent = model
 	weldParts(torso, belt, CFrame.new(0, -0.78, 0))
 
-	-- Stylized Pilgrammed Wooden Sword on animated Handle Motor6D + real blade Trail (matches player Wooden Sword)
-	local oakDark = Color3.fromRGB(112, 74, 40)
-	local oakMid = Color3.fromRGB(146, 100, 56)
-	local oakLight = Color3.fromRGB(184, 138, 86)
-	local gripCol = Color3.fromRGB(76, 50, 32)
-
-	local handle = makePart("Handle", Vector3.new(0.22, 0.22, 0.86), gripCol, Enum.Material.Leather, false)
-	handle.Massless = true
-	handle.CanQuery = false
-	handle.CanTouch = false
-	handle.CFrame = rightArm.CFrame * CFrame.new(0, -1, 0)
-	handle.Parent = model
-	createMotor("Handle", rightArm, handle, CFrame.new(0, -1, 0), CFrame.identity)
-
-	local pommel = makePart("SwordPommel", Vector3.new(0.28, 0.28, 0.22), oakDark, Enum.Material.Wood, false)
-	pommel.Massless = true
-	pommel.CanQuery = false
-	pommel.CanTouch = false
-	pommel.Parent = model
-	weldParts(handle, pommel, CFrame.new(0, 0, 0.46))
-
-	local guard = makePart("SwordGuard", Vector3.new(0.96, 0.28, 0.24), oakMid, Enum.Material.Wood, false)
-	guard.Massless = true
-	guard.CanQuery = false
-	guard.CanTouch = false
-	guard.Parent = model
-	weldParts(handle, guard, CFrame.new(0, 0, -0.52))
-
-	local blade = makePart("SwordBlade", Vector3.new(0.16, 0.42, 2.70), oakLight, Enum.Material.WoodPlanks, false)
-	blade.Massless = true
-	blade.CanQuery = false
-	blade.CanTouch = false
-	blade.Parent = model
-	weldParts(handle, blade, CFrame.new(0, 0, -1.96))
-
-	local ridge = makePart("SwordRidge", Vector3.new(0.20, 0.14, 2.50), oakMid, Enum.Material.Wood, false)
-	ridge.Massless = true
-	ridge.CanQuery = false
-	ridge.CanTouch = false
-	ridge.Parent = model
-	weldParts(blade, ridge, CFrame.new(0, 0, 0.04))
-
-	local tip = makePart("SwordTip", Vector3.new(0.14, 0.28, 0.42), oakLight, Enum.Material.WoodPlanks, false)
-	tip.Massless = true
-	tip.CanQuery = false
-	tip.CanTouch = false
-	tip.Parent = model
-	weldParts(blade, tip, CFrame.new(0, 0, -1.52))
-
-	local baseAtt = Instance.new("Attachment")
-	baseAtt.Name = "BladeBase"
-	baseAtt.Position = Vector3.new(0, 0, 1.24)
-	baseAtt.Parent = blade
-
-	local tipAtt = Instance.new("Attachment")
-	tipAtt.Name = "BladeTip"
-	tipAtt.Position = Vector3.new(0, 0, -1.72)
-	tipAtt.Parent = blade
-
-	local trail = Instance.new("Trail")
-	trail.Name = "SwordTrail"
-	trail.Attachment0 = baseAtt
-	trail.Attachment1 = tipAtt
-	trail.Enabled = false
-	trail.FaceCamera = false
-	trail.Lifetime = 0.18
-	trail.MinLength = 0.04
-	trail.MaxLength = 0
-	trail.LightEmission = 0.35
-	trail.LightInfluence = 0.25
-	trail.Color = ColorSequence.new(Color3.fromRGB(246, 250, 255), Color3.fromRGB(218, 228, 240))
-	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.12),
-		NumberSequenceKeypoint.new(0.55, 0.42),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	trail.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1.0),
-		NumberSequenceKeypoint.new(0.75, 0.85),
-		NumberSequenceKeypoint.new(1, 0.15),
-	})
-	trail.Parent = blade
+	-- Random Pilgrammed Thief weapon (Wooden Dagger, Old Sword, or Copper Sword) on animated Handle Motor6D
+	local built = MeleeWeaponModels.BuildInto(weaponSpec.id, model, rightArm.CFrame * CFrame.new(0, -1, 0))
+	createMotor("Handle", rightArm, built.handle, CFrame.new(0, -1, 0), CFrame.identity)
 
 	local hum = Instance.new("Humanoid")
 	hum.RigType = Enum.HumanoidRigType.R6
 	hum.MaxHealth = def.maxHealth
 	hum.Health = def.maxHealth
-	hum.WalkSpeed = def.walkSpeed
+	hum.WalkSpeed = weaponSpec.thiefWalkSpeed
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	hum.Parent = model
 
 	model.PrimaryPart = hrp
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
-	model:SetAttribute("EnemyDisplayName", def.displayName)
+	model:SetAttribute("WeaponId", weaponSpec.id)
+	model:SetAttribute("WeaponName", weaponSpec.displayName)
+	model:SetAttribute("EnemyDisplayName", def.displayName .. " (" .. weaponSpec.shortLabel .. ")")
 	model:SetAttribute("EnemyState", "Idle")
 	model:SetAttribute("EnemyAnim", "Thief_Idle")
 	model:SetAttribute("EnemyAnimSpeed", 1)
@@ -363,7 +311,7 @@ local function findNearestTarget(agent: ThiefAgent): (Player?, number)
 		local char = p.Character
 		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
-		if hum and hum.Health > 0 and hrp and hrp:IsA("BasePart") then
+		if hum and hum.Health > 0 and hrp and hrp:IsA("BasePart") and not WorldZones.IsSafePosition(hrp.Position) then
 			local d = (hrp.Position - agent.root.Position).Magnitude
 			local fromHome = (hrp.Position - agent.homePos).Magnitude
 			if d <= agent.def.aggroRange and fromHome <= agent.def.leashRange and d < bestDist then
@@ -435,23 +383,158 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 	end
 	faceFlat(agent.root, agent.attackDir)
 
+	local spd = math.max(0.5, agent.weaponSpec.speedMult)
 	setEnemyState(agent, "Attack")
 	agent.model:SetAttribute("EnemyTelegraph", atk.id)
 	agent.model:SetAttribute("EnemyTelegraphT", workspace:GetServerTimeNow())
-	setEnemyAnim(agent.model, "Thief_" .. atk.id, 1, false)
+	setEnemyAnim(agent.model, "Thief_" .. atk.id, spd, false)
 	return true
 end
 
+local function scaleAttackByWeapon(atk: EnemyConfig.AttackDef, spec: WeaponCatalog.WeaponSpec): EnemyConfig.AttackDef
+	local spd = spec.speedMult
+	local scaledTimes: { number }? = nil
+	if atk.hitTimes then
+		local t: { number } = table.create(#atk.hitTimes)
+		for idx, val in atk.hitTimes do
+			t[idx] = val / spd
+		end
+		scaledTimes = t
+	end
+	local scaledDmgs: { number }? = nil
+	if atk.hitDamages then
+		local d: { number } = table.create(#atk.hitDamages)
+		for idx, val in atk.hitDamages do
+			d[idx] = math.max(1, math.floor(val * spec.damageMult + 0.5))
+		end
+		scaledDmgs = d
+	end
+	return {
+		id = atk.id,
+		range = atk.range * math.max(0.85, spec.reachMult),
+		reach = atk.reach * spec.reachMult,
+		halfAngleDeg = atk.halfAngleDeg,
+		heightTol = atk.heightTol,
+		windup = atk.windup / spd,
+		hitTime = atk.hitTime / spd,
+		hitTimes = scaledTimes,
+		hitDamages = scaledDmgs,
+		duration = atk.duration / spd,
+		damage = math.max(1, math.floor(atk.damage * spec.damageMult + 0.5)),
+		knockback = atk.knockback * spec.knockbackMult,
+		lungeSpeed = atk.lungeSpeed,
+		cooldown = atk.cooldown,
+		heavy = atk.heavy,
+	}
+end
+
+local function pickRandomMeadowPosition(): (Vector3, number)
+	local b = WorldZones.BanditSpawnBounds
+	local mirrorPos = WorldZones.Mirrors.bandit_overlook_mirror.interactPos
+	for _ = 1, 24 do
+		local x = rng:NextNumber(b.minX, b.maxX)
+		local z = rng:NextNumber(b.minZ, b.maxZ)
+		local candidate = Vector3.new(x, b.groundY, z)
+		if not WorldZones.IsSafePosition(candidate) and (candidate - mirrorPos).Magnitude >= 18 then
+			local spaced = true
+			for _, ag in agents do
+				if ag.state ~= "Dead" and (ag.homePos - candidate).Magnitude < b.minSpacing then
+					spaced = false
+					break
+				end
+			end
+			if spaced then
+				return candidate, rng:NextNumber(0, 360)
+			end
+		end
+	end
+	return Vector3.new(rng:NextNumber(b.minX + 6, b.maxX - 6), b.groundY, rng:NextNumber(b.minZ + 6, b.maxZ - 6)), rng:NextNumber(0, 360)
+end
+
+local function buildTrainingDummy(pos: Vector3, index: number)
+	local folder = workspace:FindFirstChild("TrainingDummies")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "TrainingDummies"
+		folder.Parent = workspace
+	end
+
+	local m = Instance.new("Model")
+	m.Name = "TestDummy_" .. tostring(index)
+	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+
+	local woodCol = Color3.fromRGB(112, 76, 46)
+	local strawCol = Color3.fromRGB(192, 168, 92)
+	local baseCF = CFrame.new(pos) * CFrame.Angles(0, math.rad(180), 0)
+
+	local hrp = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), strawCol, Enum.Material.SmoothPlastic, false)
+	hrp.Anchored = true
+	hrp.Transparency = 1
+	hrp.CFrame = baseCF
+	hrp.Parent = m
+
+	local post = makePart("WoodPost", Vector3.new(0.6, 5.2, 0.6), woodCol, Enum.Material.Wood, true)
+	post.Anchored = true
+	post.CFrame = baseCF * CFrame.new(0, -0.4, 0)
+	post.Parent = m
+
+	local torso = makePart("Torso", Vector3.new(1.9, 2.2, 1.1), strawCol, Enum.Material.Grass, true)
+	torso.Anchored = true
+	torso.CFrame = baseCF * CFrame.new(0, 0.2, 0)
+	torso.Parent = m
+
+	local crossBar = makePart("ArmsBar", Vector3.new(3.6, 0.5, 0.5), woodCol, Enum.Material.Wood, false)
+	crossBar.Anchored = true
+	crossBar.CFrame = baseCF * CFrame.new(0, 0.65, 0)
+	crossBar.Parent = m
+
+	local head = makePart("Head", Vector3.new(1.2, 1.2, 1.2), strawCol, Enum.Material.Grass, true)
+	head.Anchored = true
+	head.CFrame = baseCF * CFrame.new(0, 1.9, 0)
+	head.Parent = m
+
+	local hum = Instance.new("Humanoid")
+	hum.MaxHealth = 1000
+	hum.Health = 1000
+	hum.WalkSpeed = 0
+	hum.JumpPower = 0
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.Parent = m
+
+	m.PrimaryPart = hrp
+	m:SetAttribute("IsTestDummy", true)
+	m:SetAttribute("EnemyDisplayName", "Test Dummy")
+	m.Parent = folder
+
+	local lastHitT = 0
+	hum.HealthChanged:Connect(function(hp: number)
+		lastHitT = os.clock()
+		if hp <= 5 then
+			hum.Health = hum.MaxHealth
+		end
+	end)
+	task.spawn(function()
+		while m.Parent do
+			task.wait(0.5)
+			if hum.Health < hum.MaxHealth and (os.clock() - lastHitT) >= 3.5 then
+				hum.Health = math.min(hum.MaxHealth, hum.Health + 120)
+			end
+		end
+	end)
+end
+
 local function spawnThief(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: number)
-	local model, hum, root = buildThiefModel(def, homePos, homeYaw)
+	local weaponSpec = WeaponCatalog.PickRandomThiefWeapon(rng)
+	local model, hum, root = buildThiefModel(def, weaponSpec, homePos, homeYaw)
 
 	local byId: { [string]: EnemyConfig.AttackDef } = {}
 	for _, atk in def.attacks do
-		byId[atk.id] = atk
+		byId[atk.id] = scaleAttackByWeapon(atk, weaponSpec)
 	end
 
 	local agent: ThiefAgent = {
 		def = def,
+		weaponSpec = weaponSpec,
 		model = model,
 		humanoid = hum,
 		root = root,
@@ -474,8 +557,11 @@ local function spawnThief(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		recoverUntil = 0,
 		staggerUntil = 0,
 		nextMoveCmdAt = 0,
+		nextWanderAt = os.clock() + rng:NextNumber(2.0, 5.5),
 		thinkPhase = rng:NextNumber(0, 0.1),
+		contributors = {},
 	}
+	agentByModel[model] = agent
 
 	hum.Died:Connect(function()
 		releaseToken(agent)
@@ -484,15 +570,31 @@ local function spawnThief(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		table.clear(agent.attackQueue)
 		setEnemyState(agent, "Dead")
 		model:SetAttribute("EnemyTelegraph", "")
+		agentByModel[model] = nil
 		local idx = table.find(agents, agent)
 		if idx then
 			table.remove(agents, idx)
 		end
+
+		local winners: { Player } = {}
+		for p, dmg in agent.contributors do
+			if p.Parent and dmg > 0 then
+				table.insert(winners, p)
+			end
+		end
+		if #winners > 0 then
+			local deathPos = root.Position
+			for _, fn in killHandlers do
+				task.spawn(fn, winners, def.id, agent.weaponSpec, deathPos)
+			end
+		end
+
 		task.delay(def.respawnDelay, function()
 			if model.Parent then
 				model:Destroy()
 			end
-			spawnThief(def, homePos, homeYaw)
+			local newPos, newYaw = pickRandomMeadowPosition()
+			spawnThief(def, newPos, newYaw)
 		end)
 	end)
 
@@ -666,6 +768,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		if distHome <= 3.5 then
 			hum:MoveTo(root.Position)
 			hum.Health = hum.MaxHealth
+			table.clear(agent.contributors)
 			faceFlat(root, CFrame.Angles(0, math.rad(agent.homeYaw), 0).LookVector)
 			setEnemyState(agent, "Idle")
 			setEnemyAnim(agent.model, "Thief_Idle", 1, true)
@@ -691,6 +794,17 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			agent.target = nearP
 			setEnemyState(agent, "Alert")
 			setEnemyAnim(agent.model, "Thief_Idle", 1.15, true)
+			return
+		end
+		-- Gentle random patrol inside Bandit Meadows (strictly never enters Safe Zone!)
+		if now >= agent.nextWanderAt then
+			agent.nextWanderAt = now + rng:NextNumber(3.5, 7.0)
+			local ang = rng:NextNumber(0, math.pi * 2)
+			local dist = rng:NextNumber(5, 13)
+			local cand = agent.homePos + Vector3.new(math.cos(ang) * dist, 0, math.sin(ang) * dist)
+			if cand.X >= WorldZones.BanditSpawnBounds.minX - 6 and not WorldZones.IsSafePosition(cand) then
+				hum:MoveTo(cand)
+			end
 		end
 		return
 	end
@@ -698,7 +812,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 	-- Chase state
 	if agent.state == "Chase" then
 		local distFromHome = (root.Position - agent.homePos).Magnitude
-		if not targetRoot or distFromHome > agent.def.leashRange then
+		if not targetRoot or distFromHome > agent.def.leashRange or WorldZones.IsSafePosition(targetRoot.Position) or root.Position.X < 54 then
 			releaseToken(agent)
 			agent.target = nil
 			setEnemyState(agent, "Return")
@@ -776,10 +890,21 @@ function ThiefService.Start()
 	started = true
 
 	DamageService.RegisterStaggerHandler(ThiefService.ApplyStagger)
+	DamageService.RegisterDamageDealtHandler(function(targetModel: Model, sourceModel: Model?, amount: number)
+		local agent = agentByModel[targetModel]
+		if not agent or not sourceModel then
+			return
+		end
+		local attacker = Players:GetPlayerFromCharacter(sourceModel)
+		if attacker then
+			agent.contributors[attacker] = (agent.contributors[attacker] or 0) + amount
+		end
+	end)
 
 	Players.PlayerRemoving:Connect(function(p: Player)
 		targetTokens[p] = nil
 		for _, agent in agents do
+			agent.contributors[p] = nil
 			if agent.target == p then
 				agent.hasToken = false
 				agent.target = nil
@@ -787,10 +912,19 @@ function ThiefService.Start()
 		end
 	end)
 
-	for _, sp in EnemyConfig.Spawns do
-		local def = (EnemyConfig.Defs :: any)[sp.enemyId] :: EnemyConfig.EnemyDef?
-		if def then
-			spawnThief(def, sp.position, sp.yawDeg)
+	local oldDummies = workspace:FindFirstChild("TrainingDummies")
+	if oldDummies then
+		oldDummies:Destroy()
+	end
+	for idx, pos in WorldZones.TrainingDummies do
+		buildTrainingDummy(pos, idx)
+	end
+
+	local thiefDef = EnemyConfig.Defs.Thief
+	if thiefDef then
+		for _ = 1, WorldZones.BanditSpawnBounds.maxActiveThieves do
+			local pos, yaw = pickRandomMeadowPosition()
+			spawnThief(thiefDef, pos, yaw)
 		end
 	end
 

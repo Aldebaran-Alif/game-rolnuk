@@ -179,63 +179,58 @@ local function buildBakedSequence(
 end
 
 -- ================================================================ 1. R6_Run (30 frames, 60 FPS periodic spline)
--- Pilgrammed-style athletic run: asymmetric absorb & brief flight, generous chest counter-yaw,
--- world-compensated straight-arm pump with natural phase overlap, stabilized head.
+-- Smooth, grounded Pilgrammed athletic run: gentle forward lean (no stiff hunch),
+-- subtle natural vertical bounce, crisp rhythmic leg/arm stride, stabilized head.
 local function createRunClip(): KeyframeSequence
 	local PERIOD = 30
-	local LEAN = -17
-	-- Asymmetric timing within each 15-frame stride: Contact (0) -> Down (3) -> Passing (7) -> Flight/Up (11)
-	local xs = { 0, 3, 7, 11, 15, 18, 22, 26 }
+	local LEAN = -11
+	local xs = { 0, 4, 8, 11, 15, 19, 23, 26 }
 
-	local torsoY = { -0.22, -0.28, 0.04, 0.16, -0.22, -0.28, 0.04, 0.16 }
-	local torsoPitch = { -18, -20, -16, -15, -18, -20, -16, -15 }
-	local torsoYaw = { -14, -10, 0, 10, 14, 10, 0, -10 }
+	local torsoY = { -0.09, -0.12, 0.02, 0.07, -0.09, -0.12, 0.02, 0.07 }
+	local torsoPitch = { -11, -12.5, -10, -9.5, -11, -12.5, -10, -9.5 }
+	local torsoYaw = { -9, -6, 0, 6, 9, 6, 0, -6 }
 
-	local rLegX = { 52, 42, -6, -42, -48, -40, 12, 44 }
-	local lLegX = { -48, -40, 12, 44, 52, 42, -6, -42 }
+	local rLegX = { 42, 34, -4, -34, -40, -32, 8, 36 }
+	local lLegX = { -40, -32, 8, 36, 42, 34, -4, -34 }
 
-	-- World-space arm swings (compensated by -torsoPitch so arms swing evenly around vertical)
-	local rArmWorldX = { -54, -44, 6, 48, 58, 48, -6, -44 }
-	local lArmWorldX = { 58, 48, -6, -44, -54, -44, 6, 48 }
+	local rArmWorldX = { -42, -34, 4, 36, 44, 36, -4, -34 }
+	local lArmWorldX = { 44, 36, -4, -34, -42, -34, 4, 36 }
 
-	local headPitch = { 13, 16, 12, 10, 13, 16, 12, 10 }
+	local headPitch = { 8, 10, 7, 6, 8, 10, 7, 6 }
 
 	return buildBakedSequence("R6_Run", true, Enum.AnimationPriority.Movement, PERIOD, 1, function(f: number): FramePose
 		local py = evalPeriodicScalar(xs, torsoY, PERIOD, f)
 		local pitch = evalPeriodicScalar(xs, torsoPitch, PERIOD, f)
 		local yaw = evalPeriodicScalar(xs, torsoYaw, PERIOD, f)
-		-- Compensate shoulder roll for pitched chest yaw (Locomotion Readability lesson)
-		local roll = math.sin(math.rad(pitch)) * yaw * 0.85
+		local roll = math.sin(math.rad(pitch)) * yaw * 0.7
 
 		local rlx = evalPeriodicScalar(xs, rLegX, PERIOD, f)
 		local llx = evalPeriodicScalar(xs, lLegX, PERIOD, f)
 
-		-- Arms trail torso by 1.2 frames for natural overlapping action
-		local armF = (f - 1.2) % PERIOD
+		local armF = (f - 1.0) % PERIOD
 		local rax = evalPeriodicScalar(xs, rArmWorldX, PERIOD, armF) - pitch
 		local lax = evalPeriodicScalar(xs, lArmWorldX, PERIOD, armF) - pitch
 
-		-- Head trails slightly and counter-stabilizes yaw so eyes stay locked forward
-		local headF = (f - 1.5) % PERIOD
-		local hx = evalPeriodicScalar(xs, headPitch, PERIOD, headF) - (pitch - LEAN) * 0.4
-		local hy = -yaw * 0.68
+		local headF = (f - 1.2) % PERIOD
+		local hx = evalPeriodicScalar(xs, headPitch, PERIOD, headF) - (pitch - LEAN) * 0.35
+		local hy = -yaw * 0.72
 
 		return {
-			Torso = { pitch, yaw, roll, 0, py, -0.06 },
-			Head = { hx, hy, -roll * 0.5 },
-			["Right Arm"] = { rax, 0, 9 },
-			["Left Arm"] = { lax, 0, -9 },
-			["Right Leg"] = { rlx - pitch, -yaw * 0.45, 2.5 - roll * 0.5 },
-			["Left Leg"] = { llx - pitch, -yaw * 0.45, -2.5 - roll * 0.5 },
+			Torso = { pitch, yaw, roll, 0, py, -0.04 },
+			Head = { hx, hy, -roll * 0.45 },
+			["Right Arm"] = { rax, 0, 6 },
+			["Left Arm"] = { lax, 0, -6 },
+			["Right Leg"] = { rlx - pitch, -yaw * 0.38, 2.0 - roll * 0.4 },
+			["Left Leg"] = { llx - pitch, -yaw * 0.38, -2.0 - roll * 0.4 },
 		}
 	end)
 end
 
--- ================================================================ 2. R6_Roll (26 frames, 60 FPS quintic 360-deg somersault)
--- Smooth S-curve acceleration into tuck -> crisp continuous 360-deg spin -> grounded spring settle.
+-- ================================================================ 2. R6_Roll (24 frames, 60 FPS fluid 360-deg tuck roll)
+-- Tighter, smoother somersault finishing cleanly within DashDuration with gentle knee-absorb settle.
 local function createRollClip(): KeyframeSequence
-	local TOTAL = 26
-	local SPIN_FRAMES = 22
+	local TOTAL = 24
+	local SPIN_FRAMES = 19
 
 	return buildBakedSequence("R6_Roll", false, Enum.AnimationPriority.Action2, TOTAL, 1, function(f: number): FramePose
 		if f <= SPIN_FRAMES then
@@ -243,32 +238,30 @@ local function createRollClip(): KeyframeSequence
 			local spinEase = smoothstep5(u)
 			local pitch = -360 * spinEase
 			local bell = math.sin(math.pi * u)
-			local tuck = bell ^ 1.15
-			local py = -0.94 * (bell ^ 1.25)
-			local pz = -0.18 * math.sin(TWO_PI * u)
-			local subtleRoll = 5 * math.sin(math.pi * u)
-			local subtleYaw = -6 * math.sin(math.pi * u)
+			local tuck = bell ^ 1.10
+			local py = -0.82 * (bell ^ 1.20)
+			local pz = -0.14 * math.sin(TWO_PI * u)
+			local subtleRoll = 4 * math.sin(math.pi * u)
 
 			return {
-				Torso = { pitch, subtleYaw, subtleRoll, 0, py, pz },
-				Head = { -28 * tuck, -subtleYaw * 0.4, 0 },
-				["Right Arm"] = { 104 * tuck, 0, 4 + 10 * tuck },
-				["Left Arm"] = { 100 * tuck, 0, -4 - 10 * tuck },
-				["Right Leg"] = { 84 * tuck, 0, 1 + 4 * tuck },
-				["Left Leg"] = { 80 * tuck, 0, -1 - 4 * tuck },
+				Torso = { pitch, 0, subtleRoll, 0, py, pz },
+				Head = { -24 * tuck, 0, 0 },
+				["Right Arm"] = { 96 * tuck, 0, 5 + 8 * tuck },
+				["Left Arm"] = { 92 * tuck, 0, -5 - 8 * tuck },
+				["Right Leg"] = { 78 * tuck, 0, 2 + 3 * tuck },
+				["Left Leg"] = { 74 * tuck, 0, -2 - 3 * tuck },
 			}
 		else
-			-- Athletic 4-frame landing recover (subtle crouch absorb -> upright)
 			local r = (f - SPIN_FRAMES) / (TOTAL - SPIN_FRAMES)
 			local absorb = math.sin(math.pi * r)
 			local settle = 1 - smoothstep5(r)
 			return {
-				Torso = { -10 * absorb, 0, 0, 0, -0.18 * absorb, -0.04 * settle },
-				Head = { 8 * absorb, 0, 0 },
-				["Right Arm"] = { 18 * absorb, 0, 6 },
-				["Left Arm"] = { 14 * absorb, 0, -6 },
-				["Right Leg"] = { 14 * absorb, 0, 2 },
-				["Left Leg"] = { -10 * absorb, 0, -2 },
+				Torso = { -8 * absorb, 0, 0, 0, -0.12 * absorb, -0.03 * settle },
+				Head = { 6 * absorb, 0, 0 },
+				["Right Arm"] = { 12 * absorb, 0, 5 },
+				["Left Arm"] = { 10 * absorb, 0, -5 },
+				["Right Leg"] = { 10 * absorb, 0, 2 },
+				["Left Leg"] = { -8 * absorb, 0, -2 },
 			}
 		end
 	end)
@@ -348,7 +341,7 @@ local function createSideDashClip(dir: "left" | "right"): KeyframeSequence
 end
 
 -- ================================================================ 5. R6_Dive (40 frames, 60 FPS continuous aerodynamic glide)
--- Sleek horizontal Pilgrammed Superman dive held continuously in air with organic wind-stream sway.
+-- Sleek Pilgrammed aerodynamic plunge with relaxed forward arms and fluid wind-stream sway (no stiff board pose).
 local function createDiveClip(): KeyframeSequence
 	local PERIOD = 40
 
@@ -356,16 +349,16 @@ local function createDiveClip(): KeyframeSequence
 		local theta = TWO_PI * (f / PERIOD)
 		local wave1 = math.sin(theta)
 		local wave2 = math.cos(theta)
-		local pitch = -70 + 2.5 * wave1
-		local roll = 2.5 * wave2
+		local pitch = -58 + 2.2 * wave1
+		local roll = 2.0 * wave2
 
 		return {
-			Torso = { pitch, 0, roll, 0, -0.34 + 0.03 * wave1, -0.28 },
-			Head = { 50 - 2.0 * wave1, 0, -roll * 0.6 },
-			["Right Arm"] = { 150 + 4.5 * wave1, 0, 14 + 2.0 * wave2 },
-			["Left Arm"] = { 150 - 4.5 * wave1, 0, -14 + 2.0 * wave2 },
-			["Right Leg"] = { -20 + 6.0 * wave1, 0, 6 + 1.5 * wave2 },
-			["Left Leg"] = { -20 - 6.0 * wave1, 0, -6 + 1.5 * wave2 },
+			Torso = { pitch, 0, roll, 0, -0.24 + 0.03 * wave1, -0.20 },
+			Head = { 42 - 1.8 * wave1, 0, -roll * 0.5 },
+			["Right Arm"] = { 134 + 4.0 * wave1, 0, 12 + 2.0 * wave2 },
+			["Left Arm"] = { 134 - 4.0 * wave1, 0, -12 + 2.0 * wave2 },
+			["Right Leg"] = { -16 + 5.0 * wave1, 0, 5 + 1.2 * wave2 },
+			["Left Leg"] = { -16 - 5.0 * wave1, 0, -5 + 1.2 * wave2 },
 		}
 	end)
 end

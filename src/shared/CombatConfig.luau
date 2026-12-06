@@ -81,11 +81,15 @@ export type MagicBranchHeavyDef = {
 
 local CombatConfig = {
 	-- Starter weapons in Hotbar Slots 1 & 2
-	StarterWeaponId = "WoodenSword",
-	StarterWeaponName = "Wooden Sword",
+	StarterWeaponId = "OldSword",
+	StarterWeaponName = "Old Sword",
 	MagicBranchId = "MagicBranch",
 	MagicBranchName = "Magic Branch",
-	HotbarSlotCount = 5,
+	HealthPotionId = "HealthPotion",
+	HealthPotionName = "Health Potion",
+	HealthPotionHeal = 45,
+	HealthPotionCooldown = 4.0,
+	HotbarSlotCount = 9,
 
 	-- Mana regeneration (ONLY consumed by Mage weapons like Magic Branch; NEVER by movement/sword)
 	DefaultMaxMana = 90,

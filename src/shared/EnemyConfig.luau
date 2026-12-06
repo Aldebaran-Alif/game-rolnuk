@@ -49,10 +49,13 @@ local EnemyConfig = {
 	IFrameGraceSeconds = 0.06, -- slight network generosity so visual dodges always feel fair
 	MaxAttackersPerTarget = 2, -- attack token cap
 
-	-- Spawn locations in a combat clearing east of SpawnLocation (outside instant aggro radius)
+	-- Spawn locations in Bandit Meadows east of Havenbrook Bridge (5 Thieves for the starter quest)
 	Spawns = {
-		{ enemyId = "Thief", position = Vector3.new(50, 3.2, 12), yawDeg = -105 },
-		{ enemyId = "Thief", position = Vector3.new(58, 3.2, -8), yawDeg = -75 },
+		{ enemyId = "Thief", position = Vector3.new(76, 3.6, 16), yawDeg = 95 },
+		{ enemyId = "Thief", position = Vector3.new(86, 3.6, -14), yawDeg = 80 },
+		{ enemyId = "Thief", position = Vector3.new(106, 3.6, 10), yawDeg = 120 },
+		{ enemyId = "Thief", position = Vector3.new(122, 3.6, -18), yawDeg = 70 },
+		{ enemyId = "Thief", position = Vector3.new(136, 3.6, 14), yawDeg = 135 },
 	},
 
 	Defs = {

@@ -1,8 +1,10 @@
 --!strict
--- Pilgrammed-inspired stylized R6 movement VFX (client-only):
--- Roll / Side Dash dust puffs + launch ring + speed lines,
--- Continuous Dive wind ribbons + air streaks + landing shockwave burst,
--- Double Jump hollow air rings + radial foot clouds + lift streaks.
+-- Pilgrammed-inspired stylized R6 movement & combat VFX (client-only):
+-- Roll / Side Dash wind trails + floor square dust + launch ring,
+-- Continuous Dive wind ribbons + air streaks + low-poly wedge landing burst,
+-- Double Jump Jumpmaster twin air rings + fluttering square air chips + lift needles,
+-- Heavy Charge white wind-up ring + Spin Wind Cyclone + Old Sword finisher air burst,
+-- Block orange-gold shield ring, Parry white-peach starburst, & radial square hit sparks.
 -- Uses one Heartbeat loop that disconnects when idle, zero external asset IDs,
 -- distance culling, ReducedMotion awareness, and guaranteed cleanup.
 
@@ -14,12 +16,16 @@ local PilgrammedVFX = {}
 
 local NEAR_CULL_DIST = 110
 local FAR_CULL_DIST = 210
-local RING_SEGMENTS = 10
+local RING_SEGMENTS = 20
 local TWO_PI = 2 * math.pi
 
 local WHITE = Color3.fromRGB(246, 250, 255)
 local WIND_TINT = Color3.fromRGB(214, 236, 255)
 local DEFAULT_DUST = Color3.fromRGB(196, 198, 204)
+local CREAM_SPARK = Color3.fromRGB(255, 244, 220)
+local PEACH_GOLD = Color3.fromRGB(255, 206, 122)
+local BLOCK_ORANGE = Color3.fromRGB(255, 182, 71)
+local GUARD_CRIMSON = Color3.fromRGB(255, 84, 44)
 
 -- Dedicated VFX container in Workspace
 local function getContainer(): Folder
@@ -236,12 +242,12 @@ local function spawnHollowRing(
 	model.Name = "AirRing"
 	local segs: { Part } = table.create(RING_SEGMENTS)
 	local angles: { number } = table.create(RING_SEGMENTS)
-	local chordRatio = 2 * math.tan(math.pi / RING_SEGMENTS) * 1.06
+	local chordRatio = 2 * math.tan(math.pi / RING_SEGMENTS) * 1.05
 
 	for i = 1, RING_SEGMENTS do
 		local a = (i - 1) / RING_SEGMENTS * TWO_PI
 		angles[i] = a
-		local p = makeVfxPart("Seg", Vector3.new(startRadius * chordRatio, startThick, startThick), color, material, startTrans)
+		local p = makeVfxPart("Seg", Vector3.new(startRadius * chordRatio, startThick * 0.55, startThick), color, material, startTrans)
 		p.Parent = model
 		segs[i] = p
 	end
@@ -251,16 +257,16 @@ local function spawnHollowRing(
 	addTask(duration, model, function(_dt: number, t: number, elapsed: number)
 		local ease = 1 - (1 - t) ^ 3
 		local r = startRadius + (endRadius - startRadius) * ease
-		local thick = startThick + (endThick - startThick) * ease
+		local thick = math.max(0.015, startThick + (endThick - startThick) * ease)
 		local segLen = r * chordRatio
-		local trans = startTrans + (1 - startTrans) * (t ^ 1.4)
+		local trans = startTrans + (1 - startTrans) * (t ^ 1.35)
 		local baseCF = cf + drift * elapsed
 
 		for i = 1, RING_SEGMENTS do
 			local a = angles[i]
 			local localCF = CFrame.Angles(0, a, 0) * CFrame.new(0, 0, r)
 			local seg = segs[i]
-			seg.Size = Vector3.new(segLen, thick, thick)
+			seg.Size = Vector3.new(segLen, thick * 0.55, thick)
 			seg.Transparency = trans
 			seg.CFrame = baseCF * localCF
 		end
@@ -306,6 +312,103 @@ local function spawnPuffCluster(puffs: { PuffData }, duration: number)
 			d.part.Size = Vector3.new(s, s, s)
 			d.part.Transparency = d.startTrans + (1 - d.startTrans) * transAlpha
 			d.part.CFrame = CFrame.new(d.pos) * d.rot
+		end
+		return false
+	end)
+end
+
+-- Pilgrammed 3-tone square/block chip scatter (used for impacts, jumps, dashes, & wind flakes)
+local function spawnSquareMotes(
+	origin: Vector3,
+	count: number,
+	minSize: number,
+	maxSize: number,
+	speedMin: number,
+	speedMax: number,
+	dur: number,
+	hotCol: Color3,
+	mainCol: Color3,
+	accentCol: Color3,
+	biasVel: Vector3?,
+	flatHorizontal: boolean?,
+	gravityY: number?
+)
+	if count <= 0 then
+		return
+	end
+	local puffs: { PuffData } = table.create(count)
+	local grav = gravityY or -4
+	local bias = biasVel or Vector3.zero
+	for i = 1, count do
+		local sz = minSize + math.random() * (maxSize - minSize)
+		local col = if i % 4 == 0 then hotCol elseif i % 3 == 0 then accentCol else mainCol
+		local mat = if i % 4 == 0 then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		local p = makeVfxPart("SquareMote", Vector3.new(sz, sz, sz), col, mat, 0.08, Enum.PartType.Block)
+		local dir = if flatHorizontal
+			then Vector3.new(math.random() - 0.5, (math.random() - 0.35) * 0.35, math.random() - 0.5)
+			else Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
+		dir = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.yAxis
+		local spd = speedMin + math.random() * (speedMax - speedMin)
+		puffs[i] = {
+			part = p,
+			pos = origin + dir * (minSize * 0.6),
+			vel = dir * spd + bias,
+			rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
+			rotVel = Vector3.new((math.random() - 0.5) * 14, (math.random() - 0.5) * 14, (math.random() - 0.5) * 14),
+			startSize = sz,
+			endSize = sz * 0.14,
+			drag = 4.6,
+			gravityY = grav,
+			startTrans = 0.08,
+		}
+	end
+	spawnPuffCluster(puffs, dur)
+end
+
+-- Low-poly WedgePart radial ground debris chips (Pilgrammed slam / dive land feel)
+local function spawnGroundWedges(floorPos: Vector3, count: number, color: Color3)
+	if count <= 0 then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "GroundWedges"
+	type WedgeItem = { part: WedgePart, angle: number, basePos: Vector3, speed: number, lift: number, pitch: number }
+	local items: { WedgeItem } = table.create(count)
+	for i = 1, count do
+		local w = Instance.new("WedgePart")
+		w.Name = "ChipWedge"
+		w.Anchored = true
+		w.CanCollide = false
+		w.CanQuery = false
+		w.CanTouch = false
+		w.CastShadow = false
+		w.Material = Enum.Material.SmoothPlastic
+		w.Color = color
+		w.Size = Vector3.new(0.45 + math.random() * 0.25, 0.55 + math.random() * 0.35, 0.85 + math.random() * 0.35)
+		w.Transparency = 0.05
+		w.Parent = model
+		local a = ((i - 1) / count) * TWO_PI + (math.random() - 0.5) * 0.35
+		items[i] = {
+			part = w,
+			angle = a,
+			basePos = floorPos + Vector3.new(math.cos(a) * 1.0, 0.12, math.sin(a) * 1.0),
+			speed = 7.5 + math.random() * 4.5,
+			lift = 5.5 + math.random() * 3.0,
+			pitch = math.rad(28 + math.random() * 24),
+		}
+	end
+	model.Parent = getContainer()
+
+	addTask(0.44, model, function(_dt: number, t: number)
+		local rise = math.sin(math.pi * math.min(1, t * 1.08))
+		local travel = t * 0.44
+		local trans = if t > 0.55 then (t - 0.55) / 0.45 else 0.05
+		for _, it in items do
+			local radial = Vector3.new(math.cos(it.angle), 0, math.sin(it.angle))
+			local pos = it.basePos + radial * (it.speed * travel * (1 - t * 0.32)) + Vector3.new(0, it.lift * 0.24 * rise - (t ^ 2) * 0.45, 0)
+			local lookCF = CFrame.lookAt(pos, pos + radial)
+			it.part.CFrame = lookCF * CFrame.Angles(it.pitch * (1 - t * 0.5), 0, 0)
+			it.part.Transparency = trans
 		end
 		return false
 	end)
@@ -359,93 +462,123 @@ function PilgrammedVFX.PlayRollDash(character: Model, root: BasePart, moveDir: V
 	end
 
 	local floorColor, floorPos = sampleFloorColor(character, root)
-	local launchPos = root.Position - Vector3.new(0, 0.5, 0)
+	local launchPos = root.Position - Vector3.new(0, 0.35, 0)
 
-	-- 1. Crisp vertical wind ring perpendicular to dash direction
+	-- 1. Crisp 20-segment vertical white launch air ring perpendicular to dash vector
 	local ringCF = CFrame.lookAt(launchPos, launchPos + dir) * CFrame.Angles(math.rad(90), 0, 0)
-	spawnHollowRing(ringCF, 1.1, 4.1, 0.22, 0.03, 0.24, WHITE, Enum.Material.Neon, 0.22, back * 4)
+	spawnHollowRing(ringCF, 0.9, 3.8, 0.14, 0.02, 0.22, WHITE, Enum.Material.Neon, 0.18, back * 4)
 
-	-- 2. Floor-aware blocky/rounded dust puffs kicked backward
-	local puffCount = math.max(3, math.floor(7 * q))
-	local puffs: { PuffData } = table.create(puffCount)
-	for i = 1, puffCount do
-		local spread = (math.random() - 0.5) * 2.2
-		local startSize = 0.55 + math.random() * 0.4
-		local puffCol = if i % 3 == 0 then WHITE else floorColor
-		local shape = if i % 2 == 0 then Enum.PartType.Block else Enum.PartType.Ball
-		local p = makeVfxPart("DustPuff", Vector3.new(startSize, startSize, startSize), puffCol, Enum.Material.SmoothPlastic, 0.15, shape)
-		puffs[i] = {
-			part = p,
-			pos = floorPos + Vector3.new(0, 0.45 + math.random() * 0.4, 0) + right * (spread * 0.65) + back * (math.random() * 0.6),
-			vel = back * (10 + math.random() * 10) + right * (spread * 5) + Vector3.new(0, 3 + math.random() * 4.5, 0),
-			rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
-			rotVel = Vector3.new((math.random() - 0.5) * 8, (math.random() - 0.5) * 8, (math.random() - 0.5) * 8),
-			startSize = startSize,
-			endSize = startSize * (1.7 + math.random() * 0.5),
-			drag = 5.5,
-			gravityY = -3,
-			startTrans = 0.15,
-		}
+	-- 2. Brief Pilgrammed white shoulder/hip wind Trails that fade smoothly
+	local trailObjs: { Instance } = {}
+	local function addDashRibbon(offsetX: number, offsetY: number)
+		local a0 = Instance.new("Attachment")
+		a0.Name = "DashTrailA0"
+		a0.Position = Vector3.new(offsetX, offsetY + 0.16, 0.1)
+		a0.Parent = root
+
+		local a1 = Instance.new("Attachment")
+		a1.Name = "DashTrailA1"
+		a1.Position = Vector3.new(offsetX, offsetY - 0.16, 0.1)
+		a1.Parent = root
+
+		local trail = Instance.new("Trail")
+		trail.Name = "DashWindTrail"
+		trail.Attachment0 = a0
+		trail.Attachment1 = a1
+		trail.Lifetime = 0.20
+		trail.MinLength = 0.05
+		trail.FaceCamera = true
+		trail.LightInfluence = 0
+		trail.LightEmission = 0.25
+		trail.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, WHITE),
+			ColorSequenceKeypoint.new(1, WIND_TINT),
+		})
+		trail.WidthScale = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		trail.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.28),
+			NumberSequenceKeypoint.new(0.65, 0.72),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		trail.Parent = root
+
+		table.insert(trailObjs, trail)
+		table.insert(trailObjs, a0)
+		table.insert(trailObjs, a1)
 	end
-	spawnPuffCluster(puffs, 0.42)
+	addDashRibbon(1.05, 0.25)
+	addDashRibbon(-1.05, 0.25)
 
-	-- 3. Crisp backward dust/air motes
-	emitSparkBurst(
-		floorPos + Vector3.new(0, 0.8, 0),
-		back + Vector3.new(0, 0.25, 0),
-		math.floor(10 * q),
+	-- 3. Crisp blocky square floor dust chips kicked backward (Pilgrammed aesthetic)
+	spawnSquareMotes(
+		floorPos + Vector3.new(0, 0.35, 0),
+		math.max(4, math.floor(8 * q)),
+		0.24,
+		0.46,
+		8,
+		18,
+		0.34,
+		WHITE,
 		floorColor,
-		NumberRange.new(10, 22),
-		0.45,
-		NumberRange.new(0.22, 0.38),
-		45,
-		0.25
+		WIND_TINT,
+		back * 9 + Vector3.new(0, 3.2, 0),
+		true,
+		-8
 	)
 
-	-- 4. Staggered trailing speed lines + small rolling trail puffs while moving (~0.32s)
+	-- 4. Trailing speed lines + trailing floor square chips during dash (~0.26s)
 	local trailAcc = 0
 	local streakAcc = 0
-	addTask(0.32, nil, function(dt: number)
+	addTask(0.26, nil, function(dt: number)
 		if not (character.Parent and root.Parent) then
 			return true
 		end
 		streakAcc += dt
-		if streakAcc >= 0.075 then
+		if streakAcc >= 0.065 then
 			streakAcc = 0
-			local sideOff = (if math.random() > 0.5 then 1 else -1) * (1.1 + math.random() * 0.8)
-			local yOff = -0.6 + math.random() * 2.0
+			local sideOff = (if math.random() > 0.5 then 1 else -1) * (0.95 + math.random() * 0.85)
+			local yOff = -0.5 + math.random() * 1.9
 			spawnWindStreak(
 				root.Position + right * sideOff + Vector3.new(0, yOff, 0),
 				back,
-				2.6 + math.random() * 1.4,
-				0.10,
-				24,
-				0.18,
-				if math.random() > 0.4 then WHITE else WIND_TINT
+				2.4 + math.random() * 1.3,
+				0.075,
+				26,
+				0.16,
+				if math.random() > 0.35 then WHITE else WIND_TINT
 			)
 		end
 		trailAcc += dt
-		if trailAcc >= 0.10 and q >= 0.7 then
+		if trailAcc >= 0.09 and q >= 0.7 then
 			trailAcc = 0
 			local fCol, fPos = sampleFloorColor(character, root)
-			local s = 0.45 + math.random() * 0.25
-			local p = makeVfxPart("TrailDust", Vector3.new(s, s, s), fCol, Enum.Material.SmoothPlastic, 0.22, Enum.PartType.Block)
-			spawnPuffCluster({
-				{
-					part = p,
-					pos = fPos + Vector3.new(0, 0.35, 0) + right * ((math.random() - 0.5) * 1.0),
-					vel = back * (6 + math.random() * 5) + Vector3.new(0, 2.5 + math.random() * 2.5, 0),
-					rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
-					rotVel = Vector3.new(5, -4, 6),
-					startSize = s,
-					endSize = s * 1.8,
-					drag = 6.0,
-					gravityY = -2,
-					startTrans = 0.22,
-				},
-			}, 0.30)
+			spawnSquareMotes(
+				fPos + Vector3.new(0, 0.25, 0) + right * ((math.random() - 0.5) * 0.9),
+				2,
+				0.20,
+				0.34,
+				5,
+				11,
+				0.26,
+				WHITE,
+				fCol,
+				WIND_TINT,
+				back * 6 + Vector3.new(0, 2.2, 0),
+				true,
+				-7
+			)
 		end
 		return false
+	end, function()
+		for _, obj in trailObjs do
+			if obj:IsA("Trail") then
+				obj.Enabled = false
+			end
+			Debris:AddItem(obj, 0.26)
+		end
 	end)
 end
 
@@ -598,32 +731,26 @@ function PilgrammedVFX.PlayDiveLand(character: Model, root: BasePart, important:
 	local floorColor, floorPos = sampleFloorColor(character, root)
 	local groundCF = CFrame.new(floorPos + Vector3.new(0, 0.18, 0))
 
-	-- Expanding flat ground shockwave ring
-	spawnHollowRing(groundCF, 1.4, 6.0, 0.24, 0.03, 0.30, floorColor:Lerp(WHITE, 0.45), Enum.Material.SmoothPlastic, 0.18)
+	-- Expanding smooth 20-segment flat ground shockwave ring + low-poly ground wedge burst
+	spawnHollowRing(groundCF, 1.2, 5.8, 0.18, 0.02, 0.28, floorColor:Lerp(WHITE, 0.55), Enum.Material.SmoothPlastic, 0.14)
+	spawnGroundWedges(floorPos, math.max(4, math.floor(6 * q)), floorColor)
 
-	-- 360-deg radial dust burst around landing impact
-	local count = math.max(5, math.floor(10 * q))
-	local puffs: { PuffData } = table.create(count)
-	for i = 1, count do
-		local a = (i / count) * TWO_PI + (math.random() - 0.5) * 0.3
-		local radDir = Vector3.new(math.cos(a), 0, math.sin(a))
-		local startSize = 0.65 + math.random() * 0.45
-		local shape = if i % 2 == 0 then Enum.PartType.Block else Enum.PartType.Ball
-		local p = makeVfxPart("LandDust", Vector3.new(startSize, startSize, startSize), floorColor, Enum.Material.SmoothPlastic, 0.12, shape)
-		puffs[i] = {
-			part = p,
-			pos = floorPos + radDir * 1.1 + Vector3.new(0, 0.4, 0),
-			vel = radDir * (14 + math.random() * 8) + Vector3.new(0, 4 + math.random() * 4, 0),
-			rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
-			rotVel = Vector3.new((math.random() - 0.5) * 9, (math.random() - 0.5) * 9, (math.random() - 0.5) * 9),
-			startSize = startSize,
-			endSize = startSize * 2.1,
-			drag = 5.0,
-			gravityY = -6,
-			startTrans = 0.12,
-		}
-	end
-	spawnPuffCluster(puffs, 0.48)
+	-- Crisp radial square dust burst
+	spawnSquareMotes(
+		floorPos + Vector3.new(0, 0.35, 0),
+		math.max(6, math.floor(10 * q)),
+		0.26,
+		0.52,
+		11,
+		22,
+		0.40,
+		WHITE,
+		floorColor,
+		WIND_TINT,
+		Vector3.new(0, 4.2, 0),
+		true,
+		-10
+	)
 
 	emitSparkBurst(
 		floorPos + Vector3.new(0, 0.5, 0),
@@ -647,57 +774,48 @@ function PilgrammedVFX.PlayDoubleJump(character: Model, root: BasePart, importan
 
 	local feetPos = root.Position - Vector3.new(0, 2.5, 0)
 
-	-- 1. Signature Pilgrammed Jumpmaster crisp white horizontal air ring under feet
-	spawnHollowRing(CFrame.new(feetPos), 1.0, 5.2, 0.24, 0.03, 0.30, WHITE, Enum.Material.Neon, 0.12, Vector3.new(0, -1.2, 0))
-
-	-- 2. Staggered tighter inner air ring for crisp layered read
+	-- 1. Signature Pilgrammed Jumpmaster twin thin horizontal air rings under feet
+	spawnHollowRing(CFrame.new(feetPos), 0.9, 4.9, 0.15, 0.02, 0.28, WHITE, Enum.Material.Neon, 0.12, Vector3.new(0, -1.0, 0))
 	task.delay(0.045, function()
 		if character.Parent and root.Parent then
-			spawnHollowRing(CFrame.new(feetPos + Vector3.new(0, 0.35, 0)), 0.75, 3.5, 0.16, 0.02, 0.24, WIND_TINT, Enum.Material.Neon, 0.20, Vector3.new(0, -0.5, 0))
+			spawnHollowRing(CFrame.new(feetPos + Vector3.new(0, 0.30, 0)), 0.65, 3.3, 0.11, 0.02, 0.22, WIND_TINT, Enum.Material.Neon, 0.22, Vector3.new(0, -0.4, 0))
 		end
 	end)
 
-	-- 3. Radial blocky white air-cloud puffs kicking outward beneath soles
-	local puffCount = math.max(4, math.floor(7 * q))
-	local puffs: { PuffData } = table.create(puffCount)
-	for i = 1, puffCount do
-		local a = (i / puffCount) * TWO_PI + (math.random() - 0.5) * 0.25
-		local radDir = Vector3.new(math.cos(a), 0, math.sin(a))
-		local startSize = 0.52 + math.random() * 0.32
-		local col = if i % 2 == 0 then WHITE else WIND_TINT
-		local p = makeVfxPart("AirCloud", Vector3.new(startSize, startSize, startSize), col, Enum.Material.SmoothPlastic, 0.18, Enum.PartType.Block)
-		puffs[i] = {
-			part = p,
-			pos = feetPos + radDir * 0.8,
-			vel = radDir * (11 + math.random() * 6) + Vector3.new(0, -2.5 - math.random() * 2.5, 0),
-			rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
-			rotVel = Vector3.new((math.random() - 0.5) * 7, (math.random() - 0.5) * 7, (math.random() - 0.5) * 7),
-			startSize = startSize,
-			endSize = startSize * 1.9,
-			drag = 5.5,
-			gravityY = -1.5,
-			startTrans = 0.18,
-		}
-	end
-	spawnPuffCluster(puffs, 0.36)
+	-- 2. Radial outward fluttering square white/ice-cyan air chips
+	spawnSquareMotes(
+		feetPos + Vector3.new(0, 0.15, 0),
+		math.max(5, math.floor(8 * q)),
+		0.20,
+		0.38,
+		10,
+		18,
+		0.32,
+		WHITE,
+		WIND_TINT,
+		WHITE,
+		Vector3.new(0, -2.5, 0),
+		true,
+		-3
+	)
 
-	-- 4. Vertical upward lift streaks flanking the body
+	-- 3. Vertical upward lift streaks flanking the body
 	local streakCount = if q >= 0.8 then 3 else 2
 	for i = 1, streakCount do
 		local a = (i / streakCount) * TWO_PI + math.random()
-		local off = Vector3.new(math.cos(a) * 1.35, -1.2, math.sin(a) * 1.35)
-		spawnWindStreak(root.Position + off, Vector3.yAxis, 2.4, 0.08, 22, 0.20, WHITE)
+		local off = Vector3.new(math.cos(a) * 1.25, -1.1, math.sin(a) * 1.25)
+		spawnWindStreak(root.Position + off, Vector3.yAxis, 2.3, 0.065, 23, 0.18, WHITE)
 	end
 
-	-- 5. Crisp radial white air sparkle burst
+	-- 4. Crisp radial white air sparkle burst
 	emitSparkBurst(
 		feetPos,
 		-Vector3.yAxis,
-		math.floor(12 * q),
+		math.floor(10 * q),
 		WHITE,
 		NumberRange.new(8, 16),
-		0.38,
-		NumberRange.new(0.20, 0.34),
+		0.34,
+		NumberRange.new(0.18, 0.30),
 		75,
 		0
 	)
@@ -710,8 +828,9 @@ function PilgrammedVFX.PlayDodgeFlash(character: Model, root: BasePart, importan
 		return
 	end
 	local cyan = Color3.fromRGB(162, 240, 255)
-	spawnHollowRing(CFrame.new(root.Position), 1.4, 5.0, 0.24, 0.03, 0.26, cyan, Enum.Material.Neon, 0.08)
-	emitSparkBurst(root.Position, Vector3.yAxis, math.floor(14 * q), cyan, NumberRange.new(10, 22), 0.36, NumberRange.new(0.20, 0.36), 180, 0)
+	spawnHollowRing(CFrame.new(root.Position), 1.1, 4.6, 0.16, 0.02, 0.24, cyan, Enum.Material.Neon, 0.08)
+	spawnSquareMotes(root.Position, math.max(4, math.floor(7 * q)), 0.18, 0.32, 9, 18, 0.30, WHITE, cyan, WIND_TINT, Vector3.zero, false, 0)
+	emitSparkBurst(root.Position, Vector3.yAxis, math.floor(10 * q), cyan, NumberRange.new(10, 20), 0.32, NumberRange.new(0.18, 0.32), 180, 0)
 end
 
 function PilgrammedVFX.PlayHitSparks(pos: Vector3, important: boolean)
@@ -719,9 +838,24 @@ function PilgrammedVFX.PlayHitSparks(pos: Vector3, important: boolean)
 	if q <= 0 then
 		return
 	end
-	local hitCol = Color3.fromRGB(255, 88, 76)
-	spawnHollowRing(CFrame.new(pos), 0.8, 3.8, 0.20, 0.03, 0.20, hitCol, Enum.Material.Neon, 0.14)
-	emitSparkBurst(pos, Vector3.yAxis, math.floor(12 * q), hitCol, NumberRange.new(10, 24), 0.40, NumberRange.new(0.18, 0.34), 180, 0)
+	-- Authentic Pilgrammed radial cream-white / warm-peach square contact sparks + tight impact ring
+	spawnHollowRing(CFrame.new(pos), 0.55, 2.85, 0.13, 0.02, 0.16, CREAM_SPARK, Enum.Material.Neon, 0.14)
+	spawnSquareMotes(
+		pos,
+		math.max(6, math.floor((if important then 10 else 7) * q)),
+		0.20,
+		0.38,
+		12,
+		26,
+		0.26,
+		WHITE,
+		CREAM_SPARK,
+		PEACH_GOLD,
+		Vector3.zero,
+		true,
+		-3
+	)
+	emitSparkBurst(pos, Vector3.yAxis, math.floor(10 * q), PEACH_GOLD, NumberRange.new(10, 24), 0.34, NumberRange.new(0.16, 0.30), 180, 0)
 end
 
 function PilgrammedVFX.PlayBladeGlint(part: BasePart, heavy: boolean)
@@ -777,7 +911,7 @@ function PilgrammedVFX.PlayBladeGlint(part: BasePart, heavy: boolean)
 	end
 end
 
--- Crisp Pilgrammed white wind-charge spiral ring at start of Heavy Spin windup (matches reference video 0.67s / 4.94s / 8.80s)
+-- Crisp Pilgrammed white wind-up air-ring at start of Heavy Spin (matches Kai Fist / Mithril Spear / Buster Sword GIFs)
 function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean)
 	if not root.Parent then
 		return
@@ -786,10 +920,13 @@ function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean)
 	if q <= 0 then
 		return
 	end
-	local windWhite = Color3.fromRGB(244, 248, 255)
-	local centerCF = CFrame.new(root.Position + Vector3.new(0, 0.25, 0))
-	spawnHollowRing(centerCF * CFrame.Angles(math.rad(24), 0, math.rad(18)), 1.0, 4.4, 0.16, 0.03, 0.26, windWhite, Enum.Material.Neon, 0.28)
-	spawnHollowRing(centerCF * CFrame.Angles(math.rad(-22), math.rad(35), math.rad(-20)), 0.8, 3.8, 0.14, 0.03, 0.24, windWhite, Enum.Material.SmoothPlastic, 0.34)
+	local windWhite = Color3.fromRGB(246, 250, 255)
+	local centerPos = root.Position + Vector3.new(0, 0.35, 0)
+	local centerCF = CFrame.new(centerPos)
+	-- Smooth 20-segment signature thin white heavy wind-up ring + secondary tilted inner air ring
+	spawnHollowRing(centerCF * CFrame.Angles(math.rad(16), 0, math.rad(12)), 0.75, 4.4, 0.14, 0.02, 0.25, windWhite, Enum.Material.Neon, 0.16)
+	spawnHollowRing(centerCF * CFrame.Angles(math.rad(-20), math.rad(32), math.rad(-16)), 0.55, 3.4, 0.10, 0.02, 0.22, WIND_TINT, Enum.Material.SmoothPlastic, 0.28)
+	spawnSquareMotes(centerPos, math.max(4, math.floor(6 * q)), 0.16, 0.28, 7, 14, 0.26, WHITE, windWhite, WIND_TINT, Vector3.zero, false, 0)
 end
 
 -- Pilgrammed swirling translucent white wind-gust cyclone (used by both Player R Heavy Spin & Thief SpinSlash)
@@ -803,12 +940,12 @@ function PilgrammedVFX.PlaySpinWindGust(root: BasePart, duration: number, import
 	end
 
 	local dur = math.max(0.35, duration)
-	local windWhite = Color3.fromRGB(242, 246, 252)
-	local windMist = Color3.fromRGB(214, 222, 232)
+	local windWhite = Color3.fromRGB(244, 248, 255)
+	local windMist = Color3.fromRGB(214, 224, 236)
 
-	-- 1. Soft translucent swirling wind ribbons wrapping tightly around the character (matches Video 1 00:02)
+	-- 1. Smooth translucent swirling wind ribbons wrapping tightly around the character
 	local ribbonCount = math.max(4, math.floor(6 * q))
-	local segsPerRibbon = 4
+	local segsPerRibbon = 5
 	local model = Instance.new("Model")
 	model.Name = "PilgrammedSpinWind"
 
@@ -827,47 +964,47 @@ function PilgrammedVFX.PlaySpinWindGust(root: BasePart, duration: number, import
 		local col = if r % 2 == 0 then windWhite else windMist
 		local mat = if r % 3 == 0 then Enum.Material.Neon else Enum.Material.SmoothPlastic
 		for s = 1, segsPerRibbon do
-			local p = makeVfxPart("WindRibbon", Vector3.new(0.18, 0.34, 1.4), col, mat, 0.45)
+			local p = makeVfxPart("WindRibbon", Vector3.new(0.14, 0.30, 1.2), col, mat, 0.42)
 			p.Parent = model
 			parts[s] = p
 		end
 		ribbons[r] = {
 			parts = parts,
-			baseAngle = ((r - 1) / ribbonCount) * math.pi * 2,
-			baseRadius = 2.4 + (r % 3) * 1.15,
+			baseAngle = ((r - 1) / ribbonCount) * TWO_PI,
+			baseRadius = 2.3 + (r % 3) * 1.1,
 			yOff = -0.8 + ((r - 1) % 3) * 0.85,
 			tilt = math.rad(((r % 2 == 0) and 1 or -1) * (8 + (r % 3) * 5)),
 			speedMult = 1.0 + (r % 2) * 0.25,
-			width = 0.36 + (r % 2) * 0.16,
+			width = 0.34 + (r % 2) * 0.14,
 		}
 	end
 	model.Parent = getContainer()
 
-	-- 2. Soft pale-white expanding ground air-gust rings at start and mid-cyclone
-	spawnHollowRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 2.2, 8.8, 0.26, 0.04, 0.38, windWhite, Enum.Material.SmoothPlastic, 0.50)
+	-- 2. Smooth 20-segment pale-white expanding ground air-gust rings at start and mid-cyclone
+	spawnHollowRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 2.0, 8.6, 0.18, 0.02, 0.36, windWhite, Enum.Material.SmoothPlastic, 0.44)
 	task.delay(dur * 0.42, function()
 		if root.Parent then
-			spawnHollowRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 2.4, 9.2, 0.24, 0.04, 0.36, windMist, Enum.Material.SmoothPlastic, 0.54)
+			spawnHollowRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 2.2, 9.0, 0.16, 0.02, 0.34, windMist, Enum.Material.SmoothPlastic, 0.50)
 		end
 	end)
 
-	-- 3. Crisp fluttering white square wind flakes spinning outward (matches Video 1 00:00)
+	-- 3. Crisp fluttering white square wind flakes spinning outward
 	local flakeCount = math.max(8, math.floor(14 * q))
 	local flakes: { PuffData } = table.create(flakeCount)
 	for i = 1, flakeCount do
-		local ang = (i / flakeCount) * math.pi * 2 + math.random() * 0.4
+		local ang = (i / flakeCount) * TWO_PI + math.random() * 0.4
 		local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
 		local tang = Vector3.new(-math.sin(ang), 0, math.cos(ang))
-		local sz = 0.22 + math.random() * 0.18
+		local sz = 0.20 + math.random() * 0.18
 		local p = makeVfxPart("WindFlake", Vector3.new(sz, sz, 0.06), windWhite, Enum.Material.SmoothPlastic, 0.12, Enum.PartType.Block)
 		flakes[i] = {
 			part = p,
-			pos = root.Position + dir * (2.2 + math.random() * 2.2) + Vector3.new(0, -1.2 + math.random() * 2.6, 0),
-			vel = dir * (9 + math.random() * 9) + tang * (8 + math.random() * 8) + Vector3.new(0, 1.5 + math.random() * 3.5, 0),
+			pos = root.Position + dir * (2.2 + math.random() * 2.0) + Vector3.new(0, -1.2 + math.random() * 2.4, 0),
+			vel = dir * (9 + math.random() * 9) + tang * (8 + math.random() * 8) + Vector3.new(0, 1.5 + math.random() * 3.0, 0),
 			rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
 			rotVel = Vector3.new((math.random() - 0.5) * 14, (math.random() - 0.5) * 14, (math.random() - 0.5) * 14),
 			startSize = sz,
-			endSize = sz * 0.35,
+			endSize = sz * 0.28,
 			drag = 4.2,
 			gravityY = -2.5,
 			startTrans = 0.12,
@@ -880,10 +1017,9 @@ function PilgrammedVFX.PlaySpinWindGust(root: BasePart, duration: number, import
 			return true
 		end
 		local center = root.Position
-		-- Smooth fade-in then airy dissipation
 		local envelope = math.sin(math.pi * math.clamp(t, 0, 1))
 		local baseTrans = 1 - 0.56 * (envelope ^ 0.7)
-		local spinAngle = t * math.pi * 5.2 -- matches fast double-cyclone spin
+		local spinAngle = t * math.pi * 5.2
 		local expand = 1 + 0.58 * (t ^ 0.75)
 
 		for _, rb in ribbons do
@@ -891,16 +1027,16 @@ function PilgrammedVFX.PlaySpinWindGust(root: BasePart, duration: number, import
 			local rad = rb.baseRadius * expand
 			local pitchCF = CFrame.new(center + Vector3.new(0, rb.yOff, 0)) * CFrame.Angles(rb.tilt, 0, 0)
 			for s = 1, segsPerRibbon do
-				local a0 = head - (s - 1) * 0.34
-				local a1 = a0 + 0.36
+				local a0 = head - (s - 1) * 0.28
+				local a1 = a0 + 0.30
 				local p0 = (pitchCF * CFrame.new(math.cos(a0) * rad, 0, math.sin(a0) * rad)).Position
 				local p1 = (pitchCF * CFrame.new(math.cos(a1) * rad, 0, math.sin(a1) * rad)).Position
 				local mid = (p0 + p1) * 0.5
-				local segLen = math.max(0.2, (p1 - p0).Magnitude * 1.15)
-				local taper = 1 - ((s - 1) / segsPerRibbon) * 0.65
+				local segLen = math.max(0.2, (p1 - p0).Magnitude * 1.12)
+				local taper = 1 - ((s - 1) / segsPerRibbon) * 0.68
 				local segPart = rb.parts[s]
-				segPart.Size = Vector3.new(0.08 * taper, rb.width * taper * (0.65 + 0.35 * envelope), segLen)
-				segPart.Transparency = math.clamp(baseTrans + (s - 1) * 0.11, 0.35, 1)
+				segPart.Size = Vector3.new(0.07 * taper, rb.width * taper * (0.65 + 0.35 * envelope), segLen)
+				segPart.Transparency = math.clamp(baseTrans + (s - 1) * 0.10, 0.32, 1)
 				segPart.CFrame = CFrame.lookAt(mid, p1)
 			end
 		end
@@ -912,7 +1048,9 @@ function PilgrammedVFX.PlaySpinSlashArc(root: BasePart)
 	PilgrammedVFX.PlaySpinWindGust(root, 0.62, false)
 end
 
--- ================================================================ 5. Player Wooden Sword Combat VFX
+-- ================================================================ 5. Player Old Sword Combat VFX
+-- Pilgrammed authentic M1 philosophy: blade SwordTrail + square sparks carry light M1 cleanly;
+-- Finisher (step 3) releases a crisp forward air-gust ring + sharp wind needles & fluttering squares (no bulky brick arcs).
 function PilgrammedVFX.PlaySwordSlashArc(root: BasePart, dir: Vector3, stepIndex: number)
 	if not root.Parent then
 		return
@@ -924,62 +1062,29 @@ function PilgrammedVFX.PlaySwordSlashArc(root: BasePart, dir: Vector3, stepIndex
 
 	local flatDir = Vector3.new(dir.X, 0, dir.Z)
 	flatDir = if flatDir.Magnitude > 1e-4 then flatDir.Unit else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
-	local baseCF = CFrame.lookAt(root.Position + Vector3.new(0, 0.25, 0), root.Position + Vector3.new(0, 0.25, 0) + flatDir)
+	local right = Vector3.yAxis:Cross(flatDir)
+	right = if right.Magnitude > 1e-4 then right.Unit else Vector3.xAxis
 
+	local slashPos = root.Position + flatDir * 3.1 + Vector3.new(0, 0.2, 0)
 	local isFinisher = (stepIndex == 3)
-	-- Clean airy white/silver Pilgrammed wind-slash (no harsh yellow!)
-	local col = if isFinisher then Color3.fromRGB(246, 250, 255) else Color3.fromRGB(232, 238, 248)
-	local sweepSign = if stepIndex == 2 then -1 else 1
-	local tiltAngle = if stepIndex == 1 then math.rad(-22) elseif stepIndex == 2 then math.rad(10) else math.rad(-62)
-	local arcRadius = if isFinisher then 4.5 else 3.9
-	local segCount = 6
-
-	local model = Instance.new("Model")
-	model.Name = "PlayerSwordSlash"
-	local segs: { Part } = table.create(segCount)
-	for i = 1, segCount do
-		local p = makeVfxPart("SlashSeg", Vector3.new(0.20, 0.12, 1.4), col, Enum.Material.Neon, 0.22)
-		p.Parent = model
-		segs[i] = p
-	end
-	model.Parent = getContainer()
-
-	local dur = if isFinisher then 0.22 else 0.17
-	addTask(dur, model, function(_dt: number, t: number)
-		if not root.Parent then
-			return true
-		end
-		local pivot = CFrame.lookAt(root.Position + Vector3.new(0, 0.25, 0), root.Position + Vector3.new(0, 0.25, 0) + flatDir)
-			* CFrame.Angles(0, 0, tiltAngle)
-		local headAngle = sweepSign * (-1.15 + 2.35 * (t ^ 0.72))
-		local radius = arcRadius * (0.9 + 0.28 * t)
-		local trans = 0.18 + 0.82 * (t ^ 1.35)
-		local thick = math.max(0.03, (if isFinisher then 0.26 else 0.19) * (1 - t * 0.75))
-
-		for i = 1, segCount do
-			local trailOffset = (i - 1) * 0.22
-			local a = headAngle - sweepSign * trailOffset
-			local nextA = a + sweepSign * 0.22
-			local p0 = (pivot * CFrame.new(math.sin(a) * radius, 0, -math.cos(a) * radius)).Position
-			local p1 = (pivot * CFrame.new(math.sin(nextA) * radius, 0, -math.cos(nextA) * radius)).Position
-			local mid = (p0 + p1) * 0.5
-			local segLen = math.max(0.1, (p1 - p0).Magnitude * 1.15)
-			local segT = math.clamp(trans + (i - 1) * 0.11, 0, 1)
-			local s = segs[i]
-			s.Size = Vector3.new(thick, thick * 0.55, segLen)
-			s.Transparency = segT
-			s.CFrame = CFrame.lookAt(mid, p1)
-		end
-		return false
-	end)
 
 	if isFinisher then
-		local ringCF = baseCF * CFrame.Angles(math.rad(90), 0, 0)
-		spawnHollowRing(ringCF, 1.0, 4.4, 0.18, 0.02, 0.20, col, Enum.Material.SmoothPlastic, 0.42, flatDir * 6)
+		local baseCF = CFrame.lookAt(slashPos, slashPos + flatDir) * CFrame.Angles(math.rad(90), 0, 0)
+		spawnHollowRing(baseCF, 0.9, 4.2, 0.14, 0.02, 0.22, WHITE, Enum.Material.SmoothPlastic, 0.26, flatDir * 7)
+		for i = -1, 1 do
+			local origin = slashPos + right * (i * 0.85) + Vector3.new(0, (math.abs(i) == 1) and 0.35 or -0.25, 0)
+			spawnWindStreak(origin, flatDir, 2.8 + (if i == 0 then 0.8 else 0), 0.065, 28, 0.17, WHITE)
+		end
+		spawnSquareMotes(slashPos, math.max(5, math.floor(7 * q)), 0.16, 0.30, 8, 17, 0.28, WHITE, WIND_TINT, CREAM_SPARK, flatDir * 8, true, -2)
+	else
+		-- Subtle airy gust for M1 1/2 without visual clutter
+		local offSide = if stepIndex == 2 then -0.8 else 0.8
+		spawnWindStreak(slashPos + right * offSide, flatDir, 2.1, 0.055, 22, 0.14, WIND_TINT)
+		spawnSquareMotes(slashPos, math.max(2, math.floor(4 * q)), 0.14, 0.24, 6, 12, 0.22, WHITE, WIND_TINT, WHITE, flatDir * 5, true, -2)
 	end
 end
 
--- Crisp twin downward diagonal air-slash streaks matching Video 2 (00:11) Aerial Attack
+-- Crisp twin downward diagonal air-slash needles matching Pilgrammed Aerial Attack
 function PilgrammedVFX.PlayAerialSlash(root: BasePart, dir: Vector3)
 	if not root.Parent then
 		return
@@ -999,8 +1104,8 @@ function PilgrammedVFX.PlayAerialSlash(root: BasePart, dir: Vector3)
 	model.Name = "AerialCrossSlash"
 
 	-- Twin sharp diagonal plunging lines cutting steeply downward across the front
-	local streakL = makeVfxPart("AerialStreakL", Vector3.new(0.12, 0.12, 5.2), slashCol, Enum.Material.Neon, 0.06)
-	local streakR = makeVfxPart("AerialStreakR", Vector3.new(0.12, 0.12, 4.6), WHITE, Enum.Material.Neon, 0.10)
+	local streakL = makeVfxPart("AerialStreakL", Vector3.new(0.09, 0.09, 5.2), slashCol, Enum.Material.Neon, 0.04)
+	local streakR = makeVfxPart("AerialStreakR", Vector3.new(0.09, 0.09, 4.6), WHITE, Enum.Material.Neon, 0.08)
 	streakL.Parent = model
 	streakR.Parent = model
 	model.Parent = getContainer()
@@ -1010,14 +1115,14 @@ function PilgrammedVFX.PlayAerialSlash(root: BasePart, dir: Vector3)
 	local sliceDir2 = (flatDir * 0.45 - Vector3.yAxis * 0.85 + right * 0.25).Unit
 
 	addTask(0.24, model, function(_dt: number, t: number)
-		local travel = t * 2.8
+		local travel = t * 2.9
 		local len1 = 5.4 * (0.45 + 0.65 * math.sin(math.pi * math.min(1, t * 1.2)))
 		local len2 = 4.6 * (0.45 + 0.65 * math.sin(math.pi * math.min(1, t * 1.2)))
-		local thick = math.max(0.02, 0.14 * (1 - t * 0.85))
-		local trans = 0.06 + 0.94 * (t ^ 1.4)
+		local thick = math.max(0.02, 0.11 * (1 - t * 0.85))
+		local trans = 0.04 + 0.96 * (t ^ 1.4)
 
-		local p1 = origin + right * 0.8 + sliceDir1 * travel
-		local p2 = origin - right * 0.8 + sliceDir2 * travel
+		local p1 = origin + right * 0.75 + sliceDir1 * travel
+		local p2 = origin - right * 0.75 + sliceDir2 * travel
 		streakL.Size = Vector3.new(thick, thick, len1)
 		streakL.Transparency = trans
 		streakL.CFrame = CFrame.lookAt(p1, p1 + sliceDir1)
@@ -1027,26 +1132,8 @@ function PilgrammedVFX.PlayAerialSlash(root: BasePart, dir: Vector3)
 		return false
 	end)
 
-	-- Small fluttering white wind chips on aerial cut
-	local puffCount = math.max(4, math.floor(6 * q))
-	local chips: { PuffData } = table.create(puffCount)
-	for i = 1, puffCount do
-		local sz = 0.20 + math.random() * 0.14
-		local p = makeVfxPart("AirChip", Vector3.new(sz, sz, 0.05), WHITE, Enum.Material.SmoothPlastic, 0.15, Enum.PartType.Block)
-		chips[i] = {
-			part = p,
-			pos = origin - Vector3.new(0, 1.0, 0) + right * ((math.random() - 0.5) * 2.4),
-			vel = flatDir * (6 + math.random() * 6) + right * ((math.random() - 0.5) * 10) + Vector3.new(0, -4 + math.random() * 6, 0),
-			rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
-			rotVel = Vector3.new(10, -12, 8),
-			startSize = sz,
-			endSize = sz * 0.3,
-			drag = 4.5,
-			gravityY = -6,
-			startTrans = 0.15,
-		}
-	end
-	spawnPuffCluster(chips, 0.34)
+	spawnHollowRing(CFrame.lookAt(origin, origin + flatDir) * CFrame.Angles(math.rad(65), 0, 0), 0.7, 3.3, 0.11, 0.02, 0.20, WHITE, Enum.Material.SmoothPlastic, 0.30, flatDir * 4)
+	spawnSquareMotes(origin - Vector3.new(0, 0.9, 0), math.max(4, math.floor(6 * q)), 0.18, 0.32, 8, 16, 0.32, WHITE, slashCol, WIND_TINT, flatDir * 6, false, -6)
 end
 
 function PilgrammedVFX.PlayPlayerSpinSlash(root: BasePart)
@@ -1105,42 +1192,56 @@ function PilgrammedVFX.PlayParryFlash(root: BasePart, important: boolean)
 		return
 	end
 
-	local gold = Color3.fromRGB(255, 224, 96)
 	local pos = root.Position + Vector3.new(0, 0.5, 0) + root.CFrame.LookVector * 1.4
 
-	-- Double golden-white clash rings + iconic 4-point parry clash star
-	spawnHollowRing(CFrame.new(pos), 1.0, 6.4, 0.30, 0.03, 0.28, gold, Enum.Material.Neon, 0.04)
-	spawnHollowRing(CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0), 0.9, 5.2, 0.24, 0.02, 0.24, WHITE, Enum.Material.Neon, 0.08)
+	-- Authentic Pilgrammed double golden-white clash rings + 8-point white-peach starburst
+	spawnHollowRing(CFrame.new(pos), 0.9, 6.2, 0.20, 0.02, 0.26, PEACH_GOLD, Enum.Material.Neon, 0.04)
+	spawnHollowRing(CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0), 0.8, 5.0, 0.15, 0.02, 0.22, CREAM_SPARK, Enum.Material.Neon, 0.08)
 
 	local star = Instance.new("Model")
 	star.Name = "ParryClashStar"
-	local core = makeVfxPart("Core", Vector3.new(0.8, 0.8, 0.8), WHITE, Enum.Material.Neon, 0.02, Enum.PartType.Ball)
-	local h = makeVfxPart("H", Vector3.new(5.5, 0.24, 0.24), gold, Enum.Material.Neon, 0.04)
-	local v = makeVfxPart("V", Vector3.new(0.24, 5.5, 0.24), gold, Enum.Material.Neon, 0.04)
+	local core = makeVfxPart("Core", Vector3.new(0.85, 0.85, 0.85), WHITE, Enum.Material.Neon, 0.02, Enum.PartType.Ball)
+	local h = makeVfxPart("H", Vector3.new(6.0, 0.18, 0.18), PEACH_GOLD, Enum.Material.Neon, 0.03)
+	local v = makeVfxPart("V", Vector3.new(0.18, 6.0, 0.18), PEACH_GOLD, Enum.Material.Neon, 0.03)
+	local d1 = makeVfxPart("D1", Vector3.new(4.2, 0.11, 0.11), CREAM_SPARK, Enum.Material.Neon, 0.06)
+	local d2 = makeVfxPart("D2", Vector3.new(4.2, 0.11, 0.11), CREAM_SPARK, Enum.Material.Neon, 0.06)
 	core.Parent = star
 	h.Parent = star
 	v.Parent = star
+	d1.Parent = star
+	d2.Parent = star
 	star.Parent = getContainer()
 
 	addTask(0.26, star, function(_dt: number, t: number)
 		local cam = workspace.CurrentCamera
-		local cf = if cam then CFrame.lookAt(pos, cam.CFrame.Position) * CFrame.Angles(0, 0, t * 0.9) else CFrame.new(pos)
-		local len = 1.2 + 5.6 * math.sin(math.pi * math.min(1, t * 1.3))
-		local s = math.max(0.08, 0.9 * (1 - t))
-		local trans = 0.02 + 0.98 * (t ^ 1.4)
+		local cf = if cam then CFrame.lookAt(pos, cam.CFrame.Position) * CFrame.Angles(0, 0, t * 0.75) else CFrame.new(pos)
+		local pulse = math.sin(math.pi * math.min(1, t * 1.3))
+		local len = 1.4 + 6.0 * pulse
+		local diagLen = 0.9 + 4.3 * pulse
+		local s = math.max(0.08, 0.95 * (1 - t))
+		local trans = 0.02 + 0.98 * (t ^ 1.35)
+		local thickMain = math.max(0.03, 0.20 * (1 - t * 0.75))
+		local thickDiag = math.max(0.02, 0.12 * (1 - t * 0.75))
 		core.Size = Vector3.new(s, s, s)
 		core.Transparency = trans
 		core.CFrame = cf
-		h.Size = Vector3.new(len, 0.22 * (1 - t * 0.7), 0.22 * (1 - t * 0.7))
+		h.Size = Vector3.new(len, thickMain, thickMain)
 		h.Transparency = trans
 		h.CFrame = cf
-		v.Size = Vector3.new(0.22 * (1 - t * 0.7), len, 0.22 * (1 - t * 0.7))
+		v.Size = Vector3.new(thickMain, len, thickMain)
 		v.Transparency = trans
 		v.CFrame = cf
+		d1.Size = Vector3.new(diagLen, thickDiag, thickDiag)
+		d1.Transparency = trans
+		d1.CFrame = cf * CFrame.Angles(0, 0, math.rad(45))
+		d2.Size = Vector3.new(diagLen, thickDiag, thickDiag)
+		d2.Transparency = trans
+		d2.CFrame = cf * CFrame.Angles(0, 0, math.rad(-45))
 		return false
 	end)
 
-	emitSparkBurst(pos, Vector3.yAxis, math.floor(18 * q), gold, NumberRange.new(14, 30), 0.42, NumberRange.new(0.22, 0.40), 180, 0)
+	spawnSquareMotes(pos, math.max(6, math.floor(10 * q)), 0.18, 0.36, 14, 28, 0.32, WHITE, PEACH_GOLD, CREAM_SPARK, Vector3.zero, false, -2)
+	emitSparkBurst(pos, Vector3.yAxis, math.floor(14 * q), PEACH_GOLD, NumberRange.new(14, 30), 0.38, NumberRange.new(0.20, 0.36), 180, 0)
 end
 
 function PilgrammedVFX.PlayBlockSparks(pos: Vector3, guardBreak: boolean)
@@ -1148,9 +1249,18 @@ function PilgrammedVFX.PlayBlockSparks(pos: Vector3, guardBreak: boolean)
 	if q <= 0 then
 		return
 	end
-	local col = if guardBreak then Color3.fromRGB(255, 132, 48) else Color3.fromRGB(168, 212, 255)
-	spawnHollowRing(CFrame.new(pos), 0.8, if guardBreak then 5.2 else 3.4, if guardBreak then 0.28 else 0.18, 0.03, if guardBreak then 0.28 else 0.20, col, Enum.Material.Neon, 0.10)
-	emitSparkBurst(pos, Vector3.yAxis, math.floor((if guardBreak then 16 else 10) * q), col, NumberRange.new(10, 24), 0.36, NumberRange.new(0.18, 0.32), 180, 0)
+	if guardBreak then
+		-- Guard break shatter: crimson-orange double ring + tumbling shard squares
+		spawnHollowRing(CFrame.new(pos), 0.9, 5.4, 0.22, 0.02, 0.28, GUARD_CRIMSON, Enum.Material.Neon, 0.06)
+		spawnHollowRing(CFrame.new(pos) * CFrame.Angles(math.rad(68), math.rad(25), 0), 0.7, 4.4, 0.16, 0.02, 0.24, PEACH_GOLD, Enum.Material.Neon, 0.12)
+		spawnSquareMotes(pos, math.max(8, math.floor(14 * q)), 0.22, 0.44, 14, 28, 0.38, CREAM_SPARK, GUARD_CRIMSON, BLOCK_ORANGE, Vector3.zero, false, -5)
+		emitSparkBurst(pos, Vector3.yAxis, math.floor(14 * q), GUARD_CRIMSON, NumberRange.new(12, 26), 0.40, NumberRange.new(0.18, 0.34), 180, 0)
+	else
+		-- Pilgrammed iconic warm orange-gold Block shield ring + crisp square sparks
+		spawnHollowRing(CFrame.new(pos) * CFrame.Angles(math.rad(78), 0, 0), 0.7, 3.6, 0.15, 0.02, 0.20, BLOCK_ORANGE, Enum.Material.Neon, 0.08)
+		spawnSquareMotes(pos, math.max(5, math.floor(8 * q)), 0.16, 0.30, 10, 22, 0.28, CREAM_SPARK, BLOCK_ORANGE, PEACH_GOLD, Vector3.zero, false, -2)
+		emitSparkBurst(pos, Vector3.yAxis, math.floor(9 * q), BLOCK_ORANGE, NumberRange.new(10, 22), 0.32, NumberRange.new(0.16, 0.30), 180, 0)
+	end
 end
 
 function PilgrammedVFX.PlayStaggerStars(head: BasePart, duration: number)

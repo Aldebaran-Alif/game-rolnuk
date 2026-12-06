@@ -1,7 +1,9 @@
 --!strict
 -- Smooth 60 FPS craft-eased R6 Player Combat animations (Pilgrammed video-matched, method by fwjelaa):
 --   Wooden Sword (full 6-joint + Handle wrist Motor6D articulation + TrailOn/TrailOff markers):
---     Sword_Idle, Sword_Carry, Sword_Combo1/2/3, Sword_Aerial, Sword_HeavySpin (video-matched windup + 360+ whirlwind),
+--     Sword_Idle (video-matched forward-up diagonal hold), Sword_Carry (fluid stride sway),
+--     Sword_Combo1/2/3 (smooth flowing arcs + wrist whip), Sword_Aerial,
+--     Sword_HeavySpin (straight-back coil + level horizontal 360+ whirlwind + cross-chest finish),
 --     Sword_Block, Sword_ParrySuccess
 --   Unarmed: Unarmed_Block (Pilgrammed X-guard), Unarmed_ParrySuccess
 --   Magic Branch: Branch_Idle, Branch_Carry, Branch_Cast1/2, Branch_HeavyCast
@@ -42,11 +44,9 @@ local function applyEase(kind: EaseName, u: number): number
 		local inv = 1 - u
 		return 1 - inv * inv * inv
 	end
-	-- sine_inout
 	return 0.5 - 0.5 * math.cos(math.pi * u)
 end
 
--- Per-segment eased scalar evaluation (eases[i] shapes the curve FROM xs[i] TO xs[i+1], matching fwjelaa kit)
 local function evalEased(xs: { number }, ys: { number }, eases: { EaseName }, f: number): number
 	local n = #xs
 	if n == 1 or f <= xs[1] then
@@ -206,7 +206,6 @@ local function buildBaked(
 			end
 		end
 
-		-- Weapon wrist joint (Handle Motor6D under Right Arm — gives R6 natural blade whip & lag!)
 		if pose.Handle and (not partialJoints or partialJoints.Handle) then
 			local parentArm = rightArmPose
 			if not parentArm then
@@ -228,31 +227,33 @@ local function buildBaked(
 	return ks
 end
 
--- ================================================================ 0a. Sword_Idle (96f looped, fluid Pilgrammed sword stance)
--- Relaxed diagonal sword poise matching reference video: gentle breath bob, +4f arm lag, +8f wrist/blade lag!
+-- ================================================================ 0a. Sword_Idle (96f looped, Pilgrammed video-matched!)
+-- Matches user video (0.20s top, 4.40s/6.20s side, 8.30s back):
+--   Right arm hangs relaxed at side (rx=+8, rz=+16); sword extends FORWARD & slightly UP (+14 deg above horizontal)
+--   angled diagonally inward (~36 deg across front), overlapping +5f arm & +10f wrist breath!
 local function createSwordIdle(): KeyframeSequence
 	local PERIOD = 96
 	return buildBaked("Sword_Idle", true, Enum.AnimationPriority.Idle, PERIOD, function(f: number): FramePose
 		local wBody = math.sin(TWO_PI * (f / PERIOD))
 		local wArm = math.sin(TWO_PI * ((f - 5) / PERIOD))
 		local wWrist = math.sin(TWO_PI * ((f - 10) / PERIOD))
-		local pitch = -4.5 - 1.5 * wBody
-		local yaw = -14 + 2.4 * wBody
+		local pitch = -3.5 - 1.4 * wBody
+		local yaw = -12 + 2.2 * wBody
 		return {
-			Torso = { pitch, yaw, 1.2 * wBody, 0, -0.09 - 0.035 * wBody, 0 },
-			Head = { 4.5 + 1.3 * wBody, -yaw * 0.85, -0.8 * wBody },
-			["Right Arm"] = { 10 + 3.2 * wArm, 18 + 2.0 * wArm, 22 + 2.4 * wArm },
-			["Left Arm"] = { 28 - 2.8 * wArm, 10, -20 - 2.2 * wArm },
-			["Right Leg"] = { -8 - pitch * 0.7, -yaw * 0.75, 6 },
-			["Left Leg"] = { 10 - pitch * 0.7, -yaw * 0.75, -6 },
-			-- Wrist relaxes blade diagonally downward-inward across front (clear of ground, matches video stance!)
-			Handle = { -34 + 3.5 * wWrist, 44 + 2.2 * wWrist, -10 },
+			Torso = { pitch, yaw, 1.0 * wBody, 0, -0.07 - 0.03 * wBody, 0 },
+			Head = { 3.5 + 1.2 * wBody, -yaw * 0.85, -0.7 * wBody },
+			["Right Arm"] = { 8 + 2.6 * wArm, 6 + 1.5 * wArm, 16 + 2.0 * wArm },
+			["Left Arm"] = { 24 - 2.4 * wArm, 6, -18 - 1.8 * wArm },
+			["Right Leg"] = { -7 - pitch * 0.7, -yaw * 0.75, 5 },
+			["Left Leg"] = { 9 - pitch * 0.7, -yaw * 0.75, -5 },
+			-- +rx pitches -Z (blade) UPWARD above horizontal (+6 + arm +8 = ~+14 deg above flat!)
+			Handle = { 6 + 2.8 * wWrist, 36 + 2.0 * wWrist, -6 },
 		}
 	end)
 end
 
--- ================================================================ 0b. Sword_Carry (48f looped, Right Arm + Handle wrist sway)
--- Fluid carry while running/jumping: blade relaxes back-outward with overlapping wrist sway!
+-- ================================================================ 0b. Sword_Carry (48f looped, Right Arm + Handle stride sway)
+-- Fluid carry while walking/running: blade stays forward/level (never stabbing ground) with soft wrist sway!
 local function createSwordCarry(): KeyframeSequence
 	local PERIOD = 48
 	local mask: { [string]: boolean } = { ["Right Arm"] = true, Handle = true }
@@ -260,49 +261,48 @@ local function createSwordCarry(): KeyframeSequence
 		local wArm = math.sin(TWO_PI * (f / PERIOD))
 		local wWrist = math.sin(TWO_PI * ((f - 6) / PERIOD))
 		return {
-			["Right Arm"] = { -10 + 7 * wArm, 16, 22 + 3.5 * wArm },
-			Handle = { -60 + 5 * wWrist, 16 + 3 * wWrist, -8 },
+			["Right Arm"] = { -6 + 8 * wArm, 8, 18 + 3 * wArm },
+			Handle = { 8 + 5 * wWrist, 26 + 4 * wWrist, -4 },
 		}
 	end, mask)
 end
 
--- ================================================================ 1. Sword_Combo1 (27f = 0.45s, strike at f12 = 0.20s)
--- Fluid Pilgrammed Forehand Slash (Right -> Left): fast coil, explosive torso+wrist whip, wide follow-through over left!
+-- ================================================================ 1. Sword_Combo1 (28f = 0.467s, strike at f12 = 0.20s)
+-- Fluid Forehand Right -> Left slash: quick shoulder coil -> horizontal-diagonal arc at chest height -> soft left settle!
 local function createCombo1(): KeyframeSequence
-	local TOTAL = 27
-	-- Body timeline: stance(0) -> coil(6) -> mid(9) -> contact(12) -> follow(15) -> drift(19) -> stance(27)
-	local bX = { 0, 6, 9, 12, 15, 19, 27 }
+	local TOTAL = 28
+	local bX = { 0, 5, 8, 12, 16, 21, 28 }
 	local bE: { EaseName } = { "quad_out", "quad_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
 
-	local tPitch = { -4.5, 2, -6, -18, -16, -12, -4.5 }
-	local tYaw = { -14, -52, -32, 34, 48, 42, -14 }
-	local tRoll = { 0, 8, 2, -10, -12, -8, 0 }
-	local tPy = { -0.09, -0.05, -0.10, -0.22, -0.20, -0.16, -0.09 }
-	local tPz = { 0, 0.16, 0.04, -0.34, -0.30, -0.20, 0 }
+	local tPitch = { -3.5, 2, -6, -18, -16, -11, -3.5 }
+	local tYaw = { -12, -52, -26, 36, 48, 34, -12 }
+	local tRoll = { 0, 8, 2, -10, -11, -6, 0 }
+	local tPy = { -0.07, -0.04, -0.10, -0.22, -0.20, -0.14, -0.07 }
+	local tPz = { 0, 0.16, 0.02, -0.34, -0.28, -0.14, 0 }
 
-	local rArmX = { 10, 108, 102, 78, 86, 78, 10 }
-	local rArmY = { 18, -18, -6, 26, 32, 26, 18 }
-	local rArmZ = { 22, 54, 34, -36, -58, -52, 22 }
+	-- Keep arm raised horizontally (rx ~ 82-92) across the swing plane so blade cuts smoothly!
+	local rArmX = { 8, 86, 92, 86, 90, 68, 8 }
+	local rArmY = { 6, -14, -4, 24, 30, 22, 6 }
+	local rArmZ = { 16, 62, 32, -38, -58, -42, 16 }
 
-	-- Left arm lags +1f as fluid counterweight
-	local lX = { 0, 7, 10, 13, 16, 20, 27 }
-	local lArmX = { 28, 56, 36, -24, -32, -24, 28 }
-	local lArmZ = { -20, -4, -14, -34, -36, -30, -20 }
+	local lX = { 0, 6, 9, 13, 17, 22, 28 }
+	local lArmX = { 24, 52, 34, -24, -30, -10, 24 }
+	local lArmZ = { -18, -6, -14, -34, -34, -26, -18 }
 
-	local rLegX = { -8, -16, -10, 26, 24, 16, -8 }
-	local lLegX = { 10, 18, 14, -20, -18, -12, 10 }
+	local rLegX = { -7, -14, -8, 26, 24, 12, -7 }
+	local lLegX = { 9, 16, 12, -20, -18, -8, 9 }
 
-	-- Handle wrist lags +2f on windup, drags behind mid-swing, WHIPS past arm at f12, overshoots into follow-through!
-	local hX = { 0, 2, 7, 10, 12, 15, 20, 27 }
+	-- Handle trails behind into windup (-86 / -44), whips flat past arm at f12 (-86 / +28), relaxes smoothly!
+	local hX = { 0, 2, 6, 9, 12, 16, 22, 28 }
 	local hE: { EaseName } = { "linear", "quad_out", "quad_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
-	local hRx = { -34, -36, -34, -68, -86, -72, -62, -34 }
-	local hRy = { 44, 38, -42, -32, 28, 54, 46, 44 }
-	local hRz = { -10, -8, 16, 8, -24, -32, -24, -10 }
+	local hRx = { 6, -18, -76, -86, -88, -76, -38, 6 }
+	local hRy = { 36, 20, -34, -24, 26, 52, 44, 36 }
+	local hRz = { -6, 2, 10, 4, -22, -28, -16, -6 }
 
 	local markers: { MarkerDef } = {
-		{ frame = 7, name = "TrailOn" },
+		{ frame = 6, name = "TrailOn" },
 		{ frame = 12, name = "Hit", value = "1" },
-		{ frame = 16, name = "TrailOff" },
+		{ frame = 17, name = "TrailOff" },
 	}
 
 	return buildBaked("Sword_Combo1", false, Enum.AnimationPriority.Action2, TOTAL, function(f: number): FramePose
@@ -311,15 +311,15 @@ local function createCombo1(): KeyframeSequence
 		local roll = evalEased(bX, tRoll, bE, f)
 		return {
 			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
-			Head = { 4 - pitch * 0.48, -yaw * 0.82, -roll * 0.4 },
+			Head = { 3.5 - pitch * 0.45, -yaw * 0.82, -roll * 0.4 },
 			["Right Arm"] = {
 				evalEased(bX, rArmX, bE, f),
 				evalEased(bX, rArmY, bE, f),
 				evalEased(bX, rArmZ, bE, f),
 			},
-			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 8, evalEased(lX, lArmZ, bE, f) },
-			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.65, -yaw * 0.65, 7 },
-			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.65, -yaw * 0.65, -7 },
+			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 6, evalEased(lX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.65, -yaw * 0.65, 6 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.65, -yaw * 0.65, -6 },
 			Handle = {
 				evalEased(hX, hRx, hE, f),
 				evalEased(hX, hRy, hE, f),
@@ -329,41 +329,40 @@ local function createCombo1(): KeyframeSequence
 	end, nil, markers)
 end
 
--- ================================================================ 2. Sword_Combo2 (27f = 0.45s, strike at f12 = 0.20s)
--- Fluid Pilgrammed Backhand Return Slash (Left Shoulder -> Wide Right Out), chains seamlessly from Combo1!
+-- ================================================================ 2. Sword_Combo2 (28f = 0.467s, strike at f12 = 0.20s)
+-- Fluid Backhand Return Slash Left -> Wide Right: chains straight off Combo1's left follow-through without snapping!
 local function createCombo2(): KeyframeSequence
-	local TOTAL = 27
-	local bX = { 0, 6, 9, 12, 15, 19, 27 }
+	local TOTAL = 28
+	local bX = { 0, 5, 8, 12, 16, 21, 28 }
 	local bE: { EaseName } = { "quad_out", "quad_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
 
-	local tPitch = { -14, -18, -16, -14, -12, -10, -4.5 }
-	local tYaw = { 40, 56, 20, -42, -56, -48, -14 }
-	local tRoll = { -8, -12, -4, 10, 12, 8, 0 }
-	local tPy = { -0.16, -0.20, -0.18, -0.20, -0.18, -0.14, -0.09 }
-	local tPz = { -0.12, 0.06, -0.04, -0.36, -0.30, -0.18, 0 }
+	local tPitch = { -14, -18, -16, -14, -12, -8, -3.5 }
+	local tYaw = { 38, 54, 18, -42, -56, -42, -12 }
+	local tRoll = { -8, -12, -4, 10, 12, 6, 0 }
+	local tPy = { -0.16, -0.20, -0.18, -0.20, -0.18, -0.12, -0.07 }
+	local tPz = { -0.12, 0.04, -0.04, -0.36, -0.30, -0.16, 0 }
 
-	local rArmX = { 82, 106, 98, 86, 80, 66, 10 }
-	local rArmY = { 28, 36, 10, -24, -30, -18, 18 }
-	local rArmZ = { -50, -64, -26, 48, 68, 56, 22 }
+	local rArmX = { 84, 100, 92, 86, 82, 54, 8 }
+	local rArmY = { 26, 34, 10, -22, -28, -10, 6 }
+	local rArmZ = { -48, -64, -22, 48, 70, 52, 16 }
 
-	local lX = { 0, 7, 10, 13, 16, 20, 27 }
-	local lArmX = { -22, -12, 14, 50, 56, 46, 28 }
-	local lArmZ = { -30, -34, -28, -22, -26, -24, -20 }
+	local lX = { 0, 6, 9, 13, 17, 22, 28 }
+	local lArmX = { -20, -10, 14, 50, 56, 40, 24 }
+	local lArmZ = { -30, -34, -28, -22, -26, -22, -18 }
 
-	local rLegX = { 18, 12, 0, -22, -24, -16, -8 }
-	local lLegX = { -12, 10, 16, 30, 28, 18, 10 }
+	local rLegX = { 18, 12, 0, -22, -24, -14, -7 }
+	local lLegX = { -12, 10, 16, 30, 28, 16, 9 }
 
-	-- Wrist coils over left shoulder, lags through mid-backhand, whips outward-right at contact & overshoots!
-	local hX = { 0, 2, 7, 10, 12, 15, 20, 27 }
+	local hX = { 0, 2, 6, 9, 12, 16, 22, 28 }
 	local hE: { EaseName } = { "linear", "quad_out", "quad_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
-	local hRx = { -66, -54, -34, -68, -88, -82, -64, -34 }
-	local hRy = { 46, 50, 56, 36, -32, -52, -36, 44 }
-	local hRz = { -24, -22, -26, -12, 26, 34, 22, -10 }
+	local hRx = { -66, -68, -76, -86, -88, -82, -38, 6 }
+	local hRy = { 46, 50, 56, 34, -32, -52, -10, 36 }
+	local hRz = { -22, -24, -26, -12, 24, 32, 14, -6 }
 
 	local markers: { MarkerDef } = {
-		{ frame = 7, name = "TrailOn" },
+		{ frame = 6, name = "TrailOn" },
 		{ frame = 12, name = "Hit", value = "2" },
-		{ frame = 16, name = "TrailOff" },
+		{ frame = 17, name = "TrailOff" },
 	}
 
 	return buildBaked("Sword_Combo2", false, Enum.AnimationPriority.Action2, TOTAL, function(f: number): FramePose
@@ -372,15 +371,15 @@ local function createCombo2(): KeyframeSequence
 		local roll = evalEased(bX, tRoll, bE, f)
 		return {
 			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
-			Head = { 4 - pitch * 0.48, -yaw * 0.82, -roll * 0.4 },
+			Head = { 3.5 - pitch * 0.45, -yaw * 0.82, -roll * 0.4 },
 			["Right Arm"] = {
 				evalEased(bX, rArmX, bE, f),
 				evalEased(bX, rArmY, bE, f),
 				evalEased(bX, rArmZ, bE, f),
 			},
-			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 8, evalEased(lX, lArmZ, bE, f) },
-			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.65, -yaw * 0.65, 7 },
-			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.65, -yaw * 0.65, -7 },
+			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 6, evalEased(lX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.65, -yaw * 0.65, 6 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.65, -yaw * 0.65, -6 },
 			Handle = {
 				evalEased(hX, hRx, hE, f),
 				evalEased(hX, hRy, hE, f),
@@ -390,39 +389,38 @@ local function createCombo2(): KeyframeSequence
 	end, nil, markers)
 end
 
--- ================================================================ 3. Sword_Combo3 (35f = 0.583s, strike at f14 = 0.233s)
--- Heavy Lunging Diagonal-Horizontal Finisher Cleave: high dramatic coil -> explosive body+wrist whip -> smooth settle!
+-- ================================================================ 3. Sword_Combo3 (36f = 0.60s, strike at f14 = 0.233s)
+-- Lunging Diagonal Finisher Cleave: smooth overhead load -> crisp whip-slash -> gentle unhurried return to forward idle!
 local function createCombo3(): KeyframeSequence
-	local TOTAL = 35
-	local bX = { 0, 7, 10, 14, 18, 24, 35 }
+	local TOTAL = 36
+	local bX = { 0, 7, 10, 14, 18, 25, 36 }
 	local bE: { EaseName } = { "quad_out", "cubic_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
 
-	local tPitch = { -10, 10, 0, -28, -26, -16, -4.5 }
-	local tYaw = { -44, -56, -18, 44, 54, 32, -14 }
-	local tRoll = { 8, 12, 2, -14, -14, -6, 0 }
-	local tPy = { -0.14, 0.04, -0.08, -0.34, -0.30, -0.18, -0.09 }
-	local tPz = { -0.10, 0.22, -0.04, -0.52, -0.46, -0.22, 0 }
+	local tPitch = { -10, 10, 0, -26, -24, -14, -3.5 }
+	local tYaw = { -42, -54, -16, 42, 52, 26, -12 }
+	local tRoll = { 8, 12, 2, -14, -13, -6, 0 }
+	local tPy = { -0.14, 0.04, -0.08, -0.32, -0.28, -0.16, -0.07 }
+	local tPz = { -0.10, 0.22, -0.04, -0.48, -0.42, -0.18, 0 }
 
-	local rArmX = { 74, 154, 122, 26, 16, 32, 10 }
-	local rArmY = { -16, -24, -6, 32, 36, 24, 18 }
-	local rArmZ = { 52, 34, 16, -42, -52, -18, 22 }
+	local rArmX = { 74, 152, 122, 34, 24, 24, 8 }
+	local rArmY = { -14, -22, -6, 30, 34, 18, 6 }
+	local rArmZ = { 52, 34, 16, -42, -52, -16, 16 }
 
-	local lX = { 0, 8, 11, 15, 19, 25, 35 }
-	local lArmX = { 44, 86, 46, -34, -40, -10, 28 }
-	local lArmZ = { -20, -6, -16, -36, -34, -26, -20 }
+	local lX = { 0, 8, 11, 15, 19, 26, 36 }
+	local lArmX = { 42, 82, 46, -32, -38, -4, 24 }
+	local lArmZ = { -20, -6, -16, -34, -32, -24, -18 }
 
-	local rLegX = { -16, -22, -6, 38, 34, 14, -8 }
-	local lLegX = { 20, 26, 12, -28, -24, -4, 10 }
+	local rLegX = { -16, -22, -6, 36, 32, 12, -7 }
+	local lLegX = { 20, 26, 12, -26, -22, -4, 9 }
 
-	-- Wrist cocks far back overhead, then snaps >100 deg through the lunging cleave with crisp overshoot!
-	local hX = { 0, 2, 8, 11, 14, 18, 25, 35 }
+	local hX = { 0, 2, 8, 11, 14, 18, 26, 36 }
 	local hE: { EaseName } = { "linear", "quad_out", "cubic_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
-	local hRx = { -68, -56, -12, -58, -94, -82, -60, -34 }
-	local hRy = { -26, -30, -34, -12, 38, 56, 42, 44 }
-	local hRz = { 18, 16, 14, 0, -28, -32, -18, -10 }
+	local hRx = { -68, -56, -14, -62, -92, -80, -34, 6 }
+	local hRy = { -22, -26, -32, -12, 36, 52, 42, 36 }
+	local hRz = { 16, 14, 14, 0, -26, -30, -16, -6 }
 
 	local markers: { MarkerDef } = {
-		{ frame = 10, name = "TrailOn" },
+		{ frame = 9, name = "TrailOn" },
 		{ frame = 14, name = "Hit", value = "3" },
 		{ frame = 19, name = "TrailOff" },
 	}
@@ -433,15 +431,15 @@ local function createCombo3(): KeyframeSequence
 		local roll = evalEased(bX, tRoll, bE, f)
 		return {
 			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
-			Head = { 5 - pitch * 0.46, -yaw * 0.80, -roll * 0.45 },
+			Head = { 4.5 - pitch * 0.45, -yaw * 0.80, -roll * 0.45 },
 			["Right Arm"] = {
 				evalEased(bX, rArmX, bE, f),
 				evalEased(bX, rArmY, bE, f),
 				evalEased(bX, rArmZ, bE, f),
 			},
-			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 8, evalEased(lX, lArmZ, bE, f) },
-			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.68, -yaw * 0.65, 8 },
-			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.68, -yaw * 0.65, -8 },
+			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 6, evalEased(lX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.65, -yaw * 0.65, 7 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.65, -yaw * 0.65, -7 },
 			Handle = {
 				evalEased(hX, hRx, hE, f),
 				evalEased(hX, hRy, hE, f),
@@ -452,34 +450,33 @@ local function createCombo3(): KeyframeSequence
 end
 
 -- ================================================================ 4. Sword_Aerial (30f = 0.50s, strike at f11 = 0.183s)
--- Athletic airborne plunge-slash with fluid overhead wrist cock -> snapping downward diagonal cut + Trail!
 local function createAerial(): KeyframeSequence
 	local TOTAL = 30
 	local bX = { 0, 5, 8, 11, 15, 22, 30 }
 	local bE: { EaseName } = { "quad_out", "cubic_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
 
-	local tPitch = { 0, 14, 6, -26, -24, -10, -4.5 }
-	local tYaw = { -10, -44, -22, 38, 46, 14, -14 }
+	local tPitch = { 0, 14, 6, -24, -22, -10, -3.5 }
+	local tYaw = { -10, -44, -22, 38, 46, 14, -12 }
 	local tRoll = { 0, -10, -4, 12, 10, 4, 0 }
-	local tPy = { 0, 0.14, 0.10, -0.06, -0.10, -0.04, 0 }
+	local tPy = { 0, 0.14, 0.10, -0.06, -0.10, -0.04, -0.04 }
 	local tPz = { 0, 0.16, 0.04, -0.34, -0.26, -0.08, 0 }
 
-	local rArmX = { 34, 154, 118, -12, -22, 12, 10 }
-	local rArmY = { 16, -20, -4, 28, 32, 20, 18 }
-	local rArmZ = { 24, 44, 26, -38, -44, 8, 22 }
+	local rArmX = { 28, 152, 118, 0, -10, 10, 8 }
+	local rArmY = { 10, -20, -4, 28, 32, 16, 6 }
+	local rArmZ = { 20, 44, 26, -38, -44, 4, 16 }
 
 	local lX = { 0, 6, 9, 12, 16, 23, 30 }
-	local lArmX = { 34, 78, 42, -30, -34, 14, 28 }
-	local lArmZ = { -18, -36, -28, -32, -26, -20, -20 }
+	local lArmX = { 28, 76, 42, -30, -34, 12, 24 }
+	local lArmZ = { -18, -36, -28, -32, -26, -20, -18 }
 
-	local rLegX = { 16, 44, 28, -24, -18, 10, -8 }
-	local lLegX = { -12, -28, -10, 36, 28, -8, 10 }
+	local rLegX = { 16, 44, 28, -24, -18, 10, -7 }
+	local lLegX = { -12, -28, -10, 36, 28, -8, 9 }
 
 	local hX = { 0, 6, 9, 11, 15, 23, 30 }
 	local hE: { EaseName } = { "quad_out", "cubic_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
-	local hRx = { -34, -10, -56, -94, -84, -58, -34 }
-	local hRy = { 44, -24, -10, 32, 42, 40, 44 }
-	local hRz = { -10, 12, 4, -26, -28, -16, -10 }
+	local hRx = { 6, -12, -56, -92, -82, -28, 6 }
+	local hRy = { 34, -24, -10, 32, 42, 38, 36 }
+	local hRz = { -6, 12, 4, -26, -28, -14, -6 }
 
 	local markers: { MarkerDef } = {
 		{ frame = 6, name = "TrailOn" },
@@ -493,15 +490,15 @@ local function createAerial(): KeyframeSequence
 		local roll = evalEased(bX, tRoll, bE, f)
 		return {
 			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
-			Head = { 6 - pitch * 0.45, -yaw * 0.78, -roll * 0.5 },
+			Head = { 5 - pitch * 0.45, -yaw * 0.78, -roll * 0.5 },
 			["Right Arm"] = {
 				evalEased(bX, rArmX, bE, f),
 				evalEased(bX, rArmY, bE, f),
 				evalEased(bX, rArmZ, bE, f),
 			},
-			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 8, evalEased(lX, lArmZ, bE, f) },
-			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.4, -yaw * 0.4, 8 },
-			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.4, -yaw * 0.4, -8 },
+			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 6, evalEased(lX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.4, -yaw * 0.4, 7 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.4, -yaw * 0.4, -7 },
 			Handle = {
 				evalEased(hX, hRx, hE, f),
 				evalEased(hX, hRy, hE, f),
@@ -512,55 +509,49 @@ local function createAerial(): KeyframeSequence
 end
 
 -- ================================================================ 5. Sword_HeavySpin (58f = 0.967s, Pilgrammed Video-Matched!)
--- Exact match to user's Pilgrammed Old Sword reference video (top-down, side & back views):
---   f0..f13  (0.00-0.22s): Sharp -86 deg right coil, right arm & blade extended straight back in one sleek line!
---   f13..f35 (0.22-0.58s): Fluid wide-arm 360+ deg counter-clockwise whirlwind spin (both arms flung wide horizontally!)
---   f35..f41 (0.58-0.68s): Explosive cross-chest finisher slash whipping blade across onto the left shoulder!
---   f41..f48 (0.68-0.80s): Alive moving-hold drift over left shoulder (never frozen stiff!)
---   f48..f58 (0.80-0.97s): Graceful curved glide back down into Sword_Idle (346 deg == -14 deg, zero pop!)
+-- Exact level-plane horizontal spin math (no downward floor dipping!):
+--   When Right Arm rx = ~86 deg, Z_arm aligns with world vertical (-Y)!
+--   So sweeping rArmZ = +142 (straight back-right coil) -> +90 (out right) -> +12 (forward) -> -56 (left chest)
+--   keeps the arm & sword in a 100% PURE HORIZONTAL CIRCLE at shoulder height (matching 0.90s..1.32s & 9.00s..9.39s)!
 local function createHeavySpin(): KeyframeSequence
 	local TOTAL = 58
-	-- Keyframes spaced <= 90-115 deg apart during the spin so shortest-path rotation never reverses!
-	local bX = { 0, 5, 13, 19, 25, 31, 37, 41, 47, 58 }
+	local bX = { 0, 5, 13, 19, 25, 31, 37, 42, 49, 58 }
 	local bE: { EaseName } = {
-		"quad_out",   -- 0 -> 5: snappy snap into back-draw coil
-		"sine_inout", -- 5 -> 13: alive taut coiled wind-up hold (keeps loading!)
-		"quad_in",    -- 13 -> 19: explosive spin launch!
-		"linear",     -- 19 -> 25: peak whirlwind sweep through 180 deg (face sweeps past camera!)
-		"linear",     -- 25 -> 31: high-speed spin through 270 deg
-		"linear",     -- 31 -> 37: explosive whip through 360 deg + front finisher slash!
-		"cubic_out",  -- 37 -> 41: high-momentum follow-through onto left shoulder
-		"sine_inout", -- 41 -> 47: subtle breathing moving-hold drift
-		"sine_inout", -- 47 -> 58: smooth curved glide back into idle stance
+		"quad_out",   -- 0 -> 5: snappy coil into straight-back extension
+		"sine_inout", -- 5 -> 13: alive taut windup coil
+		"quad_in",    -- 13 -> 19: explosive launch into spin
+		"linear",     -- 19 -> 25: peak whirlwind sweep
+		"linear",     -- 25 -> 31: continuous horizontal spin
+		"linear",     -- 31 -> 37: front finisher cross-slash!
+		"cubic_out",  -- 37 -> 42: follow-through across left shoulder
+		"sine_inout", -- 42 -> 49: gentle breathing drift (never frozen!)
+		"sine_inout", -- 49 -> 58: smooth curved glide back down into forward idle
 	}
 
-	local tPitch = { -4.5, -10, -13, -10, -8, -11, -18, -15, -11, -4.5 }
-	local tYaw = { -14, -76, -88, 32, 162, 286, 378, 386, 374, 346 }
+	local tPitch = { -3.5, -10, -13, -10, -8, -11, -18, -15, -10, -3.5 }
+	local tYaw = { -12, -74, -88, 32, 162, 286, 378, 386, 372, 348 }
 	local tRoll = { 0, 8, 10, -10, -12, -12, -10, -6, -3, 0 }
-	local tPy = { -0.09, -0.18, -0.22, -0.14, -0.12, -0.14, -0.24, -0.22, -0.16, -0.09 }
-	local tPz = { 0, 0.14, 0.20, -0.16, -0.10, -0.14, -0.34, -0.28, -0.14, 0 }
+	local tPy = { -0.07, -0.16, -0.20, -0.14, -0.12, -0.14, -0.22, -0.20, -0.14, -0.07 }
+	local tPz = { 0, 0.14, 0.20, -0.16, -0.10, -0.14, -0.34, -0.28, -0.12, 0 }
 
-	-- Right arm: draws straight out-back at coil (rz=+86), sweeps WIDE HORIZONTALLY through spin, whips across to left shoulder!
-	local rArmX = { 10, -10, -12, 8, 12, 14, 96, 114, 106, 10 }
-	local rArmY = { 18, -6, -8, 4, 8, 12, 24, 32, 26, 18 }
-	local rArmZ = { 22, 82, 86, 86, 86, 84, -44, -60, -52, 22 }
+	-- rx stays ~86 deg from coil -> spin -> finisher so the blade sweeps in a level shoulder-height plane!
+	local rArmX = { 8, 78, 86, 86, 86, 88, 96, 108, 66, 8 }
+	local rArmY = { 6, 0, 0, 4, 6, 12, 22, 28, 18, 6 }
+	local rArmZ = { 16, 126, 144, 108, 92, 56, -42, -62, -24, 16 }
 
-	-- Left arm: forward counterweight at coil -> flung wide horizontally during spin -> pulls back-left on cross-slash!
-	local lX = { 0, 6, 13, 19, 25, 31, 38, 42, 48, 58 }
-	local lArmX = { 28, 34, 38, 10, 8, 12, -22, -28, -18, 28 }
-	local lArmZ = { -20, -52, -58, -76, -78, -74, -46, -42, -32, -20 }
+	-- Left arm: extended horizontally on opposite side during spin for iconic T-spin silhouette (matches 9.10s!)
+	local lX = { 0, 6, 13, 19, 25, 31, 38, 43, 50, 58 }
+	local lArmX = { 24, 34, 42, 82, 84, 82, -18, -24, 4, 24 }
+	local lArmZ = { -18, -50, -58, -84, -86, -80, -46, -42, -28, -18 }
 
-	-- Athletic stepping legs through the turn (no stiff locked knees!)
-	local rLegX = { -8, -14, -18, 18, -12, 20, 26, 22, 10, -8 }
-	local lLegX = { 10, 18, 22, -16, 16, -16, -20, -16, -4, 10 }
+	local rLegX = { -7, -14, -18, 18, -12, 20, 26, 20, 6, -7 }
+	local lLegX = { 9, 18, 22, -16, 16, -16, -20, -14, 0, 9 }
 
-	-- Head counter-holds target during wind-up & follow-through, flows cohesively with torso mid-spin!
-	local headYaw = { 12, 58, 66, 8, 0, -4, -16, -22, -14, 12 }
-	local legYaw = { 10, 44, 52, 6, 0, -2, -14, -18, -10, 10 }
+	local headYaw = { 10, 56, 66, 8, 0, -4, -16, -22, -12, 10 }
+	local legYaw = { 8, 42, 52, 6, 0, -2, -14, -18, -8, 8 }
 
-	-- Handle wrist: extends blade STRAIGHT ALONG ARM during back-draw & spin (-88), trails slightly on launch (-102),
-	-- whips forward through finisher slash (-68 -> -24, ry +62) laying flat horizontally over the left shoulder!
-	local hX = { 0, 5, 13, 18, 25, 31, 36, 41, 48, 58 }
+	-- Handle wrist: -88 extends straight along arm at coil & spin; whips +58 across front at finisher (flat on left shoulder), then glides back to +6 Idle!
+	local hX = { 0, 5, 13, 18, 25, 31, 36, 42, 50, 58 }
 	local hE: { EaseName } = {
 		"quad_out",
 		"sine_inout",
@@ -572,16 +563,16 @@ local function createHeavySpin(): KeyframeSequence
 		"sine_inout",
 		"sine_inout",
 	}
-	local hRx = { -34, -84, -88, -102, -92, -86, -68, -24, -34, -34 }
-	local hRy = { 44, 4, 0, -8, -4, 6, 36, 62, 54, 44 }
-	local hRz = { -10, 0, 0, 4, 2, -6, -18, -26, -20, -10 }
+	local hRx = { 6, -84, -88, -98, -90, -86, -68, -28, -10, 6 }
+	local hRy = { 36, 4, 0, -8, -4, 6, 38, 60, 48, 36 }
+	local hRz = { -6, 0, 0, 4, 2, -6, -18, -24, -14, -6 }
 
 	local markers: { MarkerDef } = {
 		{ frame = 13, name = "TrailOn" },
 		{ frame = 16, name = "Hit", value = "spin1" },
 		{ frame = 26, name = "Hit", value = "spin2" },
 		{ frame = 37, name = "Hit", value = "spin3" },
-		{ frame = 41, name = "TrailOff" },
+		{ frame = 42, name = "TrailOff" },
 	}
 
 	return buildBaked("Sword_HeavySpin", false, Enum.AnimationPriority.Action3, TOTAL, function(f: number): FramePose
@@ -592,15 +583,15 @@ local function createHeavySpin(): KeyframeSequence
 		local lYaw = evalEased(bX, legYaw, bE, f)
 		return {
 			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
-			Head = { 6 - pitch * 0.42, hYaw, -roll * 0.45 },
+			Head = { 5 - pitch * 0.42, hYaw, -roll * 0.45 },
 			["Right Arm"] = {
 				evalEased(bX, rArmX, bE, f),
 				evalEased(bX, rArmY, bE, f),
 				evalEased(bX, rArmZ, bE, f),
 			},
 			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 4, evalEased(lX, lArmZ, bE, f) },
-			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.55, lYaw, 8 },
-			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.55, lYaw, -8 },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.55, lYaw, 7 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.55, lYaw, -7 },
 			Handle = {
 				evalEased(hX, hRx, hE, f),
 				evalEased(hX, hRy, hE, f),
@@ -625,7 +616,6 @@ local function createBlock(): KeyframeSequence
 			["Left Arm"] = { 82 - 2.0 * wBody, -10, 26 },
 			["Right Leg"] = { -12 - pitch * 0.6, -yaw * 0.7, 9 },
 			["Left Leg"] = { 18 - pitch * 0.6, -yaw * 0.7, -9 },
-			-- Blade held cleanly diagonal-flat across chest with subtle breathing lag
 			Handle = { -22 + 2.4 * wBlade, 58 + 1.8 * wBlade, -16 },
 		}
 	end)
@@ -637,24 +627,24 @@ local function createParrySuccess(): KeyframeSequence
 	local bX = { 0, 3, 8, 14, 22 }
 	local bE: { EaseName } = { "quad_out", "cubic_out", "sine_inout", "sine_inout" }
 
-	local tPitch = { -12, 8, -2, -6, -4.5 }
-	local tYaw = { 18, -42, -46, -24, -14 }
-	local tPy = { -0.20, -0.05, -0.10, -0.09, -0.09 }
+	local tPitch = { -12, 8, -2, -6, -3.5 }
+	local tYaw = { 18, -42, -46, -24, -12 }
+	local tPy = { -0.20, -0.05, -0.10, -0.08, -0.07 }
 	local tPz = { 0.06, -0.24, -0.20, -0.08, 0 }
 
-	local rArmX = { 106, 124, 110, 52, 10 }
-	local rArmY = { 12, -20, -14, 6, 18 }
-	local rArmZ = { -36, 56, 66, 36, 22 }
-	local lArmX = { 82, -20, -24, 10, 28 }
-	local lArmZ = { 26, -34, -30, -22, -20 }
+	local rArmX = { 106, 124, 110, 48, 8 }
+	local rArmY = { 12, -20, -14, 2, 6 }
+	local rArmZ = { -36, 56, 66, 32, 16 }
+	local lArmX = { 82, -20, -24, 8, 24 }
+	local lArmZ = { 26, -34, -30, -22, -18 }
 
-	local rLegX = { -12, 24, 20, 4, -8 }
-	local lLegX = { 18, -18, -14, 0, 10 }
+	local rLegX = { -12, 24, 20, 4, -7 }
+	local lLegX = { 18, -18, -14, 0, 9 }
 
 	local hX = { 0, 3, 8, 15, 22 }
-	local hRx = { -22, -54, -46, -42, -34 }
-	local hRy = { 58, -36, -42, 16, 44 }
-	local hRz = { -16, 22, 18, -4, -10 }
+	local hRx = { -22, -54, -46, -18, 6 }
+	local hRy = { 58, -36, -42, 18, 36 }
+	local hRz = { -16, 22, 18, -4, -6 }
 
 	return buildBaked("Sword_ParrySuccess", false, Enum.AnimationPriority.Action4, TOTAL, function(f: number): FramePose
 		local pitch = evalEased(bX, tPitch, bE, f)
@@ -667,9 +657,9 @@ local function createParrySuccess(): KeyframeSequence
 				evalEased(bX, rArmY, bE, f),
 				evalEased(bX, rArmZ, bE, f),
 			},
-			["Left Arm"] = { evalEased(bX, lArmX, bE, f), 0, evalEased(bX, lArmZ, bE, f) },
-			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.6, -yaw * 0.7, 8 },
-			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.6, -yaw * 0.7, -8 },
+			["Left Arm"] = { evalEased(bX, lArmX, bE, f), 4, evalEased(bX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.6, -yaw * 0.7, 7 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.6, -yaw * 0.7, -7 },
 			Handle = {
 				evalEased(hX, hRx, bE, f),
 				evalEased(hX, hRy, bE, f),

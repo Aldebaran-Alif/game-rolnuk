@@ -1,14 +1,14 @@
 --!strict
--- Pilgrammed-style 2-icon Cooldown HUD (Roll circular arrow + Dive arched arrow).
--- Crisp black-outlined white icons with bottom-to-top white square cooldown fill,
--- safe-area insets, clamped responsive UIScale, and reduced-motion ready pop.
+-- Pilgrammed-style 4-icon Cooldown HUD (Roll, Dive, Heavy [R], Parry [F]).
+-- Crisp black-outlined white pixel silhouettes with bottom-to-top cooldown fill,
+-- auto-hides when all 4 abilities are ready, and pops cleanly on ready!
 
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 
 local ICON_GRID = 20
+local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Merriweather).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
--- 20x20 white silhouettes ('W'); an 8-neighbor pass adds a crisp 1px solid black outline ('#').
 local ROLL_MASK: { string } = {
 	"....................",
 	".......WWWWWW.......",
@@ -55,8 +55,53 @@ local DIVE_MASK: { string } = {
 	"....................",
 }
 
+local HEAVY_MASK: { string } = {
+	"....................",
+	"..............WWW...",
+	".............WWWW...",
+	"............WWWW....",
+	"...........WWWW.....",
+	"..........WWWW......",
+	".........WWWW.......",
+	"........WWWW........",
+	".......WWWW.........",
+	"....W.WWWW..........",
+	"....WWWWWW..........",
+	".....WWWW...........",
+	"....WWWWWW..........",
+	"...WWWW..WW.........",
+	"..WWWW..............",
+	"..WWW...............",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+}
+
+local PARRY_MASK: { string } = {
+	"....................",
+	"....................",
+	"....WWWWWWWWWWWW....",
+	"...WWWWWWWWWWWWWW...",
+	"...WWWWWWWWWWWWWW...",
+	"...WWW........WWW...",
+	"...WWW...WW...WWW...",
+	"...WWW..WWWW..WWW...",
+	"...WWW...WW...WWW...",
+	"....WWW......WWW....",
+	"....WWW......WWW....",
+	".....WWW....WWW.....",
+	"......WWW..WWW......",
+	".......WWWWWW.......",
+	"........WWWW........",
+	".........WW.........",
+	"....................",
+	"....................",
+	"....................",
+	"....................",
+}
+
 local function buildOutlinedPixels(mask: { string }): { { number } }
-	-- 0 = transparent, 1 = black outline, 2 = white fill
 	local grid: { { number } } = table.create(ICON_GRID)
 	for y = 1, ICON_GRID do
 		local row = table.create(ICON_GRID, 0)
@@ -129,7 +174,7 @@ type IconSlot = {
 
 export type CooldownHud = {
 	Gui: ScreenGui,
-	Update: (self: CooldownHud, rollRatio: number, diveRatio: number) -> (),
+	Update: (self: CooldownHud, rollRatio: number, diveRatio: number, heavyRatio: number?, parryRatio: number?) -> (),
 	OnRollActivated: (self: CooldownHud, fn: () -> ()) -> (),
 	OnDiveActivated: (self: CooldownHud, fn: () -> ()) -> (),
 	Destroy: (self: CooldownHud) -> (),
@@ -153,12 +198,12 @@ local function pulseSlot(slot: IconSlot)
 	tIn:Play()
 end
 
-local function createSlot(name: string, parent: Instance, mask: { string }, customAssetId: string): IconSlot
+local function createSlot(name: string, parent: Instance, mask: { string }, customAssetId: string, keyTag: string, fillCol: Color3): IconSlot
 	local btn = Instance.new("TextButton")
 	btn.Name = name
-	btn.Size = UDim2.fromOffset(34, 34)
+	btn.Size = UDim2.fromOffset(32, 32)
 	btn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	btn.BackgroundTransparency = 0.72
+	btn.BackgroundTransparency = 0.70
 	btn.BorderSizePixel = 0
 	btn.AutoButtonColor = false
 	btn.ClipsDescendants = true
@@ -178,7 +223,7 @@ local function createSlot(name: string, parent: Instance, mask: { string }, cust
 	fillBar.AnchorPoint = Vector2.new(0, 1)
 	fillBar.Position = UDim2.fromScale(0, 1)
 	fillBar.Size = UDim2.fromScale(1, 1)
-	fillBar.BackgroundColor3 = Color3.new(1, 1, 1)
+	fillBar.BackgroundColor3 = fillCol
 	fillBar.BackgroundTransparency = 0
 	fillBar.BorderSizePixel = 0
 	fillBar.Active = false
@@ -207,6 +252,25 @@ local function createSlot(name: string, parent: Instance, mask: { string }, cust
 		renderPixelIcon(iconLayer, mask)
 	end
 
+	if keyTag ~= "" then
+		local kl = Instance.new("TextLabel")
+		kl.AnchorPoint = Vector2.new(1, 1)
+		kl.Position = UDim2.new(1, -1, 1, 0)
+		kl.Size = UDim2.fromOffset(12, 12)
+		kl.BackgroundTransparency = 1
+		kl.FontFace = SERIF_FONT
+		kl.TextSize = 9
+		kl.TextColor3 = Color3.new(1, 1, 1)
+		kl.Text = keyTag
+		kl.Active = false
+		kl.ZIndex = 5
+		kl.Parent = btn
+		local ks = Instance.new("UIStroke")
+		ks.Color = Color3.new(0, 0, 0)
+		ks.Thickness = 1.4
+		ks.Parent = kl
+	end
+
 	return {
 		button = btn,
 		fillBar = fillBar,
@@ -218,14 +282,11 @@ end
 local PilgrammedCooldownHud = {}
 
 function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?, diveAssetId: string?): CooldownHud
-	-- Remove any legacy movement HUD if present
-	local old = playerGui:FindFirstChild("PilgrammedMoveGui")
-	if old then
-		old:Destroy()
-	end
-	local old2 = playerGui:FindFirstChild("PilgrammedCooldownGui")
-	if old2 then
-		old2:Destroy()
+	for _, n in { "PilgrammedMoveGui", "PilgrammedCooldownGui" } do
+		local old = playerGui:FindFirstChild(n)
+		if old then
+			old:Destroy()
+		end
 	end
 
 	local gui = Instance.new("ScreenGui")
@@ -240,10 +301,10 @@ function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?
 	local container = Instance.new("Frame")
 	container.Name = "CooldownIcons"
 	container.AnchorPoint = Vector2.new(0.5, 1)
-	container.Position = UDim2.new(0.5, 0, 1, -116) -- Sits cleanly above the raised Pilgrammed Health & Mana bars
-	container.Size = UDim2.fromOffset(74, 34)
+	container.Position = UDim2.new(0.5, 0, 1, -128)
+	container.Size = UDim2.fromOffset(152, 32)
 	container.BackgroundTransparency = 1
-	container.Visible = false -- Hidden when both Roll and Dive are ready
+	container.Visible = false
 	container.Active = false
 	container.Parent = gui
 
@@ -259,17 +320,20 @@ function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?
 	layout.Padding = UDim.new(0, 6)
 	layout.Parent = container
 
-	local rollSlot = createSlot("RollIcon", container, ROLL_MASK, rollAssetId or "")
+	local rollSlot = createSlot("RollIcon", container, ROLL_MASK, rollAssetId or "", "Q", Color3.new(1, 1, 1))
 	rollSlot.button.LayoutOrder = 1
-	local diveSlot = createSlot("DiveIcon", container, DIVE_MASK, diveAssetId or "")
+	local diveSlot = createSlot("DiveIcon", container, DIVE_MASK, diveAssetId or "", "", Color3.new(1, 1, 1))
 	diveSlot.button.LayoutOrder = 2
+	local heavySlot = createSlot("HeavyIcon", container, HEAVY_MASK, "", "R", Color3.fromRGB(255, 224, 134))
+	heavySlot.button.LayoutOrder = 3
+	local parrySlot = createSlot("ParryIcon", container, PARRY_MASK, "", "F", Color3.fromRGB(168, 226, 255))
+	parrySlot.button.LayoutOrder = 4
 
 	local camConn: RBXScriptConnection? = nil
 	local function updateScale()
 		local cam = workspace.CurrentCamera
 		if cam then
-			local vy = cam.ViewportSize.Y
-			deviceScale.Scale = math.clamp(vy / 1080, 0.85, 1.15)
+			deviceScale.Scale = math.clamp(cam.ViewportSize.Y / 1080, 0.82, 1.15)
 		end
 	end
 	updateScale()
@@ -284,7 +348,7 @@ function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?
 		local r = math.clamp(ratio, 0, 1)
 		local isReady = r >= 0.999
 		slot.fillBar.Size = UDim2.fromScale(1, r)
-		slot.button.BackgroundTransparency = if isReady then 1 else 0.72
+		slot.button.BackgroundTransparency = if isReady then 1 else 0.70
 		if isReady and not slot.wasReady then
 			pulseSlot(slot)
 		end
@@ -294,10 +358,20 @@ function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?
 
 	local hud: CooldownHud = {
 		Gui = gui,
-		Update = function(_self: CooldownHud, rollRatio: number, diveRatio: number)
+		Update = function(_self: CooldownHud, rollRatio: number, diveRatio: number, heavyRatio: number?, parryRatio: number?)
 			local rollReady = applySlotProgress(rollSlot, rollRatio)
 			local diveReady = applySlotProgress(diveSlot, diveRatio)
-			if not rollReady or not diveReady then
+			local heavyReady = applySlotProgress(heavySlot, if heavyRatio ~= nil then heavyRatio else 1)
+			local parryReady = applySlotProgress(parrySlot, if parryRatio ~= nil then parryRatio else 1)
+
+			-- Show only icons currently on cooldown (or all briefly during ready pop)
+			rollSlot.button.Visible = not rollReady or not diveReady
+			diveSlot.button.Visible = not diveReady or not rollReady
+			heavySlot.button.Visible = not heavyReady
+			parrySlot.button.Visible = not parryReady
+
+			local anyBusy = (not rollReady) or (not diveReady) or (not heavyReady) or (not parryReady)
+			if anyBusy then
 				readyHideAt = 0
 				container.Visible = true
 			elseif container.Visible then

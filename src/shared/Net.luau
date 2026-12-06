@@ -1,13 +1,29 @@
 --!strict
 -- Shared remote helper. Server creates all remotes in one folder; clients wait for them.
+-- Zero RemoteFunction:InvokeClient anywhere in the project.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MovementConfig = require(script.Parent.MovementConfig)
 
-local COMBAT_ACTION_NAME = "CombatAction"
-local COMBAT_FEEDBACK_NAME = "CombatFeedback"
-local PROJECTILE_FX_NAME = "ProjectileFX"
-local AIR_STOMP_NAME = "AirStomp"
+local NAMES = {
+	Movement = MovementConfig.MovementRemoteName,
+	CombatAction = "CombatAction",
+	CombatFeedback = "CombatFeedback",
+	ProjectileFX = "ProjectileFX",
+	WorldTravel = "WorldTravel",
+	DialogueAction = "DialogueAction",
+	QuestSync = "QuestSync",
+	RewardNotify = "RewardNotify",
+	InventorySync = "InventorySync",
+	SaveSlotAction = "SaveSlotAction",
+	ProfileSync = "ProfileSync",
+	CabinetAction = "CabinetAction",
+	ShopAction = "ShopAction",
+	BankAction = "BankAction",
+	SettingsAction = "SettingsAction",
+	MenuOpen = "MenuOpen",
+	AirStomp = "AirStomp",
+}
 
 local Net = {}
 
@@ -41,44 +57,61 @@ local function waitForEvent(name: string): RemoteEvent
 	return ev
 end
 
-function Net.GetOrCreateMovementEvent(): RemoteEvent
-	return getOrCreateEvent(MovementConfig.MovementRemoteName)
+function Net.InitAllServerRemotes()
+	for _, name in NAMES do
+		getOrCreateEvent(name)
+	end
 end
 
-function Net.WaitForMovementEvent(): RemoteEvent
-	return waitForEvent(MovementConfig.MovementRemoteName)
-end
+function Net.GetOrCreateMovementEvent(): RemoteEvent return getOrCreateEvent(NAMES.Movement) end
+function Net.WaitForMovementEvent(): RemoteEvent return waitForEvent(NAMES.Movement) end
 
-function Net.GetOrCreateCombatActionEvent(): RemoteEvent
-	return getOrCreateEvent(COMBAT_ACTION_NAME)
-end
+function Net.GetOrCreateCombatActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.CombatAction) end
+function Net.WaitForCombatActionEvent(): RemoteEvent return waitForEvent(NAMES.CombatAction) end
 
-function Net.WaitForCombatActionEvent(): RemoteEvent
-	return waitForEvent(COMBAT_ACTION_NAME)
-end
+function Net.GetOrCreateCombatFeedbackEvent(): RemoteEvent return getOrCreateEvent(NAMES.CombatFeedback) end
+function Net.WaitForCombatFeedbackEvent(): RemoteEvent return waitForEvent(NAMES.CombatFeedback) end
 
-function Net.GetOrCreateCombatFeedbackEvent(): RemoteEvent
-	return getOrCreateEvent(COMBAT_FEEDBACK_NAME)
-end
+function Net.GetOrCreateProjectileFXEvent(): RemoteEvent return getOrCreateEvent(NAMES.ProjectileFX) end
+function Net.WaitForProjectileFXEvent(): RemoteEvent return waitForEvent(NAMES.ProjectileFX) end
 
-function Net.WaitForCombatFeedbackEvent(): RemoteEvent
-	return waitForEvent(COMBAT_FEEDBACK_NAME)
-end
+function Net.GetOrCreateWorldTravelEvent(): RemoteEvent return getOrCreateEvent(NAMES.WorldTravel) end
+function Net.WaitForWorldTravelEvent(): RemoteEvent return waitForEvent(NAMES.WorldTravel) end
 
-function Net.GetOrCreateProjectileFXEvent(): RemoteEvent
-	return getOrCreateEvent(PROJECTILE_FX_NAME)
-end
+function Net.GetOrCreateDialogueActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.DialogueAction) end
+function Net.WaitForDialogueActionEvent(): RemoteEvent return waitForEvent(NAMES.DialogueAction) end
 
-function Net.WaitForProjectileFXEvent(): RemoteEvent
-	return waitForEvent(PROJECTILE_FX_NAME)
-end
+function Net.GetOrCreateQuestSyncEvent(): RemoteEvent return getOrCreateEvent(NAMES.QuestSync) end
+function Net.WaitForQuestSyncEvent(): RemoteEvent return waitForEvent(NAMES.QuestSync) end
 
-function Net.GetOrCreateAirStompEvent(): RemoteEvent
-	return getOrCreateEvent(AIR_STOMP_NAME)
-end
+function Net.GetOrCreateRewardNotifyEvent(): RemoteEvent return getOrCreateEvent(NAMES.RewardNotify) end
+function Net.WaitForRewardNotifyEvent(): RemoteEvent return waitForEvent(NAMES.RewardNotify) end
 
-function Net.WaitForAirStompEvent(): RemoteEvent
-	return waitForEvent(AIR_STOMP_NAME)
-end
+function Net.GetOrCreateInventorySyncEvent(): RemoteEvent return getOrCreateEvent(NAMES.InventorySync) end
+function Net.WaitForInventorySyncEvent(): RemoteEvent return waitForEvent(NAMES.InventorySync) end
+
+function Net.GetOrCreateSaveSlotActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.SaveSlotAction) end
+function Net.WaitForSaveSlotActionEvent(): RemoteEvent return waitForEvent(NAMES.SaveSlotAction) end
+
+function Net.GetOrCreateProfileSyncEvent(): RemoteEvent return getOrCreateEvent(NAMES.ProfileSync) end
+function Net.WaitForProfileSyncEvent(): RemoteEvent return waitForEvent(NAMES.ProfileSync) end
+
+function Net.GetOrCreateCabinetActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.CabinetAction) end
+function Net.WaitForCabinetActionEvent(): RemoteEvent return waitForEvent(NAMES.CabinetAction) end
+
+function Net.GetOrCreateShopActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.ShopAction) end
+function Net.WaitForShopActionEvent(): RemoteEvent return waitForEvent(NAMES.ShopAction) end
+
+function Net.GetOrCreateBankActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.BankAction) end
+function Net.WaitForBankActionEvent(): RemoteEvent return waitForEvent(NAMES.BankAction) end
+
+function Net.GetOrCreateSettingsActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.SettingsAction) end
+function Net.WaitForSettingsActionEvent(): RemoteEvent return waitForEvent(NAMES.SettingsAction) end
+
+function Net.GetOrCreateMenuOpenEvent(): RemoteEvent return getOrCreateEvent(NAMES.MenuOpen) end
+function Net.WaitForMenuOpenEvent(): RemoteEvent return waitForEvent(NAMES.MenuOpen) end
+
+function Net.GetOrCreateAirStompEvent(): RemoteEvent return getOrCreateEvent(NAMES.AirStomp) end
+function Net.WaitForAirStompEvent(): RemoteEvent return waitForEvent(NAMES.AirStomp) end
 
 return Net

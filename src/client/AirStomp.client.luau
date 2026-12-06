@@ -1,9 +1,9 @@
 --!strict
 -- Pure-procedural, client-only R6 "Air Stomp / Fast Fall" controller.
--- Press 'C' while airborne (Freefall) to plunge downward (AssemblyLinearVelocity.Y = -140)
--- in a procedural Motor6D.C0 Air Punch Pose; on touchdown, snap into a Ground Punch Landing Pose,
--- lock controls briefly (~0.65s), trigger procedural GroundSlamVFX scaled by fallDistance,
--- and send validated Start/Impact intents to AirStomp.server.luau.
+-- Press 'C' while airborne (Jumping/Freefall) to freeze briefly in mid-air (0.38s) in an
+-- inverted Superman fist-first dive pose, then plunge downward (AssemblyLinearVelocity.Y = -140);
+-- on touchdown, snap into a Ground Punch Landing Pose (~1.15s), trigger GroundSlamVFX scaled
+-- by fallDistance, and send validated Start/Impact intents to Server.AirStomp.
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -12,12 +12,12 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
 local GroundSlamVFX = require(script.Parent:WaitForChild("GroundSlamVFX"))
 
 local airStompEvent = Net.WaitForAirStompEvent()
 
--- Guard against duplicate LocalScript instances synced into StarterPlayerScripts
 if airStompEvent:GetAttribute("_AirStompClientBound") == true then
 	return
 end
@@ -41,7 +41,7 @@ local CONFIG = table.freeze({
 	MaxAirDuration = 8.0, -- Safety abort if falling into void
 	LandHoldDuration = 0.55, -- Ground punch hold phase
 	LandTotalDuration = 1.15, -- Total lock & recovery duration
-	AirPoseLerp = 0.28, -- Smooth aerial punch wind-up (60Hz ref)
+	AirPoseLerp = 0.28, -- Smooth aerial dive wind-up (60Hz ref)
 	LandPoseLerp = 0.42, -- Snappy ground punch impact (60Hz ref)
 	RecoveryLerp = 0.09, -- Slow, weighty stand-up to default C0 (60Hz ref)
 	LockWalkSpeed = 2,
@@ -70,7 +70,6 @@ local function frameLerpAlpha(baseAlpha: number, dt: number): number
 	return 1 - (1 - math.clamp(baseAlpha, 0, 0.999)) ^ (math.min(dt, 0.05) * 60)
 end
 
--- Applies a Part0-space (HRP/Torso) translation + rotation around the joint's own C0 pivot
 local function applyParentDelta(origC0: CFrame, translate: Vector3, rotInParent: CFrame): CFrame
 	return CFrame.new(origC0.Position + translate) * rotInParent * origC0.Rotation
 end
@@ -114,14 +113,8 @@ local function cacheR6Joints(character: Model): { JointEntry }?
 		}
 	end
 
-	-- Part0 space: +X Right, +Y Up, -Z Forward.
-	-- Air Pose (Inverted Superman Meteor Dive):
-	--   Torso pitches -165 deg forward (head pointing straight down, body & legs stretched upward);
-	--   Right Arm extends +172 deg past head so the right fist leads straight down below;
-	--   Head tilts +50 deg in Torso space to look straight down along the fist;
-	--   Left Arm and both Legs trail sleekly upward toward the sky.
-	-- Landing Pose: Sharp torso drop (-1.45 Y, -0.45 Z) + +20 deg follow-through twist,
-	--   Right Fist planted into floor, Left Arm swept back, both Hips folded in grounded crouch.
+	-- Air Pose (Inverted Superman Meteor Dive): right fist straight down below, body & legs stretched up.
+	-- Landing Pose: crouched ground-punch follow-through with right fist planted on floor.
 	return {
 		entry(
 			rootJoint,
@@ -181,6 +174,7 @@ airStompEvent.OnClientEvent:Connect(function(kind: any, casterChar: any, impactP
 end)
 
 -- ================================================================ Per-Character Controller
+local localPlayer = Players.LocalPlayer
 local activeCleanup: (() -> ())? = nil
 local cooldownUntil = 0
 
@@ -327,10 +321,8 @@ local function bindLocalCharacter(character: Model)
 		cooldownUntil = os.clock() + CONFIG.Cooldown
 
 		applyControlLock()
-		-- Kill residual bounce/slide velocity so the ground punch feels anchored
 		root.AssemblyLinearVelocity = Vector3.zero
 
-		-- Local procedural VFX immediately + authoritative damage request to server
 		GroundSlamVFX.PlayAirStomp(character, root.Position, fallDistance, true)
 		airStompEvent:FireServer("Impact", root.Position, fallDistance)
 	end
@@ -347,7 +339,6 @@ local function bindLocalCharacter(character: Model)
 
 			if phase == "AirHang" then
 				hangElapsed += dt
-				-- Hold suspended in mid-air while blending into coiled Air Punch Pose
 				local alpha = frameLerpAlpha(CONFIG.AirPoseLerp, dt)
 				for _, j in joints do
 					if j.motor.Parent then
@@ -371,7 +362,6 @@ local function bindLocalCharacter(character: Model)
 					triggerTouchdown()
 					return
 				end
-				-- Maintain aerial punch wind-up pose while plunging
 				local alpha = frameLerpAlpha(CONFIG.AirPoseLerp, dt)
 				for _, j in joints do
 					if j.motor.Parent then
@@ -385,7 +375,6 @@ local function bindLocalCharacter(character: Model)
 					return
 				end
 
-				-- Keep controls locked throughout the landing punch recovery
 				humanoid.WalkSpeed = CONFIG.LockWalkSpeed
 				humanoid.JumpPower = CONFIG.LockJumpPower
 				humanoid.JumpHeight = CONFIG.LockJumpHeight
@@ -423,6 +412,9 @@ local function bindLocalCharacter(character: Model)
 		if not (character.Parent and root.Parent) or humanoid.Health <= 0 then
 			return
 		end
+		if localPlayer:GetAttribute(MovementConfig.AttrLocked) == true or character:GetAttribute(MovementConfig.AttrLocked) == true then
+			return
+		end
 		local state = humanoid:GetState()
 		local airborne = (state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping)
 			and humanoid.FloorMaterial == Enum.Material.Air
@@ -436,7 +428,6 @@ local function bindLocalCharacter(character: Model)
 		airElapsed = 0
 		character:SetAttribute("_AirStompActive", true)
 
-		-- Pause suspended in mid-air first so the wind-up pose reads clearly before plunging
 		startHover()
 		airStompEvent:FireServer("Start")
 		ensurePoseLoop()
@@ -491,7 +482,6 @@ assert(CONFIG.LandTotalDuration > CONFIG.LandHoldDuration, "Invalid landing dura
 assert(math.abs(frameLerpAlpha(0.14, 1 / 60) - 0.14) < 1e-6, "60Hz lerp normalization failed")
 
 -- ================================================================ LocalPlayer Lifecycle
-local localPlayer = Players.LocalPlayer
 localPlayer.CharacterAdded:Connect(function(character: Model)
 	task.spawn(bindLocalCharacter, character)
 end)

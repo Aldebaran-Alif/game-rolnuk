@@ -290,7 +290,6 @@ local function scheduleTask(
 		end
 	end
 
-	-- Debris safety net guarantees zero leaked instances even on unexpected termination
 	if model and duration > 0 then
 		Debris:AddItem(model, duration + 1.0)
 	end
@@ -316,7 +315,6 @@ local function scheduleTask(
 end
 
 -- ================================================================ Procedural Visual Layers
--- 1. Dynamic Ground Shockwave (hollow segmented ring with sharp exponential expansion)
 local function spawnShockwaveRing(
 	groundCF: CFrame,
 	startR: number,
@@ -363,7 +361,6 @@ local function spawnShockwaveRing(
 	end)
 end
 
--- 2. Radial Debris & Blocky Dust Puffs (360-deg outward throw with gravity, drag & floor bounce)
 local function spawnRadialDebris(
 	groundCF: CFrame,
 	sample: FloorSample,
@@ -457,7 +454,6 @@ local function spawnRadialDebris(
 	end, onDone)
 end
 
--- 3. Impact Crack Crater (procedural thin flat radial lines + angled forks, ~0.5s smooth fade)
 local function spawnCrackCrater(groundCF: CFrame, crackColor: Color3, scale: number, quality: number): () -> ()
 	local rayCount = math.max(5, math.floor(9 * quality))
 	local includeForks = quality >= 0.72
@@ -522,7 +518,6 @@ local function spawnCrackCrater(groundCF: CFrame, crackColor: Color3, scale: num
 	end)
 end
 
--- 4. Upward Air / Dust Burst (zero-texture default ParticleEmitter burst along +Y)
 local function emitUpwardDustBurst(sample: FloorSample, scale: number, quality: number)
 	local count = math.max(6, math.floor(20 * quality))
 	local holder = makePart("UpwardBurstAnchor", Vector3.new(0.2, 0.2, 0.2), sample.dustColor, Enum.Material.SmoothPlastic, 1)
@@ -559,11 +554,9 @@ local function emitUpwardDustBurst(sample: FloorSample, scale: number, quality: 
 	pe.Parent = holder
 
 	pe:Emit(count)
-	-- Destroy strictly after longest particle lifetime to avoid mid-air pop-out
 	Debris:AddItem(holder, 0.65 + 0.35)
 end
 
--- 5. Impact Micro-Flash (PointLight off torso, Shadows = false) + Optional Subtle Camera Thump (zero roll)
 local function spawnImpactFlash(sample: FloorSample, scale: number, reducedMotion: boolean): () -> ()
 	local model = Instance.new("Model")
 	model.Name = "ImpactFlash"
@@ -600,7 +593,6 @@ local function spawnMicroShake(humanoid: Humanoid, scale: number): () -> ()
 			return true
 		end
 		local trauma = (1 - t) ^ 2
-		-- Subtle downward landing punch + small lateral tremor, zero camera roll
 		local nextOffset = Vector3.new(
 			math.sin(t * 42 + phase) * amp * 0.45 * trauma,
 			-math.sin(t * math.pi) * amp * trauma,
@@ -644,7 +636,6 @@ local function playWithSample(sample: FloorSample, opts: ImpactOptions): () -> (
 		end
 	end
 
-	-- 1. Dynamic Ground Shockwave (primary crisp ring + secondary dust collar at full detail)
 	table.insert(stops, spawnShockwaveRing(
 		groundCF,
 		1.5 * scale,
@@ -674,16 +665,10 @@ local function playWithSample(sample: FloorSample, opts: ImpactOptions): () -> (
 		))
 	end
 
-	-- 2. Radial Debris & Blocky Dust Puffs (longest layer; also releases concurrency slot)
 	table.insert(stops, spawnRadialDebris(groundCF, sample, scale, quality, releaseSlot))
-
-	-- 3. Impact Crack Crater (~0.5s fade)
 	table.insert(stops, spawnCrackCrater(groundCF, sample.crackColor, scale, quality))
-
-	-- 4. Upward Air / Dust Burst (+Y)
 	emitUpwardDustBurst(sample, scale, quality)
 
-	-- 5. Impact Micro-Flash & optional micro camera thump
 	if opts.enableFlash ~= false and quality >= 0.45 then
 		table.insert(stops, spawnImpactFlash(sample, scale, reducedMotion))
 	end
@@ -721,7 +706,6 @@ function GroundSlamVFX.PlayFromCharacter(character: Model, fallHeight: number, i
 		return nil
 	end
 
-	-- Confirm solid floor right beneath the landing character so mid-air state glitches never spawn floating craters
 	local sample = sampleFloor(rootInst.Position, { character })
 	if not sample.hitFloor then
 		return nil
@@ -744,7 +728,6 @@ function GroundSlamVFX.PlayFromCharacter(character: Model, fallHeight: number, i
 	})
 end
 
--- Dedicated Air Stomp trigger: works at any fallDistance (scales 0.85x..1.70x) and prevents passive high-fall double-fire
 function GroundSlamVFX.PlayAirStomp(character: Model?, position: Vector3, fallDistance: number, isLocal: boolean?): () -> ()
 	local exclude: { Instance }? = nil
 	local hum: Humanoid? = nil
@@ -775,7 +758,7 @@ function GroundSlamVFX.PlayAirStomp(character: Model?, position: Vector3, fallDi
 end
 
 -- Event-driven fall-height detector (>20 stud threshold, zero per-frame polling when idle)
--- shortcut: tracks peak Y via Humanoid.StateChanged without polling, so a mid-air velocity impulse that keeps Freefall keeps the original peak Y; upgrade to a light airborne tracker only if double-jump must reset fall height.
+-- shortcut: tracks peak Y via Humanoid.StateChanged without polling, so a mid-air velocity impulse that keeps Freefall keeps the original peak Y.
 function GroundSlamVFX.BindCharacter(character: Model, isLocal: boolean?): () -> ()
 	local hum = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 8)
 	local root = character:FindFirstChild("HumanoidRootPart") or character:WaitForChild("HumanoidRootPart", 8)
@@ -836,7 +819,6 @@ function GroundSlamVFX.BindCharacter(character: Model, isLocal: boolean?): () ->
 	return unbind
 end
 
--- Convenience client auto-binder for LocalPlayer and all remote players
 function GroundSlamVFX.Start(): () -> ()
 	if started then
 		return function() end

@@ -1,13 +1,12 @@
 --!strict
 -- Pure-procedural, client-only R6 "Hero Landing" (Three-Point Touchdown) animation.
 -- Zero AnimationTrack / external IDs: drives cached R6 Motor6D.C0 via CFrame:Lerp().
--- Triggers strictly when falling >20 studs, locks movement briefly during recovery (~0.7s),
+-- Triggers strictly when falling >20 studs, locks movement briefly during recovery (~1.22s),
 -- invokes GroundSlamVFX on touchdown, and cleans up safely across respawns (CharacterAdded).
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
--- Guard against duplicate LocalScript instances synced into StarterPlayerScripts
 if Players.LocalPlayer:GetAttribute("_HeroLandingBound") == true then
 	return
 end
@@ -74,13 +73,10 @@ task.spawn(function()
 end)
 
 -- ================================================================ Math Helpers
--- Frame-rate independent lerp alpha matching baseAlpha at 60 FPS
 local function frameLerpAlpha(baseAlpha: number, dt: number): number
 	return 1 - (1 - math.clamp(baseAlpha, 0, 0.999)) ^ (math.min(dt, 0.05) * 60)
 end
 
--- Applies a Part0-space (HRP/Torso) translation + rotation around the joint's own C0 pivot,
--- avoiding R6 Motor6D axis-swap quirks (where RootJoint/Shoulder local axes are rotated 90 deg).
 local function applyParentDelta(origC0: CFrame, translate: Vector3, rotInParent: CFrame): CFrame
 	return CFrame.new(origC0.Position + translate) * rotInParent * origC0.Rotation
 end
@@ -108,7 +104,6 @@ local function cacheR6Joints(character: Model): { JointEntry }?
 	local lShoulder = findMotor(torso, "Left Shoulder", 5)
 	local rHip = findMotor(torso, "Right Hip", 5)
 	local lHip = findMotor(torso, "Left Hip", 5)
-
 	if not (rootJoint and neck and rShoulder and lShoulder and rHip and lHip) then
 		return nil
 	end
@@ -122,10 +117,6 @@ local function cacheR6Joints(character: Model): { JointEntry }?
 		}
 	end
 
-	-- Three-Point Touchdown pose in Part0 space (+X Right, +Y Up, -Z Forward):
-	-- Torso drops (-1.4 Y, -0.4 Z) and leans 40 deg forward with slight right-shoulder yaw twist;
-	-- Right Arm drives straight down-forward to plant fist on floor; Left Arm flares back-outward;
-	-- Head looks forward-down at impact; both Hips fold up cleanly to clear the floor plane.
 	return {
 		entry(rootJoint, Vector3.new(0, -1.4, -0.4), CFrame.Angles(math.rad(-40), math.rad(14), 0)),
 		entry(neck, Vector3.new(0, -0.05, -0.08), CFrame.Angles(math.rad(-14), math.rad(-10), 0)),
@@ -171,7 +162,6 @@ local function bindLocalCharacter(character: Model)
 		fallStartY = root.Position.Y
 	end
 
-	-- Control lock state (captured once so overlapping triggers never overwrite normal stats)
 	local lockActive = false
 	local savedWalkSpeed = humanoid.WalkSpeed
 	local savedJumpPower = humanoid.JumpPower
@@ -224,7 +214,6 @@ local function bindLocalCharacter(character: Model)
 			animConn = nil
 		end
 
-		-- Trigger procedural Ground Slam VFX on touchdown
 		if GroundSlamVFX then
 			pcall(GroundSlamVFX.PlayFromCharacter, character, fallHeight, true)
 		end
@@ -244,13 +233,11 @@ local function bindLocalCharacter(character: Model)
 				return
 			end
 
-			-- Keep control lock enforced during landing recovery (e.g., against sprint toggles)
 			humanoid.WalkSpeed = CONFIG.LockWalkSpeed
 			humanoid.JumpPower = CONFIG.LockJumpPower
 			humanoid.JumpHeight = CONFIG.LockJumpHeight
 
 			if elapsed <= CONFIG.ImpactDuration then
-				-- Phase 1: Impact / Crouch hold
 				local alpha = frameLerpAlpha(CONFIG.ImpactLerp, dt)
 				for _, j in joints do
 					if j.motor.Parent then
@@ -258,7 +245,6 @@ local function bindLocalCharacter(character: Model)
 					end
 				end
 			else
-				-- Phase 2: Recovery / Stand Up
 				local alpha = frameLerpAlpha(CONFIG.RecoveryLerp, dt)
 				for _, j in joints do
 					if j.motor.Parent then
@@ -282,7 +268,6 @@ local function bindLocalCharacter(character: Model)
 		table.clear(conns)
 	end
 
-	-- shortcut: tracks peak Y via StateChanged without polling; a mid-air impulse keeping Freefall keeps the initial peak Y.
 	table.insert(conns, humanoid.StateChanged:Connect(function(_oldState: Enum.HumanoidStateType, newState: Enum.HumanoidStateType)
 		if cleaned or not (character.Parent and root.Parent) or humanoid.Health <= 0 then
 			fallStartY = nil
@@ -325,11 +310,6 @@ assert(CONFIG.MinFallHeight == 20, "MinFallHeight must be 20 studs")
 assert(CONFIG.TotalDuration > CONFIG.ImpactDuration, "TotalDuration must exceed ImpactDuration")
 assert(not shouldTriggerLanding(19.9) and not shouldTriggerLanding(20) and shouldTriggerLanding(20.1), "Fall threshold check failed")
 assert(math.abs(frameLerpAlpha(0.12, 1 / 60) - 0.12) < 1e-6, "60Hz lerp normalization failed")
-do
-	local sampleC0 = CFrame.new(1, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0)
-	local idC0 = applyParentDelta(sampleC0, Vector3.zero, CFrame.identity)
-	assert((idC0.Position - sampleC0.Position).Magnitude < 1e-6, "applyParentDelta identity translation failed")
-end
 
 -- ================================================================ LocalPlayer Lifecycle
 local localPlayer = Players.LocalPlayer

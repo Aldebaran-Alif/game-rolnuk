@@ -1,22 +1,23 @@
 --!strict
 -- Server-authoritative Air Stomp / Fast Fall combat service.
--- Validates client Start/Impact intents (rate limit, cooldown, NaN/type, position tolerance,
--- server-tracked peak height, ground proximity), computes dynamic height-scaled damage & AoE
--- radius, applies damage via workspace:GetPartBoundsInRadius + DamageService, and broadcasts
--- VFX to nearby onlookers (<= 250 studs, skipping caster).
+-- Validates client Start/Impact intents (rate limit, cooldown, MovementLocked, NaN/type,
+-- XZ proximity + vertical-lag-aware ground raycast, server peak Y), computes dynamic height-scaled
+-- damage & AoE radius, damages combat targets (Enemies & TrainingDummies) via GetPartBoundsInRadius
+-- + DamageService, launches damaged enemies Airborne, and broadcasts VFX to nearby onlookers.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
+local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
 
 local airStompEvent = Net.GetOrCreateAirStompEvent()
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
 
--- Guard against duplicate Script instances synced into ServerScriptService
 if airStompEvent:GetAttribute("_AirStompServerBound") == true then
 	return
 end
@@ -42,11 +43,11 @@ local CONFIG = table.freeze({
 	Cooldown = 1.35, -- Slight latency margin vs client 1.5s cooldown
 	RateLimitWindow = 4.0,
 	RateLimitMax = 8,
-	MaxPosTolerance = 18, -- Studs lag tolerance between clientPos and server HRP
+	MaxPosTolerance = 18, -- Horizontal XZ lag tolerance (studs)
 	MaxStompAirTime = 10.0,
 	PingFallSlack = 12, -- Accounts for 60-100ms RTT at -140 studs/s
 	VfxBroadcastRadius = 250,
-	AllowPvP = false, -- Matches PvE CombatService; flip true if PvP is enabled
+	AllowPvP = false,
 })
 
 local playerStates: { [Player]: PlayerStompState } = {}
@@ -69,6 +70,18 @@ local function isFiniteVector3(v: any): boolean
 		return false
 	end
 	return isFiniteNumber(v.X) and isFiniteNumber(v.Y) and isFiniteNumber(v.Z)
+end
+
+-- Only damage hostile Enemies and TrainingDummies (protects Havenbrook Quest/Shop/Banker NPCs)
+local function isValidCombatTarget(model: Model): boolean
+	local parent = model.Parent
+	if not parent then
+		return false
+	end
+	if parent.Name == EnemyConfig.FolderName or parent.Name == "TrainingDummies" then
+		return true
+	end
+	return CONFIG.AllowPvP and Players:GetPlayerFromCharacter(model) ~= nil
 end
 
 -- ================================================================ State & Rate Limiting
@@ -162,7 +175,6 @@ RunService.Heartbeat:Connect(function(dt: number)
 				state.stompPeakY = y
 			end
 		elseif not state.stompStartedAt then
-			-- Keep brief airborne memory until landing packet arrives or player stays grounded
 			state.wasAirborne = false
 			state.airPeakY = y
 		end
@@ -185,12 +197,14 @@ airStompEvent.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 	if not (char and hum and root) then
 		return
 	end
+	if player:GetAttribute(MovementConfig.AttrLocked) == true or char:GetAttribute(MovementConfig.AttrLocked) == true then
+		return
+	end
 
 	if action == "Start" then
 		if (now - state.lastImpactAt) < CONFIG.Cooldown then
 			return
 		end
-		-- Record authoritative high-water Y from live position and recent airborne peak
 		state.stompStartedAt = now
 		state.stompPeakY = math.max(root.Position.Y, state.airPeakY)
 		return
@@ -200,7 +214,6 @@ airStompEvent.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 		return
 	end
 
-	-- Validate cooldown, active start intent, types, NaN/Inf, and position proximity
 	if (now - state.lastImpactAt) < CONFIG.Cooldown then
 		return
 	end
@@ -225,7 +238,6 @@ airStompEvent.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 		return
 	end
 
-	-- Raycast straight down from server-authoritative XZ to find solid ground beneath the plunge
 	local probeOrigin = Vector3.new(root.Position.X, math.max(root.Position.Y, clientPos.Y), root.Position.Z)
 	local probeDepth = math.clamp(math.max(18, vertLag + 18), 18, 120)
 	local floorHit = sampleGround(char, probeOrigin, probeDepth)
@@ -234,7 +246,6 @@ airStompEvent.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 		return
 	end
 
-	-- Compute true drop height from server peak Y down to the verified floor (immune to Y replication lag)
 	local serverDrop = math.max(0, state.stompPeakY - floorHit.Position.Y)
 	if serverDrop < 2.0 and not state.wasAirborne and clientFall < 1.5 then
 		state.stompStartedAt = nil
@@ -252,7 +263,6 @@ airStompEvent.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 	local radius = computeRadius(verifiedFall)
 	local knockbackPower = 24 + math.clamp(verifiedFall * 0.35, 0, 28)
 
-	-- AoE enemy detection via workspace:GetPartBoundsInRadius (deduplicated per Model)
 	local overlap = OverlapParams.new()
 	overlap.FilterType = Enum.RaycastFilterType.Exclude
 	overlap.FilterDescendantsInstances = { char }
@@ -261,7 +271,7 @@ airStompEvent.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 	local hitModels: { [Model]: boolean } = {}
 	for _, part in parts do
 		local model = part:FindFirstAncestorOfClass("Model")
-		if not model or model == char or hitModels[model] then
+		if not model or model == char or hitModels[model] or not isValidCombatTarget(model) then
 			continue
 		end
 		local targetHum = model:FindFirstChildOfClass("Humanoid")
@@ -269,29 +279,28 @@ airStompEvent.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 		if not (targetHum and targetHum.Health > 0 and targetRoot and targetRoot:IsA("BasePart")) then
 			continue
 		end
-		if not CONFIG.AllowPvP and Players:GetPlayerFromCharacter(model) ~= nil then
-			continue
-		end
 
 		hitModels[model] = true
 		local diff = targetRoot.Position - impactPos
 		local flatDir = Vector3.new(diff.X, 0, diff.Z)
 		local kbDir = if flatDir.Magnitude > 1e-3 then flatDir.Unit else Vector3.new(0, 0, -1)
+
 		local hpBefore = targetHum.Health
-		local outcome = DamageService.ApplyDamage(model, damage, char, kbDir, knockbackPower, true)
+		local outcome = DamageService.ApplyDamage(model, damage, char, kbDir, knockbackPower, true, "Normal")
 		local tookDamage = (outcome == "Hit" or outcome == "GuardBroken" or outcome == "Blocked")
 			and (targetHum.Health < hpBefore)
 		if tookDamage then
 			local liftY = 58 + math.clamp(verifiedFall * 0.45, 0, 26)
-			local launchVel = kbDir * (knockbackPower * 0.45) + Vector3.new(0, liftY, 0)
-			-- Jumping disengages the Humanoid ground spring so grounded NPCs reliably launch upward
-			targetHum:ChangeState(Enum.HumanoidStateType.Jumping)
-			targetRoot.AssemblyLinearVelocity = launchVel
-			task.defer(function()
-				if targetRoot.Parent then
-					targetRoot.AssemblyLinearVelocity = launchVel
-				end
-			end)
+			if model:GetAttribute("IsTestDummy") ~= true then
+				local launchVel = kbDir * (knockbackPower * 0.45) + Vector3.new(0, liftY, 0)
+				targetHum:ChangeState(Enum.HumanoidStateType.Jumping)
+				targetRoot.AssemblyLinearVelocity = launchVel
+				task.defer(function()
+					if targetRoot.Parent then
+						targetRoot.AssemblyLinearVelocity = launchVel
+					end
+				end)
+			end
 			if targetHum.Health > 0 then
 				local airborneDur = math.clamp(1.0 + verifiedFall * 0.008, 1.0, 1.6)
 				combatFeedback:FireAllClients("Airborne", model, char, math.floor(airborneDur * 10 + 0.5), kbDir, liftY, true)
@@ -299,7 +308,6 @@ airStompEvent.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 		end
 	end
 
-	-- Replicate VFX payload only to nearby onlookers (skip caster who predicted locally)
 	for _, other in Players:GetPlayers() do
 		if other == player then
 			continue

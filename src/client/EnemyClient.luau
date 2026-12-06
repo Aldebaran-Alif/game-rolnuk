@@ -2,7 +2,7 @@
 -- Client enemy visual controller:
 -- Plays smooth 60 FPS R6 enemy animations via KeyframePlayer reacting to EnemyAnimT
 -- (Enemy Animation State Protocol), shows Pilgrammed serif overhead HP bar & "!" alert,
--- Wooden Sword telegraph glints + 360-deg SpinSlash VFX, Player HeavyHit recoil animation,
+-- Old Sword telegraph glints + 360-deg SpinSlash VFX, Player HeavyHit recoil animation,
 -- micro camera shake on heavy hits, and DODGE! / -DMG floating popups.
 
 local Debris = game:GetService("Debris")
@@ -20,6 +20,7 @@ local R6Clips = require(Shared:WaitForChild("R6Clips"))
 local R6EnemyClips = require(Shared:WaitForChild("R6EnemyClips"))
 
 local CombatClient = require(script.Parent:WaitForChild("CombatClient"))
+local PilgrammedStatusHud = require(script.Parent:WaitForChild("PilgrammedStatusHud"))
 local PilgrammedVFX = require(script.Parent:WaitForChild("PilgrammedVFX"))
 
 local LocalPlayer = Players.LocalPlayer
@@ -245,7 +246,7 @@ local function attachNameplate(model: Model, head: BasePart, hum: Humanoid)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "EnemyNameplate"
 	bb.Adornee = head
-	bb.Size = UDim2.fromOffset(124, 36)
+	bb.Size = UDim2.fromOffset(162, 36)
 	bb.StudsOffset = Vector3.new(0, 2.2, 0)
 	bb.MaxDistance = 58
 	bb.AlwaysOnTop = false
@@ -253,7 +254,7 @@ local function attachNameplate(model: Model, head: BasePart, hum: Humanoid)
 
 	local nameLbl = Instance.new("TextLabel")
 	nameLbl.Position = UDim2.fromOffset(0, 0)
-	nameLbl.Size = UDim2.fromOffset(124, 19)
+	nameLbl.Size = UDim2.fromOffset(162, 19)
 	nameLbl.BackgroundTransparency = 1
 	nameLbl.FontFace = PILGRAMMED_FONT
 	nameLbl.TextSize = 14
@@ -267,7 +268,7 @@ local function attachNameplate(model: Model, head: BasePart, hum: Humanoid)
 	ns.Parent = nameLbl
 
 	local barBg = Instance.new("Frame")
-	barBg.Position = UDim2.fromOffset(14, 21)
+	barBg.Position = UDim2.fromOffset(33, 21)
 	barBg.Size = UDim2.fromOffset(96, 10)
 	barBg.BackgroundColor3 = Color3.fromRGB(22, 20, 26)
 	barBg.BorderSizePixel = 0
@@ -284,9 +285,24 @@ local function attachNameplate(model: Model, head: BasePart, hum: Humanoid)
 	fill.BorderSizePixel = 0
 	fill.Parent = barBg
 
+	local hpTxt = Instance.new("TextLabel")
+	hpTxt.Size = UDim2.fromScale(1, 1)
+	hpTxt.BackgroundTransparency = 1
+	hpTxt.FontFace = PILGRAMMED_FONT
+	hpTxt.TextSize = 9
+	hpTxt.TextColor3 = Color3.new(1, 1, 1)
+	hpTxt.ZIndex = 2
+	hpTxt.Parent = barBg
+	local hs = Instance.new("UIStroke")
+	hs.Color = Color3.new(0, 0, 0)
+	hs.Thickness = 1.2
+	hs.Parent = hpTxt
+
 	local function refresh()
-		local r = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
+		local maxH = math.max(1, hum.MaxHealth)
+		local r = math.clamp(hum.Health / maxH, 0, 1)
 		fill.Size = UDim2.fromScale(r, 1)
+		hpTxt.Text = string.format("%d/%d", math.ceil(math.max(0, hum.Health)), math.floor(maxH + 0.5))
 		bb.Enabled = hum.Health > 0
 	end
 	refresh()
@@ -368,7 +384,7 @@ local function trackEnemy(model: Instance)
 		Thief_HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
 	}
 
-	-- Drive Thief Wooden Sword Trail ribbon cleanly from TrailOn/TrailOff KeyframeMarkers
+	-- Drive Thief Old Sword Trail ribbon cleanly from TrailOn/TrailOff KeyframeMarkers
 	local function setEnemyTrail(enabled: boolean)
 		local blade = model:FindFirstChild("SwordBlade")
 		local tr = if blade then blade:FindFirstChild("SwordTrail") else nil
@@ -440,7 +456,7 @@ local function trackEnemy(model: Instance)
 		end
 	end))
 
-	-- Wooden Sword windup telegraph glint + 360-degree spinning slash VFX on SpinSlash release
+	-- Old Sword windup telegraph glint + 360-degree spinning slash VFX on SpinSlash release
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyTelegraphT"):Connect(function()
 		local atkId = model:GetAttribute("EnemyTelegraph")
 		if atkId == "" or atkId == nil then
@@ -454,7 +470,8 @@ local function trackEnemy(model: Instance)
 		if isHeavySpin then
 			PilgrammedVFX.PlayHeavyChargeRing(root, false)
 			local startT = model:GetAttribute("EnemyTelegraphT")
-			task.delay(0.55, function()
+			local spd = (model:GetAttribute("EnemyAnimSpeed") :: number?) or 1
+			task.delay(0.55 / math.max(0.5, spd), function()
 				if model.Parent and root.Parent and hum.Health > 0
 					and model:GetAttribute("EnemyState") == "Attack"
 					and model:GetAttribute("EnemyTelegraphT") == startT
@@ -487,11 +504,12 @@ function EnemyClient.Start()
 	combatFeedback.OnClientEvent:Connect(function(
 		kind: unknown,
 		targetModel: unknown,
-		_sourceModel: unknown,
+		sourceModel: unknown,
 		amount: unknown,
 		kbDir: unknown,
 		kbPower: unknown,
-		isHeavy: unknown
+		isHeavy: unknown,
+		critKind: unknown
 	)
 		if typeof(kind) ~= "string" or typeof(targetModel) ~= "Instance" or not targetModel:IsA("Model") then
 			return
@@ -566,15 +584,45 @@ function EnemyClient.Start()
 		elseif kind == "Hit" then
 			local dmg = if typeof(amount) == "number" then math.floor(amount + 0.5) else 0
 			PilgrammedVFX.PlayHitSparks(root.Position, isLocal or heavy)
-			if dmg > 0 then
-				spawnPopup(
-					root,
-					"-" .. tostring(dmg),
-					if heavy then Color3.fromRGB(255, 118, 68) else Color3.fromRGB(255, 76, 76),
-					if heavy then 24 else 20,
-					if heavy then 2.8 else 2.2,
-					if heavy then 0.78 else 0.65
-				)
+			local dealtByLocal = (sourceModel == LocalPlayer.Character) and (not isLocal)
+			if dealtByLocal and dmg > 0 then
+				PilgrammedStatusHud.RecordDamage(dmg)
+			end
+			local showDmgNums = LocalPlayer:GetAttribute("SettingDamageNumbers") ~= false
+			if dmg > 0 and showDmgNums then
+				if isLocal then
+					-- Incoming hit on local player: crimson "-DMG"
+					spawnPopup(
+						root,
+						"-" .. tostring(dmg),
+						if heavy then Color3.fromRGB(255, 118, 68) else Color3.fromRGB(255, 68, 68),
+						if heavy then 25 else 21,
+						if heavy then 2.8 else 2.2,
+						if heavy then 0.78 else 0.65
+					)
+				else
+					-- Authentic Pilgrammed bold orange / yellow crit / pink super-crit numbers (video 00:29!)
+					local popupText = tostring(dmg)
+					local popupCol = Color3.fromRGB(255, 164, 66)
+					local popupSize = if heavy then 30 else 27
+					if critKind == "SuperCrit" then
+						popupText = tostring(dmg) .. "!!"
+						popupCol = Color3.fromRGB(255, 102, 204)
+						popupSize = 36
+					elseif critKind == "Crit" then
+						popupText = tostring(dmg) .. "!"
+						popupCol = Color3.fromRGB(255, 226, 56)
+						popupSize = 32
+					end
+					spawnPopup(
+						root,
+						popupText,
+						popupCol,
+						popupSize,
+						if heavy or critKind == "SuperCrit" then 3.2 else 2.5,
+						0.82
+					)
+				end
 			end
 			if heavy then
 				playPlayerHeavyHitAnim(targetModel)
@@ -600,6 +648,28 @@ function EnemyClient.Start()
 		folder.ChildAdded:Connect(trackEnemy)
 		for _, child in folder:GetChildren() do
 			task.spawn(trackEnemy, child)
+		end
+	end)
+
+	-- Track Straw Training Dummies in Havenbrook Village so they show Pilgrammed Test Dummy nameplates!
+	local function trackDummy(model: Instance)
+		if not model:IsA("Model") then
+			return
+		end
+		local hum = model:WaitForChild("Humanoid", 5)
+		local head = model:WaitForChild("Head", 5)
+		if hum and hum:IsA("Humanoid") and head and head:IsA("BasePart") then
+			attachNameplate(model, head, hum)
+		end
+	end
+	task.spawn(function()
+		local dFolder = workspace:WaitForChild("TrainingDummies", 15)
+		if not dFolder then
+			return
+		end
+		dFolder.ChildAdded:Connect(trackDummy)
+		for _, child in dFolder:GetChildren() do
+			task.spawn(trackDummy, child)
 		end
 	end)
 end

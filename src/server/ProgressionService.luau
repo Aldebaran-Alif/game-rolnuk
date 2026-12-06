@@ -1,0 +1,147 @@
+--!strict
+-- Server-authoritative Player Progression (Gold, EXP, Level Up, Skill Points) & Thief Loot Drops.
+-- Persists directly to PlayerDataService active save slot and triggers StatEquipmentService recalculation.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared:WaitForChild("Net"))
+local StatFormula = require(Shared:WaitForChild("StatFormula"))
+local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
+
+local CombatService = require(script.Parent:WaitForChild("CombatService"))
+local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
+local ThiefService = require(script.Parent:WaitForChild("ThiefService"))
+
+local rewardNotify = Net.GetOrCreateRewardNotifyEvent()
+
+export type EnemyKilledObserver = (player: Player, enemyId: string) -> ()
+
+local ProgressionService = {}
+local killObservers: { EnemyKilledObserver } = {}
+local rng = Random.new()
+
+function ProgressionService.RegisterEnemyKillObserver(fn: EnemyKilledObserver)
+	table.insert(killObservers, fn)
+end
+
+function ProgressionService.GrantReward(player: Player, gold: number, exp: number, reason: string?)
+	if not PlayerDataService.CanMutate(player) then
+		return
+	end
+	local slot = PlayerDataService.GetActiveSlot(player)
+	if not (slot and player.Parent) then
+		return
+	end
+	local addGold = math.max(0, math.floor(gold + 0.5))
+	local addExp = math.max(0, math.floor(exp + 0.5))
+	slot.gold += addGold
+	slot.exp += addExp
+
+	local leveledUpTo: number? = nil
+	while slot.exp >= StatFormula.ExpRequiredForLevel(slot.level) do
+		slot.exp -= StatFormula.ExpRequiredForLevel(slot.level)
+		slot.level += 1
+		leveledUpTo = slot.level
+	end
+
+	PlayerDataService.MarkDirty(player)
+	StatEquipmentService.Recalculate(player, leveledUpTo ~= nil)
+	PlayerDataService.PushProfileState(player)
+
+	if addGold > 0 or addExp > 0 then
+		rewardNotify:FireClient(player, "Currency", {
+			gold = addGold,
+			exp = addExp,
+			reason = reason or "",
+		})
+	end
+	if leveledUpTo then
+		local stats = StatEquipmentService.GetStats(player)
+		rewardNotify:FireClient(player, "LevelUp", {
+			level = leveledUpTo,
+			maxHp = stats.maxHealth,
+			maxMana = stats.maxMana,
+			sp = StatFormula.MaxSkillPoints(leveledUpTo),
+		})
+	end
+end
+
+local started = false
+
+function ProgressionService.Start()
+	if started then
+		return
+	end
+	started = true
+
+	-- Hook Thief deaths -> Gold + EXP + Bloodthirst heal + Weapon/Gear Drop + Quest observers
+	ThiefService.RegisterKillHandler(function(contributors: { Player }, enemyId: string, weaponSpec: WeaponCatalog.WeaponSpec, _pos: Vector3)
+		local tierGold = if weaponSpec.id == "CopperSword" then 6 elseif weaponSpec.id == "OldSword" then 2 else 0
+		local tierExp = if weaponSpec.id == "CopperSword" then 7 elseif weaponSpec.id == "OldSword" then 2 else 0
+
+		for _, plr in contributors do
+			if not (plr.Parent and PlayerDataService.CanMutate(plr)) then
+				continue
+			end
+			local slot = PlayerDataService.GetActiveSlot(plr)
+			if not slot then
+				continue
+			end
+			slot.kills += 1
+
+			-- Bloodthirst skill heal-on-kill
+			local stats = StatEquipmentService.GetStats(plr)
+			if stats.healOnKill > 0 and plr.Character then
+				local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then
+					hum.Health = math.min(hum.MaxHealth, hum.Health + stats.healOnKill)
+				end
+			end
+
+			local gold = rng:NextInteger(14, 22) + tierGold
+			local exp = rng:NextInteger(20, 28) + tierExp
+
+			-- Roll drop chance for the exact weapon that Thief was wielding!
+			local droppedName: string? = nil
+			local salvageBonus = 0
+			if rng:NextNumber() <= weaponSpec.dropChance then
+				local granted, slotIdx = CombatService.GrantWeapon(plr, weaponSpec.id)
+				if granted then
+					droppedName = weaponSpec.displayName
+					rewardNotify:FireClient(plr, "WeaponDrop", {
+						weaponId = weaponSpec.id,
+						weaponName = weaponSpec.displayName,
+						rarity = weaponSpec.rarity,
+						slotIndex = slotIdx,
+					})
+				else
+					salvageBonus = 14
+				end
+			end
+
+			-- Rare 14% Bandit Bandana helmet drop
+			if rng:NextNumber() <= 0.14 then
+				if StatEquipmentService.GrantGear(plr, "bandit_bandana") then
+					rewardNotify:FireClient(plr, "Quest", {
+						text = "RARE GEAR DROP: Bandit Bandana! Equip at the Cabinet!",
+					})
+				end
+			end
+
+			ProgressionService.GrantReward(
+				plr,
+				gold + salvageBonus,
+				exp,
+				if droppedName then ("Looted " .. droppedName) elseif salvageBonus > 0 then "Duplicate Salvage" else enemyId
+			)
+
+			for _, obs in killObservers do
+				task.spawn(obs, plr, enemyId)
+			end
+		end
+	end)
+end
+
+return ProgressionService

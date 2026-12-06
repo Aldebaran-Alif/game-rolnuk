@@ -1,9 +1,10 @@
 --!strict
 -- Client-predicted Multi-Weapon Player Combat Controller (Pilgrammed feel):
---   Slot 1 (key 1 / click): Wooden Sword (Hold/Tap M1 1-2-3 combo, Jump+M1 Aerial, R 720-deg Wind Spin, F Parry/Block)
+--   Slot 1 (key 1 / click): Old Sword (Hold/Tap M1 1-2-3 combo, Jump+M1 Aerial, R 720-deg Wind Spin, F Parry/Block)
 --   Slot 2 (key 2 / click): Magic Branch (Hold/Tap M1 glowing blue orb [8 Mana], R large pushing exploding orb [24 Mana], F Parry/Block)
--- Mana is ONLY consumed by Magic Branch (never by Wooden Sword or movement!).
+-- Mana is ONLY consumed by Magic Branch (never by Old Sword or movement!).
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -16,6 +17,7 @@ local KeyframePlayer = require(Shared:WaitForChild("KeyframePlayer"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
 local R6CombatClips = require(Shared:WaitForChild("R6CombatClips"))
+local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 
 local PilgrammedHotbarHud = require(script.Parent:WaitForChild("PilgrammedHotbarHud"))
 local PilgrammedVFX = require(script.Parent:WaitForChild("PilgrammedVFX"))
@@ -49,7 +51,7 @@ local blockingLocal = false
 local blockKeyHeld = false
 local m1Held = false
 
--- Wooden Sword local prediction timers
+-- Old Sword local prediction timers
 local comboStep = 0
 local lastSwingAt = -math.huge
 local nextSwingAt = 0
@@ -67,11 +69,24 @@ local branchHeavyCooldownEnd = 0
 -- Shared action locks
 local attackLockEnd = 0
 local localParryReadyAt = 0
+local potionCooldownEnd = 0
 local bufferedM1At: number? = nil
 local swingToken = 0
 
 local combatAction: RemoteEvent? = nil
 local hotbar: PilgrammedHotbarHud.HotbarHandle? = nil
+
+local function isUiInputBlocked(): boolean
+	return LocalPlayer:GetAttribute("ActiveSaveSlot") == nil
+		or LocalPlayer:GetAttribute("MenuModalOpen") == true
+end
+
+local function getEffectiveMeleeSpeed(weaponId: string): number
+	local spec = WeaponCatalog.Get(weaponId)
+	local base = if spec then spec.speedMult else 1
+	local bonus = (LocalPlayer:GetAttribute("StatSwingBonus") :: number?) or 0
+	return math.clamp(base * (1 + bonus), 0.7, 2.2)
+end
 
 local function setCharSwordTrail(char: Model, enabled: boolean)
 	for _, child in char:GetChildren() do
@@ -161,6 +176,23 @@ local function getEquippedWeaponId(char: Model?): string
 	return ""
 end
 
+function CombatClient.GetCooldowns(): (number, number)
+	local now = os.clock()
+	local char = LocalPlayer.Character
+	local wid = getEquippedWeaponId(char)
+	local heavyRatio = 1
+	if wid == CombatConfig.MagicBranchId then
+		local rem = math.max(0, branchHeavyCooldownEnd - now)
+		heavyRatio = 1 - math.clamp(rem / CombatConfig.MagicBranchHeavy.cooldown, 0, 1)
+	else
+		local rem = math.max(0, heavyCooldownEnd - now)
+		heavyRatio = 1 - math.clamp(rem / CombatConfig.HeavySpin.cooldown, 0, 1)
+	end
+	local parryRem = math.max(0, localParryReadyAt - now)
+	local parryRatio = 1 - math.clamp(parryRem / CombatConfig.ParryCooldown, 0, 1)
+	return heavyRatio, parryRatio
+end
+
 local function findEquippedWeaponGlowOrBlade(char: Model): BasePart?
 	for _, child in char:GetChildren() do
 		if child:IsA("Tool") then
@@ -203,7 +235,7 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 	local targetIdle: any? = nil
 	local targetCarry: any? = nil
 	if hum.Health > 0 and not climbOrDive then
-		if weaponId == CombatConfig.StarterWeaponId then
+		if WeaponCatalog.IsMelee(weaponId) then
 			targetIdle = trs.SwordIdle
 			targetCarry = trs.SwordCarry
 		elseif weaponId == CombatConfig.MagicBranchId then
@@ -244,24 +276,34 @@ local function computeMeleeAimDir(root: BasePart): Vector3
 	local flatBase = Vector3.new(baseDir.X, 0, baseDir.Z)
 	flatBase = if flatBase.Magnitude > 1e-4 then flatBase.Unit else Vector3.new(0, 0, -1)
 
+	local targetFolders: { Instance } = {}
 	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
 	if enemiesFolder then
+		table.insert(targetFolders, enemiesFolder)
+	end
+	local dummiesFolder = workspace:FindFirstChild("TrainingDummies")
+	if dummiesFolder then
+		table.insert(targetFolders, dummiesFolder)
+	end
+	if #targetFolders > 0 then
 		local bestDir: Vector3? = nil
 		local bestDist = 14
-		for _, enemy in enemiesFolder:GetChildren() do
-			if not enemy:IsA("Model") then
-				continue
-			end
-			local eHum = enemy:FindFirstChildOfClass("Humanoid")
-			local eHrp = enemy:FindFirstChild("HumanoidRootPart")
-			if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
-				local diff = Vector3.new(eHrp.Position.X - root.Position.X, 0, eHrp.Position.Z - root.Position.Z)
-				local d = diff.Magnitude
-				if d > 0.2 and d < bestDist then
-					local unit = diff / d
-					if unit:Dot(flatBase) > 0.25 then
-						bestDist = d
-						bestDir = unit
+		for _, folder in targetFolders do
+			for _, enemy in folder:GetChildren() do
+				if not enemy:IsA("Model") then
+					continue
+				end
+				local eHum = enemy:FindFirstChildOfClass("Humanoid")
+				local eHrp = enemy:FindFirstChild("HumanoidRootPart")
+				if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
+					local diff = Vector3.new(eHrp.Position.X - root.Position.X, 0, eHrp.Position.Z - root.Position.Z)
+					local d = diff.Magnitude
+					if d > 0.2 and d < bestDist then
+						local unit = diff / d
+						if unit:Dot(flatBase) > 0.25 then
+							bestDist = d
+							bestDir = unit
+						end
 					end
 				end
 			end
@@ -348,6 +390,14 @@ function CombatClient.PlayParrySuccess(targetModel: Model)
 	parryTrack.Looped = false
 	parryTrack:Stop(0)
 	parryTrack:Play(0.03, 1, 1)
+	if not GuiService.ReducedMotionEnabled then
+		parryTrack:AdjustSpeed(0)
+		task.delay(0.065, function()
+			if targetModel.Parent and parryTrack.IsPlaying then
+				parryTrack:AdjustSpeed(1.18)
+			end
+		end)
+	end
 
 	if targetModel == LocalPlayer.Character then
 		localParryReadyAt = 0
@@ -362,12 +412,13 @@ function CombatClient.OnGuardBroken(targetModel: Model)
 	end
 end
 
--- ==================== WOODEN SWORD CASTS ====================
-local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: number)
+-- ==================== MELEE WEAPON CASTS (OldSword, WoodenDagger, CopperSword) ====================
+local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: number, weaponId: string)
 	local trs = getOrLoadTracks(char)
 	if not trs then
 		return
 	end
+	local spd = getEffectiveMeleeSpeed(weaponId)
 
 	stopLocalBlock(true)
 
@@ -377,13 +428,16 @@ local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: n
 	end
 	comboStep = (comboStep % #CombatConfig.ComboSteps) + 1
 	local stepDef = CombatConfig.ComboSteps[comboStep]
+	local hitT = stepDef.hitTime / spd
+	local durT = stepDef.duration / spd
+	local minGapT = stepDef.minGap / spd
 
 	lastSwingAt = now
-	nextSwingAt = now + stepDef.minGap
-	attackLockEnd = now + stepDef.duration * 0.78
+	nextSwingAt = now + minGapT
+	attackLockEnd = now + durT * 0.78
 
 	if comboStep == #CombatConfig.ComboSteps then
-		local cdLen = stepDef.duration * 0.50 + CombatConfig.PostComboCooldown
+		local cdLen = durT * 0.50 + CombatConfig.PostComboCooldown / math.max(0.85, spd)
 		comboCooldownTotal = cdLen
 		comboCooldownEnd = now + cdLen
 		comboStep = 0
@@ -398,14 +452,14 @@ local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: n
 	end
 	track.Looped = false
 	track:Stop(0)
-	track:Play(if chained then 0.04 else 0.10, 1, 1)
+	track:Play(if chained then 0.04 else 0.10, 1, spd)
 	activeSwingTrack = track
 
 	swingToken += 1
 	local tok = swingToken
 	local stepIdx = stepDef.step
 
-	task.delay(math.max(0.02, stepDef.hitTime - 0.05), function()
+	task.delay(math.max(0.02, hitT - 0.05), function()
 		if swingToken ~= tok or not char.Parent or hum.Health <= 0 then
 			return
 		end
@@ -422,8 +476,9 @@ local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: n
 	end
 end
 
-local function performSwordAerial(char: Model, hum: Humanoid, root: BasePart, now: number)
+local function performSwordAerial(char: Model, hum: Humanoid, root: BasePart, now: number, weaponId: string)
 	local airDef = CombatConfig.Aerial
+	local spd = getEffectiveMeleeSpeed(weaponId)
 	if aerialUsedLocal or now < aerialCooldownEnd or now < attackLockEnd - 0.14 then
 		return
 	end
@@ -435,8 +490,8 @@ local function performSwordAerial(char: Model, hum: Humanoid, root: BasePart, no
 	stopLocalBlock(true)
 	bufferedM1At = nil
 	aerialUsedLocal = true
-	aerialCooldownEnd = now + airDef.cooldown
-	attackLockEnd = now + airDef.duration * 0.72
+	aerialCooldownEnd = now + airDef.cooldown / spd
+	attackLockEnd = now + (airDef.duration / spd) * 0.72
 	comboStep = 0
 
 	local aimDir = computeMeleeAimDir(root)
@@ -447,7 +502,7 @@ local function performSwordAerial(char: Model, hum: Humanoid, root: BasePart, no
 	end
 	trs.Aerial.Looped = false
 	trs.Aerial:Stop(0)
-	trs.Aerial:Play(0.05, 1, 1)
+	trs.Aerial:Play(0.05, 1, spd)
 	activeSwingTrack = trs.Aerial
 
 	local curVel = root.AssemblyLinearVelocity
@@ -455,7 +510,7 @@ local function performSwordAerial(char: Model, hum: Humanoid, root: BasePart, no
 
 	swingToken += 1
 	local tok = swingToken
-	task.delay(math.max(0.02, airDef.hitTime - 0.04), function()
+	task.delay(math.max(0.02, (airDef.hitTime / spd) - 0.04), function()
 		if swingToken ~= tok or not char.Parent or hum.Health <= 0 then
 			return
 		end
@@ -467,8 +522,9 @@ local function performSwordAerial(char: Model, hum: Humanoid, root: BasePart, no
 	end
 end
 
-local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart, now: number)
+local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart, now: number, weaponId: string)
 	local heavyDef = CombatConfig.HeavySpin
+	local spd = getEffectiveMeleeSpeed(weaponId)
 	if now < heavyCooldownEnd or now < attackLockEnd - 0.10 then
 		return
 	end
@@ -481,7 +537,7 @@ local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart,
 	bufferedM1At = nil
 	comboStep = 0
 	heavyCooldownEnd = now + heavyDef.cooldown
-	attackLockEnd = now + heavyDef.duration * 0.80
+	attackLockEnd = now + (heavyDef.duration / spd) * 0.80
 
 	local aimDir = computeMeleeAimDir(root)
 	faceFlat(root, aimDir)
@@ -491,19 +547,19 @@ local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart,
 	end
 	trs.HeavySpin.Looped = false
 	trs.HeavySpin:Stop(0)
-	trs.HeavySpin:Play(0.06, 1, 1)
+	trs.HeavySpin:Play(0.06, 1, spd)
 	activeSwingTrack = trs.HeavySpin
 
 	PilgrammedVFX.PlayHeavyChargeRing(root, true)
 
 	swingToken += 1
 	local tok = swingToken
-	task.delay(heavyDef.windup, function()
+	task.delay(heavyDef.windup / spd, function()
 		if swingToken ~= tok or not char.Parent or hum.Health <= 0 then
 			return
 		end
 		root.AssemblyLinearVelocity = aimDir * heavyDef.lungeSpeed + Vector3.new(0, math.max(root.AssemblyLinearVelocity.Y, 0), 0)
-		PilgrammedVFX.PlaySpinWindGust(root, heavyDef.spinDuration, true)
+		PilgrammedVFX.PlaySpinWindGust(root, heavyDef.spinDuration / spd, true)
 	end)
 
 	if combatAction then
@@ -637,29 +693,38 @@ local function startLocalBlock(char: Model, hum: Humanoid, now: number)
 end
 
 local function tryBasicAttack(char: Model, hum: Humanoid, root: BasePart, now: number, allowBuffer: boolean)
-	if blockingLocal or isGuardBroken(char) or isMovementBlocked(char) then
+	if blockingLocal or isGuardBroken(char) or isMovementBlocked(char) or isUiInputBlocked() then
 		return
 	end
 	local wid = getEquippedWeaponId(char)
+	if wid == CombatConfig.HealthPotionId then
+		if now >= potionCooldownEnd then
+			potionCooldownEnd = now + CombatConfig.HealthPotionCooldown
+			if combatAction then
+				combatAction:FireServer("UsePotion")
+			end
+		end
+		return
+	end
 	if wid == CombatConfig.MagicBranchId then
 		performMagicM1(char, root, now)
 		return
 	end
-	if wid ~= CombatConfig.StarterWeaponId then
+	if not WeaponCatalog.IsMelee(wid) then
 		return
 	end
 
 	local airborne = (hum.FloorMaterial == Enum.Material.Air)
 	if airborne then
 		if not aerialUsedLocal and now >= aerialCooldownEnd and now >= attackLockEnd - 0.14 then
-			performSwordAerial(char, hum, root, now)
+			performSwordAerial(char, hum, root, now, wid)
 		end
 		return
 	end
 
 	if now >= nextSwingAt and now >= comboCooldownEnd then
 		bufferedM1At = nil
-		performSwordM1(char, hum, root, now)
+		performSwordM1(char, hum, root, now, wid)
 	elseif allowBuffer then
 		bufferedM1At = now
 	end
@@ -682,17 +747,19 @@ local function bindRemoteCharacter(player: Player, char: Model)
 
 	char:GetAttributeChangedSignal(CombatConfig.AttrCombatSeq):Connect(function()
 		local clip = char:GetAttribute(CombatConfig.AttrCombatClip)
+		local rSpec = WeaponCatalog.Get(getEquippedWeaponId(char))
+		local rSpd = if rSpec and rSpec.kind == "Melee" then rSpec.speedMult else 1
 		if clip == "Sword_Combo1" then
 			trs.Combo1:Stop(0)
-			trs.Combo1:Play(0.05, 1, 1)
+			trs.Combo1:Play(0.05, 1, rSpd)
 		elseif clip == "Sword_Combo2" then
 			trs.Combo2:Stop(0)
-			trs.Combo2:Play(0.05, 1, 1)
+			trs.Combo2:Play(0.05, 1, rSpd)
 		elseif clip == "Sword_Combo3" then
 			trs.Combo3:Stop(0)
-			trs.Combo3:Play(0.05, 1, 1)
+			trs.Combo3:Play(0.05, 1, rSpd)
 			if root then
-				task.delay(0.18, function()
+				task.delay(0.18 / rSpd, function()
 					if root.Parent then
 						PilgrammedVFX.PlaySwordSlashArc(root, root.CFrame.LookVector, 3)
 					end
@@ -700,9 +767,9 @@ local function bindRemoteCharacter(player: Player, char: Model)
 			end
 		elseif clip == "Sword_Aerial" then
 			trs.Aerial:Stop(0)
-			trs.Aerial:Play(0.05, 1, 1)
+			trs.Aerial:Play(0.05, 1, rSpd)
 			if root then
-				task.delay(0.14, function()
+				task.delay(0.14 / rSpd, function()
 					if root.Parent then
 						PilgrammedVFX.PlayAerialSlash(root, root.CFrame.LookVector)
 					end
@@ -710,12 +777,12 @@ local function bindRemoteCharacter(player: Player, char: Model)
 			end
 		elseif clip == "Sword_HeavySpin" then
 			trs.HeavySpin:Stop(0)
-			trs.HeavySpin:Play(0.06, 1, 1)
+			trs.HeavySpin:Play(0.06, 1, rSpd)
 			if root then
 				PilgrammedVFX.PlayHeavyChargeRing(root, false)
-				task.delay(CombatConfig.HeavySpin.windup, function()
+				task.delay(CombatConfig.HeavySpin.windup / rSpd, function()
 					if root.Parent then
-						PilgrammedVFX.PlaySpinWindGust(root, CombatConfig.HeavySpin.spinDuration, false)
+						PilgrammedVFX.PlaySpinWindGust(root, CombatConfig.HeavySpin.spinDuration / rSpd, false)
 					end
 				end)
 			end
@@ -879,8 +946,29 @@ function CombatClient.Start()
 	end)
 
 	hotbar = PilgrammedHotbarHud.Start(function(slotIndex: number)
-		if (slotIndex == 1 or slotIndex == 2) and combatAction then
+		if slotIndex >= 1 and slotIndex <= CombatConfig.HotbarSlotCount and combatAction then
 			combatAction:FireServer("ToggleSlot", slotIndex)
+		end
+	end)
+
+	local inventorySync = Net.WaitForInventorySyncEvent()
+	inventorySync.OnClientEvent:Connect(function(slots: unknown)
+		if typeof(slots) == "table" and hotbar then
+			hotbar.SetSlots(slots :: { string })
+		end
+	end)
+
+	-- Sync any already-owned SlotWeapon attributes right after startup
+	task.defer(function()
+		local initialSlots: { string } = {}
+		for i = 1, CombatConfig.HotbarSlotCount do
+			local v = LocalPlayer:GetAttribute("SlotWeapon" .. tostring(i))
+			if typeof(v) == "string" and v ~= "" then
+				table.insert(initialSlots, v)
+			end
+		end
+		if #initialSlots > 0 and hotbar then
+			hotbar.SetSlots(initialSlots)
 		end
 	end)
 
@@ -907,18 +995,26 @@ function CombatClient.Start()
 		watchPlayer(p)
 	end
 
+	local HOTBAR_KEY_MAP: { [Enum.KeyCode]: number } = {
+		[Enum.KeyCode.One] = 1,
+		[Enum.KeyCode.Two] = 2,
+		[Enum.KeyCode.Three] = 3,
+		[Enum.KeyCode.Four] = 4,
+		[Enum.KeyCode.Five] = 5,
+		[Enum.KeyCode.Six] = 6,
+		[Enum.KeyCode.Seven] = 7,
+		[Enum.KeyCode.Eight] = 8,
+		[Enum.KeyCode.Nine] = 9,
+	}
+
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed then
+		if gameProcessed or UserInputService:GetFocusedTextBox() or isUiInputBlocked() then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.One then
+		local slotIdx = HOTBAR_KEY_MAP[input.KeyCode]
+		if slotIdx then
 			if combatAction then
-				combatAction:FireServer("ToggleSlot", 1)
-			end
-			return
-		elseif input.KeyCode == Enum.KeyCode.Two then
-			if combatAction then
-				combatAction:FireServer("ToggleSlot", 2)
+				combatAction:FireServer("ToggleSlot", slotIdx)
 			end
 			return
 		end
@@ -952,8 +1048,8 @@ function CombatClient.Start()
 			if isGuardBroken(char) then
 				return
 			end
-			if wid == CombatConfig.StarterWeaponId then
-				performSwordHeavySpin(char, hum, root, now)
+			if WeaponCatalog.IsMelee(wid) then
+				performSwordHeavySpin(char, hum, root, now, wid)
 			elseif wid == CombatConfig.MagicBranchId then
 				performMagicHeavy(char, root, now)
 			end
@@ -998,6 +1094,15 @@ function CombatClient.Start()
 
 		if aerialUsedLocal and hum.FloorMaterial ~= Enum.Material.Air then
 			aerialUsedLocal = false
+		end
+
+		if isUiInputBlocked() then
+			m1Held = false
+			blockKeyHeld = false
+			if blockingLocal then
+				stopLocalBlock(true)
+			end
+			return
 		end
 
 		if m1Held then

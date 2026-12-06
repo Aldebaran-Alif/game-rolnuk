@@ -1,8 +1,8 @@
 --!strict
 -- Server-authoritative Player Combat Service (Pilgrammed feel):
---   Slot 1: Wooden Sword (M1 1-2-3 combo + brief cooldown, Aerial M1, R 720-deg Heavy Spin, F Parry/Block)
---   Slot 2: Magic Branch (M1 glowing blue orb with max range, R slow large blue orb that pushes enemies & explodes, consumes Mana!)
--- Mana regenerates passively after a brief cast delay and is NEVER consumed by movement or Wooden Sword.
+--   Melee weapons (Wooden Dagger, Old Sword, Copper Sword): scaled by WeaponCatalog stats
+--   Mage weapon (Magic Branch): Mana-consuming bolts + heavy pushing explosion orb
+--   Unarmed & Armed Block/Parry (F) staggers enemies & resets parry window on perfect parry.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,17 +11,25 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
 local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
+local MeleeWeaponModels = require(Shared:WaitForChild("MeleeWeaponModels"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
+local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
+local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
 
 local combatAction = Net.GetOrCreateCombatActionEvent()
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
 local projectileFX = Net.GetOrCreateProjectileFXEvent()
+local inventorySync = Net.GetOrCreateInventorySyncEvent()
+local rewardNotify = Net.GetOrCreateRewardNotifyEvent()
+local critRng = Random.new()
 
 type PlayerCombatState = {
 	timestamps: { number },
+	ownedSlots: { string },
 	comboStep: number,
 	lastSwingAt: number,
 	nextSwingAt: number,
@@ -42,6 +50,7 @@ type PlayerCombatState = {
 	maxMana: number,
 	lastManaSpendAt: number,
 	lastReplicatedMana: number,
+	potionCooldownUntil: number,
 }
 
 type ActiveProjectile = {
@@ -71,6 +80,7 @@ local ALLOWED_ACTIONS: { [string]: boolean } = {
 	HeavySpin = true,
 	MagicM1 = true,
 	MagicHeavy = true,
+	UsePotion = true,
 	BlockStart = true,
 	BlockEnd = true,
 }
@@ -89,6 +99,7 @@ local function getState(player: Player): PlayerCombatState
 	local curM = (player:GetAttribute("Mana") :: number?) or maxM
 	local ns: PlayerCombatState = {
 		timestamps = {},
+		ownedSlots = { CombatConfig.StarterWeaponId, CombatConfig.HealthPotionId, CombatConfig.MagicBranchId },
 		comboStep = 0,
 		lastSwingAt = -math.huge,
 		nextSwingAt = 0,
@@ -109,6 +120,7 @@ local function getState(player: Player): PlayerCombatState
 		maxMana = maxM,
 		lastManaSpendAt = -math.huge,
 		lastReplicatedMana = math.floor(curM + 0.5),
+		potionCooldownUntil = 0,
 	}
 	playerStates[player] = ns
 	return ns
@@ -187,79 +199,21 @@ local function weldTo(p0: BasePart, p1: BasePart, offset: CFrame)
 	w.Parent = p1
 end
 
--- Slot 1: Stylized blocky Pilgrammed Wooden Sword Tool (Motor6D wrist + real blade Trail)
-local function buildWoodenSwordTool(): Tool
+-- Unified R6 Melee Tool builder (Old Sword, Wooden Dagger, Copper Sword) with Motor6D wrist + zero Scripts inside Tool
+local function buildMeleeTool(weaponId: string, slotIndex: number): Tool
+	local spec = WeaponCatalog.Get(weaponId) or WeaponCatalog.Defs.OldSword
 	local tool = Instance.new("Tool")
-	tool.Name = CombatConfig.StarterWeaponName
+	tool.Name = spec.displayName
 	tool.CanBeDropped = false
 	-- RequiresHandle = false prevents Roblox from auto-welding a static RightGrip that locks Motor6D wrist transforms!
 	tool.RequiresHandle = false
 	tool.ManualActivationOnly = true
-	tool:SetAttribute("WeaponId", CombatConfig.StarterWeaponId)
-	tool:SetAttribute("HotbarSlot", 1)
+	tool:SetAttribute("WeaponId", spec.id)
+	tool:SetAttribute("HotbarSlot", slotIndex)
 
-	local oakDark = Color3.fromRGB(112, 74, 40)
-	local oakMid = Color3.fromRGB(146, 100, 56)
-	local oakLight = Color3.fromRGB(184, 138, 86)
-	local gripCol = Color3.fromRGB(76, 50, 32)
-
-	local handle = makeWeaponPart("Handle", Vector3.new(0.22, 0.22, 0.86), gripCol, Enum.Material.Leather)
-	handle.Parent = tool
-
-	local pommel = makeWeaponPart("SwordPommel", Vector3.new(0.28, 0.28, 0.22), oakDark, Enum.Material.Wood)
-	pommel.Parent = tool
-	weldTo(handle, pommel, CFrame.new(0, 0, 0.46))
-
-	local guard = makeWeaponPart("SwordGuard", Vector3.new(0.96, 0.28, 0.24), oakMid, Enum.Material.Wood)
-	guard.Parent = tool
-	weldTo(handle, guard, CFrame.new(0, 0, -0.52))
-
-	local blade = makeWeaponPart("SwordBlade", Vector3.new(0.16, 0.42, 2.70), oakLight, Enum.Material.WoodPlanks)
-	blade.Parent = tool
-	weldTo(handle, blade, CFrame.new(0, 0, -1.96))
-
-	local ridge = makeWeaponPart("SwordRidge", Vector3.new(0.20, 0.14, 2.50), oakMid, Enum.Material.Wood)
-	ridge.Parent = tool
-	weldTo(blade, ridge, CFrame.new(0, 0, 0.04))
-
-	local tip = makeWeaponPart("SwordTip", Vector3.new(0.14, 0.28, 0.42), oakLight, Enum.Material.WoodPlanks)
-	tip.Parent = tool
-	weldTo(blade, tip, CFrame.new(0, 0, -1.52))
-
-	local baseAtt = Instance.new("Attachment")
-	baseAtt.Name = "BladeBase"
-	baseAtt.Position = Vector3.new(0, 0, 1.24)
-	baseAtt.Parent = blade
-
-	local tipAtt = Instance.new("Attachment")
-	tipAtt.Name = "BladeTip"
-	tipAtt.Position = Vector3.new(0, 0, -1.72)
-	tipAtt.Parent = blade
-
-	-- Crisp Pilgrammed flat white blade ribbon driven by TrailOn/TrailOff markers
-	local trail = Instance.new("Trail")
-	trail.Name = "SwordTrail"
-	trail.Attachment0 = baseAtt
-	trail.Attachment1 = tipAtt
-	trail.Enabled = false
-	trail.FaceCamera = false
-	trail.Lifetime = 0.18
-	trail.MinLength = 0.04
-	trail.MaxLength = 0
-	trail.LightEmission = 0.35
-	trail.LightInfluence = 0.25
-	trail.Color = ColorSequence.new(Color3.fromRGB(246, 250, 255), Color3.fromRGB(218, 228, 240))
-	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.12),
-		NumberSequenceKeypoint.new(0.55, 0.42),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	trail.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1.0),
-		NumberSequenceKeypoint.new(0.75, 0.85),
-		NumberSequenceKeypoint.new(1, 0.15),
-	})
-	trail.Parent = blade
+	local built = MeleeWeaponModels.BuildInto(spec.id, tool)
+	local handle = built.handle
+	local trail = built.trail
 
 	-- Attach animated Handle Motor6D directly on Right Arm (method by fwjelaa)
 	local activeMotor: Motor6D? = nil
@@ -365,6 +319,62 @@ local function buildMagicBranchTool(): Tool
 	castAtt.Parent = glow
 
 	return tool
+end
+
+-- Health Potion Tool (red glass flask held in hand, drink on M1 to heal +45 HP)
+local function buildHealthPotionTool(slotIndex: number): Tool
+	local tool = Instance.new("Tool")
+	tool.Name = CombatConfig.HealthPotionName
+	tool.CanBeDropped = false
+	tool.RequiresHandle = true
+	tool.ManualActivationOnly = true
+	tool.Grip = CFrame.new(0, -0.25, 0)
+	tool:SetAttribute("WeaponId", CombatConfig.HealthPotionId)
+	tool:SetAttribute("HotbarSlot", slotIndex)
+
+	local handle = makeWeaponPart("Handle", Vector3.new(0.55, 0.72, 0.55), Color3.fromRGB(232, 46, 56), Enum.Material.Glass, Enum.PartType.Cylinder)
+	handle.CFrame = CFrame.Angles(0, 0, math.rad(90))
+	handle.Parent = tool
+
+	local neck = makeWeaponPart("FlaskNeck", Vector3.new(0.28, 0.28, 0.28), Color3.fromRGB(220, 232, 240), Enum.Material.Glass)
+	neck.Transparency = 0.25
+	neck.Parent = tool
+	weldTo(handle, neck, CFrame.new(0, 0.44, 0))
+
+	local cork = makeWeaponPart("FlaskCork", Vector3.new(0.24, 0.16, 0.24), Color3.fromRGB(148, 102, 58), Enum.Material.Wood)
+	cork.Parent = tool
+	weldTo(neck, cork, CFrame.new(0, 0.18, 0))
+
+	return tool
+end
+
+local function rollCritDamage(player: Player, baseDamage: number): (number, string)
+	local stats = StatEquipmentService.GetStats(player)
+	local chance = stats.critChance
+	if chance >= 1.0 then
+		if critRng:NextNumber() <= (chance - 1.0) then
+			return math.max(1, math.floor(baseDamage * stats.critDamage * 1.3 + 0.5)), "SuperCrit"
+		end
+		return math.max(1, math.floor(baseDamage * stats.critDamage + 0.5)), "Crit"
+	elseif chance > 0 and critRng:NextNumber() <= chance then
+		return math.max(1, math.floor(baseDamage * stats.critDamage + 0.5)), "Crit"
+	end
+	return math.max(1, math.floor(baseDamage + 0.5)), "Normal"
+end
+
+local function collectCombatTargets(): { Model }
+	local out: { Model } = {}
+	for _, folderName in { EnemyConfig.FolderName, "TrainingDummies" } do
+		local f = workspace:FindFirstChild(folderName)
+		if f then
+			for _, m in f:GetChildren() do
+				if m:IsA("Model") then
+					table.insert(out, m)
+				end
+			end
+		end
+	end
+	return out
 end
 
 local function findWeaponById(player: Player, weaponId: string): Tool?
@@ -528,28 +538,25 @@ end
 
 local function detonateHeavyOrb(proj: ActiveProjectile, pos: Vector3)
 	local heavyDef = CombatConfig.MagicBranchHeavy
-	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
-	if enemiesFolder then
-		for _, enemy in enemiesFolder:GetChildren() do
-			if not enemy:IsA("Model") then
-				continue
-			end
-			local eHum = enemy:FindFirstChildOfClass("Humanoid")
-			local eHrp = enemy:FindFirstChild("HumanoidRootPart")
-			if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
-				local diff = eHrp.Position - pos
-				if diff.Magnitude <= heavyDef.explosionRadius + 1.8 then
-					local flat = Vector3.new(diff.X, 0, diff.Z)
-					local kbDir = if flat.Magnitude > 1e-4 then flat.Unit else extractFlatDir(proj.dir, Vector3.new(0, 0, -1))
-					DamageService.ApplyDamage(
-						enemy,
-						heavyDef.explosionDamage,
-						proj.ownerChar,
-						kbDir,
-						heavyDef.explosionKnockback,
-						true
-					)
-				end
+	local stats = StatEquipmentService.GetStats(proj.owner)
+	for _, enemy in collectCombatTargets() do
+		local eHum = enemy:FindFirstChildOfClass("Humanoid")
+		local eHrp = enemy:FindFirstChild("HumanoidRootPart")
+		if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
+			local diff = eHrp.Position - pos
+			if diff.Magnitude <= heavyDef.explosionRadius + 1.8 then
+				local flat = Vector3.new(diff.X, 0, diff.Z)
+				local kbDir = if flat.Magnitude > 1e-4 then flat.Unit else extractFlatDir(proj.dir, Vector3.new(0, 0, -1))
+				local dmg, cKind = rollCritDamage(proj.owner, heavyDef.explosionDamage * stats.magicDamageMult)
+				DamageService.ApplyDamage(
+					enemy,
+					dmg,
+					proj.ownerChar,
+					kbDir,
+					heavyDef.explosionKnockback,
+					true,
+					cKind
+				)
 			end
 		end
 	end
@@ -579,6 +586,10 @@ local function stepProjectiles(dt: number, now: number)
 		if enemiesFolder then
 			table.insert(filter, enemiesFolder)
 		end
+		local dummiesFolder = workspace:FindFirstChild("TrainingDummies")
+		if dummiesFolder then
+			table.insert(filter, dummiesFolder)
+		end
 		rp.FilterDescendantsInstances = filter
 
 		local wallHit = if stepDist > 1e-4 then workspace:Raycast(proj.pos, stepVec, rp) else nil
@@ -592,14 +603,13 @@ local function stepProjectiles(dt: number, now: number)
 			remove = true
 		end
 
-		if not remove and enemiesFolder then
+		if not remove then
+			local targets = collectCombatTargets()
+			local stats = StatEquipmentService.GetStats(proj.owner)
 			if proj.kind == "SmallOrb" then
 				local hitEnemy: Model? = nil
 				local hitPos = nextPos
-				for _, enemy in enemiesFolder:GetChildren() do
-					if not enemy:IsA("Model") then
-						continue
-					end
+				for _, enemy in targets do
 					local eHum = enemy:FindFirstChildOfClass("Humanoid")
 					local eHrp = enemy:FindFirstChild("HumanoidRootPart")
 					if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
@@ -613,18 +623,15 @@ local function stepProjectiles(dt: number, now: number)
 				end
 				if hitEnemy then
 					local flatDir = extractFlatDir(proj.dir, Vector3.new(0, 0, -1))
-					DamageService.ApplyDamage(hitEnemy, proj.damage, proj.ownerChar, flatDir, proj.knockback, false)
+					local dmg, cKind = rollCritDamage(proj.owner, proj.damage * stats.magicDamageMult)
+					DamageService.ApplyDamage(hitEnemy, dmg, proj.ownerChar, flatDir, proj.knockback, false, cKind)
 					projectileFX:FireAllClients("End", proj.id, hitPos, "Hit")
 					remove = true
 				end
 			else
-				-- Large Heavy Orb: repeatedly hits & pushes enemies along its path, then explodes after a short fuse!
 				local heavyDef = CombatConfig.MagicBranchHeavy
 				local flatDir = extractFlatDir(proj.dir, Vector3.new(0, 0, -1))
-				for _, enemy in enemiesFolder:GetChildren() do
-					if not enemy:IsA("Model") then
-						continue
-					end
+				for _, enemy in targets do
 					local eHum = enemy:FindFirstChildOfClass("Humanoid")
 					local eHrp = enemy:FindFirstChild("HumanoidRootPart")
 					if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
@@ -634,14 +641,15 @@ local function stepProjectiles(dt: number, now: number)
 							if (now - lastT) >= heavyDef.tickInterval then
 								proj.lastHitByEnemy[enemy] = now
 								proj.totalPushHits += 1
-								-- Push the enemy cleanly forward in the orb's travel direction!
+								local dmg, cKind = rollCritDamage(proj.owner, heavyDef.pushDamage * stats.magicDamageMult)
 								DamageService.ApplyDamage(
 									enemy,
-									heavyDef.pushDamage,
+									dmg,
 									proj.ownerChar,
 									flatDir,
 									heavyDef.pushKnockback,
-									false
+									false,
+									cKind
 								)
 								projectileFX:FireAllClients("PushHit", proj.id, eHrp.Position)
 								if proj.totalPushHits >= heavyDef.maxPushHits and proj.fuseEndAt == nil then
@@ -687,6 +695,7 @@ local function executeServerHitbox(
 	hum: Humanoid,
 	state: PlayerCombatState,
 	token: number,
+	expectedWeaponId: string,
 	dir: Vector3,
 	reach: number,
 	halfAngleDeg: number,
@@ -698,19 +707,12 @@ local function executeServerHitbox(
 	if state.attackToken ~= token or not player.Parent or not character.Parent or hum.Health <= 0 then
 		return
 	end
-	if getEquippedWeaponId(player) ~= CombatConfig.StarterWeaponId then
+	if getEquippedWeaponId(player) ~= expectedWeaponId then
 		return
 	end
-	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
-	if not enemiesFolder then
-		return
-	end
-
+	local stats = StatEquipmentService.GetStats(player)
 	local originCF = CFrame.lookAt(root.Position, root.Position + dir)
-	for _, enemy in enemiesFolder:GetChildren() do
-		if not enemy:IsA("Model") then
-			continue
-		end
+	for _, enemy in collectCombatTargets() do
 		local eHum = enemy:FindFirstChildOfClass("Humanoid")
 		local eHrp = enemy:FindFirstChild("HumanoidRootPart")
 		if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
@@ -722,7 +724,8 @@ local function executeServerHitbox(
 						kbDir = radial.Unit
 					end
 				end
-				DamageService.ApplyDamage(enemy, damage, character, kbDir, knockback, isHeavy)
+				local finalDmg, cKind = rollCritDamage(player, damage * stats.meleeDamageMult)
+				DamageService.ApplyDamage(enemy, finalDmg, character, kbDir, knockback, isHeavy, cKind)
 			end
 		end
 	end
@@ -744,6 +747,67 @@ local function bindToolEvents(player: Player, character: Model, hum: Humanoid, s
 	end)
 end
 
+local function buildWeaponById(weaponId: string, slotIndex: number): Tool
+	if weaponId == CombatConfig.MagicBranchId then
+		local branch = buildMagicBranchTool()
+		branch:SetAttribute("HotbarSlot", slotIndex)
+		return branch
+	elseif weaponId == CombatConfig.HealthPotionId then
+		return buildHealthPotionTool(slotIndex)
+	end
+	return buildMeleeTool(weaponId, slotIndex)
+end
+
+local function syncSlotsToPlayer(player: Player, state: PlayerCombatState)
+	for i = 1, CombatConfig.HotbarSlotCount do
+		player:SetAttribute("SlotWeapon" .. tostring(i), state.ownedSlots[i] or "")
+	end
+	inventorySync:FireClient(player, state.ownedSlots)
+end
+
+function CombatService.HasWeapon(player: Player, weaponId: string): boolean
+	local state = playerStates[player]
+	if not state then
+		return false
+	end
+	return table.find(state.ownedSlots, weaponId) ~= nil
+end
+
+function CombatService.GrantWeapon(player: Player, weaponId: string): (boolean, number?)
+	if not WeaponCatalog.Get(weaponId) then
+		return false, nil
+	end
+	local state = getState(player)
+	if table.find(state.ownedSlots, weaponId) then
+		return false, nil
+	end
+	if #state.ownedSlots >= CombatConfig.HotbarSlotCount then
+		return false, nil
+	end
+	table.insert(state.ownedSlots, weaponId)
+	local slotIdx = #state.ownedSlots
+	local saveSlot = PlayerDataService.GetActiveSlot(player)
+	if saveSlot and not table.find(saveSlot.ownedWeapons, weaponId) then
+		table.insert(saveSlot.ownedWeapons, weaponId)
+		PlayerDataService.MarkDirty(player)
+	end
+
+	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	local bp = player:FindFirstChildOfClass("Backpack")
+	if char and hum and bp then
+		local existing = findWeaponById(player, weaponId)
+		if existing then
+			existing:Destroy()
+		end
+		local tool = buildWeaponById(weaponId, slotIdx)
+		bindToolEvents(player, char, hum, state, tool, weaponId)
+		tool.Parent = bp
+	end
+	syncSlotsToPlayer(player, state)
+	return true, slotIdx
+end
+
 local function grantAndBindStarterWeapons(player: Player, character: Model)
 	local state = getState(player)
 	state.comboStep = 0
@@ -758,7 +822,7 @@ local function grantAndBindStarterWeapons(player: Player, character: Model)
 	state.aerialUsedInAir = false
 	state.parryCooldownUntil = 0
 	state.guardBrokenUntil = 0
-	state.maxMana = CombatConfig.DefaultMaxMana
+	state.maxMana = (player:GetAttribute("MaxMana") :: number?) or CombatConfig.DefaultMaxMana
 	state.mana = state.maxMana
 	state.lastManaSpendAt = -math.huge
 
@@ -784,30 +848,29 @@ local function grantAndBindStarterWeapons(player: Player, character: Model)
 		return
 	end
 
-	-- Remove duplicates before creating fresh copies
-	local oldSword = findWeaponById(player, CombatConfig.StarterWeaponId)
-	if oldSword then
-		oldSword:Destroy()
-	end
-	local oldBranch = findWeaponById(player, CombatConfig.MagicBranchId)
-	if oldBranch then
-		oldBranch:Destroy()
+	-- Remove existing weapon tools cleanly before creating fresh copies for all owned slots
+	for _, wid in state.ownedSlots do
+		local existing = findWeaponById(player, wid)
+		if existing then
+			existing:Destroy()
+		end
 	end
 
-	-- Slot 1: Wooden Sword
-	local sword = buildWoodenSwordTool()
-	bindToolEvents(player, character, hum, state, sword, CombatConfig.StarterWeaponId)
-	sword.Parent = bp
+	local firstTool: Tool? = nil
+	for slotIdx, wid in state.ownedSlots do
+		local tool = buildWeaponById(wid, slotIdx)
+		bindToolEvents(player, character, hum, state, tool, wid)
+		tool.Parent = bp
+		if slotIdx == 1 then
+			firstTool = tool
+		end
+	end
+	syncSlotsToPlayer(player, state)
 
-	-- Slot 2: Magic Branch
-	local branch = buildMagicBranchTool()
-	bindToolEvents(player, character, hum, state, branch, CombatConfig.MagicBranchId)
-	branch.Parent = bp
-
-	-- Auto-equip Slot 1 Wooden Sword on spawn (Slot 2 Magic Branch ready anytime with key 2!)
+	-- Auto-equip Slot 1 Old Sword on spawn
 	task.defer(function()
-		if player.Parent and character.Parent and hum.Health > 0 and sword.Parent == bp then
-			hum:EquipTool(sword)
+		if firstTool and player.Parent and character.Parent and hum.Health > 0 and firstTool.Parent == bp then
+			hum:EquipTool(firstTool)
 		end
 	end)
 
@@ -850,6 +913,20 @@ function CombatService.Start()
 		end
 	end)
 
+	PlayerDataService.RegisterSlotActivated(function(player: Player, saveSlot: PlayerDataService.SaveSlotData)
+		local st = getState(player)
+		st.ownedSlots = table.clone(saveSlot.ownedWeapons)
+		local stats = StatEquipmentService.GetStats(player)
+		st.maxMana = stats.maxMana
+		st.mana = stats.maxMana
+		syncManaAttrs(player, st, true)
+		if player.Character then
+			task.spawn(grantAndBindStarterWeapons, player, player.Character)
+		else
+			syncSlotsToPlayer(player, st)
+		end
+	end)
+
 	Players.PlayerAdded:Connect(setupPlayer)
 	for _, p in Players:GetPlayers() do
 		setupPlayer(p)
@@ -867,6 +944,12 @@ function CombatService.Start()
 			local char = player.Character
 			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 			if hum and hum.Health > 0 then
+				local liveMaxM = StatEquipmentService.GetStats(player).maxMana
+				if liveMaxM ~= state.maxMana then
+					state.maxMana = liveMaxM
+					state.mana = math.min(state.mana, liveMaxM)
+					syncManaAttrs(player, state, true)
+				end
 				if state.aerialUsedInAir and hum.FloorMaterial ~= Enum.Material.Air then
 					state.aerialUsedInAir = false
 				end
@@ -913,12 +996,15 @@ function CombatService.Start()
 			return
 		end
 
-		-- 4. Equip Slot 1 (Wooden Sword) or Slot 2 (Magic Branch)
+		-- 4. Equip any Hotbar Slot (1..HotbarSlotCount)
 		if action == "ToggleSlot" then
-			if typeof(payload) ~= "number" or (payload ~= 1 and payload ~= 2) then
+			if typeof(payload) ~= "number" or payload ~= math.floor(payload) or payload < 1 or payload > CombatConfig.HotbarSlotCount then
 				return
 			end
-			local targetId = if payload == 1 then CombatConfig.StarterWeaponId else CombatConfig.MagicBranchId
+			local targetId = state.ownedSlots[payload]
+			if not targetId or targetId == "" then
+				return
+			end
 			local targetTool = findWeaponById(player, targetId)
 			if not targetTool then
 				return
@@ -985,9 +1071,39 @@ function CombatService.Start()
 
 		local serverNow = workspace:GetServerTimeNow()
 
-		-- ==================== WOODEN SWORD ACTIONS (Slot 1) ====================
+		local weaponSpec = WeaponCatalog.Get(equippedId)
+		local pStats = StatEquipmentService.GetStats(player)
+
+		-- ==================== HEALTH POTION CONSUMABLE ====================
+		if action == "UsePotion" then
+			if equippedId ~= CombatConfig.HealthPotionId then
+				return
+			end
+			if now < state.potionCooldownUntil then
+				return
+			end
+			local saveSlot = PlayerDataService.GetActiveSlot(player)
+			if not saveSlot or saveSlot.potions <= 0 then
+				rewardNotify:FireClient(player, "Quest", { text = "No Health Potions left! Buy more at Milo's Shop." })
+				return
+			end
+			if hum.Health >= hum.MaxHealth then
+				rewardNotify:FireClient(player, "Quest", { text = "Health is already full!" })
+				return
+			end
+			saveSlot.potions -= 1
+			state.potionCooldownUntil = now + CombatConfig.HealthPotionCooldown
+			hum.Health = math.min(hum.MaxHealth, hum.Health + CombatConfig.HealthPotionHeal)
+			player:SetAttribute("Potions", saveSlot.potions)
+			PlayerDataService.MarkDirty(player)
+			PlayerDataService.PushProfileState(player)
+			rewardNotify:FireClient(player, "Quest", { text = "+" .. tostring(CombatConfig.HealthPotionHeal) .. " HP restored!" })
+			return
+		end
+
+		-- ==================== MELEE WEAPON ACTIONS (OldSword, WoodenDagger, CopperSword) ====================
 		if action == "M1" then
-			if equippedId ~= CombatConfig.StarterWeaponId then
+			if not weaponSpec or weaponSpec.kind ~= "Melee" then
 				return
 			end
 			if now < state.nextSwingAt - CombatConfig.ServerPacingTolerance then
@@ -1002,13 +1118,17 @@ function CombatService.Start()
 			end
 			state.comboStep = (state.comboStep % #CombatConfig.ComboSteps) + 1
 			local stepDef = CombatConfig.ComboSteps[state.comboStep]
+			local spd = math.clamp(weaponSpec.speedMult * (1 + pStats.swingSpeedBonus), 0.55, 2.0)
+			local hitT = stepDef.hitTime / spd
+			local durT = stepDef.duration / spd
+			local minGapT = stepDef.minGap / spd
 
 			state.lastSwingAt = now
-			state.nextSwingAt = now + stepDef.minGap
-			state.attackLockUntil = now + stepDef.duration * 0.78
+			state.nextSwingAt = now + minGapT
+			state.attackLockUntil = now + durT * 0.78
 
 			if state.comboStep == #CombatConfig.ComboSteps then
-				local cdLen = stepDef.duration * 0.50 + CombatConfig.PostComboCooldown
+				local cdLen = durT * 0.50 + CombatConfig.PostComboCooldown / math.max(0.85, spd)
 				state.comboCooldownUntil = now + cdLen
 				state.comboStep = 0
 				player:SetAttribute(CombatConfig.AttrComboCooldownUntil, serverNow + cdLen)
@@ -1018,9 +1138,13 @@ function CombatService.Start()
 			grantLungeBudget(player, state, stepDef.lungeSpeed + 6, 0.35)
 			broadcastCombatClip(character, state, stepDef.clipName)
 
+			local dmg = math.max(1, math.floor(stepDef.damage * weaponSpec.damageMult + 0.5))
+			local reach = stepDef.reach * weaponSpec.reachMult
+			local kb = stepDef.knockback * weaponSpec.knockbackMult
+
 			state.attackToken += 1
 			local token = state.attackToken
-			task.delay(stepDef.hitTime, function()
+			task.delay(hitT, function()
 				executeServerHitbox(
 					player,
 					character,
@@ -1028,24 +1152,26 @@ function CombatService.Start()
 					hum,
 					state,
 					token,
+					equippedId,
 					aimDir,
-					stepDef.reach,
+					reach,
 					stepDef.halfAngleDeg,
 					stepDef.heightTol,
-					stepDef.damage,
-					stepDef.knockback,
+					dmg,
+					kb,
 					false
 				)
 			end)
 		elseif action == "AerialM1" then
-			if equippedId ~= CombatConfig.StarterWeaponId then
+			if not weaponSpec or weaponSpec.kind ~= "Melee" then
 				return
 			end
 			local airDef = CombatConfig.Aerial
+			local spd = weaponSpec.speedMult
 			if state.aerialUsedInAir then
 				return
 			end
-			if now < state.lastAerialAt + airDef.cooldown - CombatConfig.ServerPacingTolerance then
+			if now < state.lastAerialAt + (airDef.cooldown / spd) - CombatConfig.ServerPacingTolerance then
 				return
 			end
 			if now < state.attackLockUntil - 0.14 then
@@ -1055,15 +1181,19 @@ function CombatService.Start()
 			state.aerialUsedInAir = true
 			state.lastAerialAt = now
 			state.comboStep = 0
-			state.attackLockUntil = now + airDef.duration * 0.72
+			state.attackLockUntil = now + (airDef.duration / spd) * 0.72
 
 			local aimDir = extractFlatDir(payload, root.CFrame.LookVector)
 			grantLungeBudget(player, state, airDef.forwardBoost + 8, 0.35)
 			broadcastCombatClip(character, state, airDef.clipName)
 
+			local dmg = math.max(1, math.floor(airDef.damage * weaponSpec.damageMult + 0.5))
+			local reach = airDef.reach * weaponSpec.reachMult
+			local kb = airDef.knockback * weaponSpec.knockbackMult
+
 			state.attackToken += 1
 			local token = state.attackToken
-			task.delay(airDef.hitTime, function()
+			task.delay(airDef.hitTime / spd, function()
 				executeServerHitbox(
 					player,
 					character,
@@ -1071,20 +1201,22 @@ function CombatService.Start()
 					hum,
 					state,
 					token,
+					equippedId,
 					aimDir,
-					airDef.reach,
+					reach,
 					airDef.halfAngleDeg,
 					airDef.heightTol,
-					airDef.damage,
-					airDef.knockback,
+					dmg,
+					kb,
 					false
 				)
 			end)
 		elseif action == "HeavySpin" then
-			if equippedId ~= CombatConfig.StarterWeaponId then
+			if not weaponSpec or weaponSpec.kind ~= "Melee" then
 				return
 			end
 			local heavyDef = CombatConfig.HeavySpin
+			local spd = weaponSpec.speedMult
 			if now < state.heavyCooldownUntil - CombatConfig.ServerPacingTolerance then
 				return
 			end
@@ -1094,21 +1226,22 @@ function CombatService.Start()
 
 			state.comboStep = 0
 			state.heavyCooldownUntil = now + heavyDef.cooldown
-			state.attackLockUntil = now + heavyDef.duration * 0.80
+			state.attackLockUntil = now + (heavyDef.duration / spd) * 0.80
 			player:SetAttribute(CombatConfig.AttrHeavyCooldownUntil, serverNow + heavyDef.cooldown)
 
 			local aimDir = extractFlatDir(payload, root.CFrame.LookVector)
 			grantLungeBudget(player, state, heavyDef.lungeSpeed + 8, 0.75)
 			broadcastCombatClip(character, state, heavyDef.clipName)
 
+			local reach = heavyDef.reach * weaponSpec.reachMult
 			state.attackToken += 1
 			local token = state.attackToken
 			local totalTicks = #heavyDef.hitTimes
 			for tickIdx = 1, totalTicks do
-				local hitAt = heavyDef.hitTimes[tickIdx]
-				local tickDmg = heavyDef.hitDamages[tickIdx]
+				local hitAt = heavyDef.hitTimes[tickIdx] / spd
+				local tickDmg = math.max(1, math.floor(heavyDef.hitDamages[tickIdx] * weaponSpec.damageMult + 0.5))
 				local isFinal = (tickIdx == totalTicks)
-				local tickKb = if isFinal then heavyDef.finalKnockback else heavyDef.tickKnockback
+				local tickKb = (if isFinal then heavyDef.finalKnockback else heavyDef.tickKnockback) * weaponSpec.knockbackMult
 				task.delay(hitAt, function()
 					executeServerHitbox(
 						player,
@@ -1117,8 +1250,9 @@ function CombatService.Start()
 						hum,
 						state,
 						token,
+						equippedId,
 						aimDir,
-						heavyDef.reach,
+						reach,
 						heavyDef.halfAngleDeg,
 						heavyDef.heightTol,
 						tickDmg,
