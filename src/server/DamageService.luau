@@ -1,0 +1,174 @@
+--!strict
+-- Server-authoritative DamageService (single damage entrypoint per Combat Systems Architecture).
+-- Taken-side resolution order:
+--   1. Roll / Side Dash / Dive i-frames -> Dodged (0 dmg)
+--   2. Perfect Parry window (F) -> Parried (0 dmg, instant parry reset, STAGGERS attacker!)
+--   3. Held Block (F) -> Blocked (25% dmg on light) or GuardBroken (50% dmg + recoil on heavy)
+--   4. Normal Hit -> applies Stagger punish multiplier (1.25x), damage, knockback, and Hit feedback.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
+local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
+local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
+local Net = require(Shared:WaitForChild("Net"))
+
+local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
+
+export type DamageOutcome = "Hit" | "Dodged" | "Parried" | "Blocked" | "GuardBroken" | "Ignored"
+
+type StaggerHandler = (targetModel: Model, duration: number, fromPos: Vector3?) -> ()
+type ParryResetHandler = (player: Player) -> ()
+
+local DamageService = {}
+local staggerHandlers: { StaggerHandler } = {}
+local parryResetHandlers: { ParryResetHandler } = {}
+
+function DamageService.RegisterStaggerHandler(fn: StaggerHandler)
+	table.insert(staggerHandlers, fn)
+end
+
+function DamageService.RegisterParryResetHandler(fn: ParryResetHandler)
+	table.insert(parryResetHandlers, fn)
+end
+
+local function getNumberAttr(targetModel: Model, targetPlayer: Player?, attrName: string): number
+	local best = (targetModel:GetAttribute(attrName) :: number?) or 0
+	if targetPlayer then
+		local pv = (targetPlayer:GetAttribute(attrName) :: number?) or 0
+		if pv > best then
+			best = pv
+		end
+	end
+	return best
+end
+
+local function computeFlatKnockbackDir(root: BasePart, sourceModel: Model?, knockbackDir: Vector3?): Vector3
+	if knockbackDir and knockbackDir.Magnitude > 1e-4 then
+		local flat = Vector3.new(knockbackDir.X, 0, knockbackDir.Z)
+		if flat.Magnitude > 1e-4 then
+			return flat.Unit
+		end
+	elseif sourceModel then
+		local srcHrp = sourceModel:FindFirstChild("HumanoidRootPart")
+		if srcHrp and srcHrp:IsA("BasePart") then
+			local diff = Vector3.new(root.Position.X - srcHrp.Position.X, 0, root.Position.Z - srcHrp.Position.Z)
+			if diff.Magnitude > 1e-4 then
+				return diff.Unit
+			end
+		end
+	end
+	return Vector3.zero
+end
+
+function DamageService.ApplyDamage(
+	targetModel: Model,
+	amount: number,
+	sourceModel: Model?,
+	knockbackDir: Vector3?,
+	knockbackPower: number?,
+	isHeavy: boolean?
+): DamageOutcome
+	-- Validate finite positive damage
+	if typeof(amount) ~= "number" or amount ~= amount or amount <= 0 or amount >= math.huge then
+		return "Ignored"
+	end
+
+	local hum = targetModel:FindFirstChildOfClass("Humanoid")
+	local hrpInst = targetModel:FindFirstChild("HumanoidRootPart")
+	local root = if hrpInst and hrpInst:IsA("BasePart") then hrpInst else nil
+	if not (hum and root) or hum.Health <= 0 then
+		return "Ignored"
+	end
+
+	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
+	local heavy = (isHeavy == true)
+	local now = workspace:GetServerTimeNow()
+	local kbDir = computeFlatKnockbackDir(root, sourceModel, knockbackDir)
+	local kbPower = if knockbackPower and knockbackPower > 0 then knockbackPower else 0
+
+	-- 1. Check Roll / Side Dash / Dive server-authoritative i-frames
+	local invulnUntil = getNumberAttr(targetModel, targetPlayer, MovementConfig.AttrInvulnerableUntil)
+	if now <= invulnUntil + EnemyConfig.IFrameGraceSeconds then
+		combatFeedback:FireAllClients("Dodge", targetModel, sourceModel, math.floor(amount + 0.5), heavy)
+		return "Dodged"
+	end
+
+	-- 2. Check Perfect Parry timing window (Pilgrammed F parry -> 0 damage + staggers enemy!)
+	local parryUntil = getNumberAttr(targetModel, targetPlayer, CombatConfig.AttrParryUntil)
+	if now <= parryUntil + CombatConfig.ParryGraceSeconds then
+		-- Consume parry window, grant brief post-parry protection, and reset parry cooldown immediately
+		targetModel:SetAttribute(CombatConfig.AttrParryUntil, 0)
+		local postInvuln = math.max(invulnUntil, now + CombatConfig.ParryPostIFrames)
+		targetModel:SetAttribute(MovementConfig.AttrInvulnerableUntil, postInvuln)
+		if targetPlayer then
+			targetPlayer:SetAttribute(CombatConfig.AttrParryUntil, 0)
+			targetPlayer:SetAttribute(MovementConfig.AttrInvulnerableUntil, postInvuln)
+			for _, fn in parryResetHandlers do
+				fn(targetPlayer)
+			end
+		end
+
+		-- Stagger the attacking enemy so the player gets a juicy punish window
+		if sourceModel and sourceModel.Parent then
+			for _, fn in staggerHandlers do
+				fn(sourceModel, CombatConfig.ParryStaggerDuration, root.Position)
+			end
+		end
+
+		combatFeedback:FireAllClients("Parry", targetModel, sourceModel, math.floor(amount + 0.5), kbDir, 0, heavy)
+		return "Parried"
+	end
+
+	-- 3. Check Held Block (reduces light damage; breaks guard on Heavy attacks)
+	local isBlocking = targetModel:GetAttribute(CombatConfig.AttrBlocking) == true
+		or (targetPlayer ~= nil and targetPlayer:GetAttribute(CombatConfig.AttrBlocking) == true)
+	if isBlocking then
+		if heavy then
+			local guardBreakUntil = now + CombatConfig.GuardBreakLockDuration
+			targetModel:SetAttribute(CombatConfig.AttrBlocking, false)
+			targetModel:SetAttribute(CombatConfig.AttrGuardBrokenUntil, guardBreakUntil)
+			if targetPlayer then
+				targetPlayer:SetAttribute(CombatConfig.AttrBlocking, false)
+				targetPlayer:SetAttribute(CombatConfig.AttrGuardBrokenUntil, guardBreakUntil)
+			end
+			local gbDmg = math.max(1, math.floor(amount * CombatConfig.GuardBreakDamageMult + 0.5))
+			hum:TakeDamage(gbDmg)
+			combatFeedback:FireAllClients("GuardBreak", targetModel, sourceModel, gbDmg, kbDir, kbPower, true)
+			return "GuardBroken"
+		else
+			local blockDmg = math.max(1, math.floor(amount * CombatConfig.BlockDamageMult + 0.5))
+			hum:TakeDamage(blockDmg)
+			combatFeedback:FireAllClients("Block", targetModel, sourceModel, blockDmg, kbDir, kbPower * 0.45, false)
+			return "Blocked"
+		end
+	end
+
+	-- 4. Normal Hit (apply Stagger punish bonus against staggered enemies)
+	local finalAmount = amount
+	local enemyState = targetModel:GetAttribute("EnemyState")
+	if enemyState == "Staggered" then
+		finalAmount *= CombatConfig.StaggerDamageMult
+	end
+
+	local clamped = math.max(1, math.floor(finalAmount + 0.5))
+	hum:TakeDamage(clamped)
+
+	-- Apply knockback directly on server for NPCs; players apply knockback on their owning client via CombatFeedback
+	if not targetPlayer then
+		if kbPower > 0 and kbDir.Magnitude > 0.1 then
+			root.AssemblyLinearVelocity = kbDir * kbPower + Vector3.new(0, if heavy then 10 else 6, 0)
+		end
+		-- Trigger non-interrupting flinch reaction on NPCs unless they are already Staggered or Dead
+		if enemyState ~= "Staggered" and hum.Health > 0 then
+			targetModel:SetAttribute("EnemyFlinchT", now)
+		end
+	end
+
+	combatFeedback:FireAllClients("Hit", targetModel, sourceModel, clamped, kbDir, kbPower, heavy)
+	return "Hit"
+end
+
+return DamageService

@@ -1,0 +1,611 @@
+--!strict
+-- Smooth 60 FPS craft-eased R6 Enemy animations (Thief with Wooden Sword, method by fwjelaa):
+-- Matches player's fluid Pilgrammed sword choreography with Handle Motor6D wrist whip,
+-- overlapping limb lag, video-matched Whirlwind SpinSlash, and TrailOn/TrailOff markers!
+--   Thief_Idle, Thief_Run, Thief_Combo1 (f23), Thief_Combo2 (f16), Thief_Combo3 (f22),
+--   Thief_SpinSlash (f37/f48/f59), Thief_Stagger, Thief_HitFlinch.
+
+local R6_ROOT = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0)
+local R6_R = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0)
+local R6_L = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+
+local C0_ROT: { [string]: CFrame } = {
+	Torso = R6_ROOT,
+	Head = R6_ROOT,
+	["Right Arm"] = R6_R,
+	["Left Arm"] = R6_L,
+	["Right Leg"] = R6_R,
+	["Left Leg"] = R6_L,
+	Handle = CFrame.identity,
+}
+
+local CHILD_JOINTS = { "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }
+local FPS = 60
+local TWO_PI = 2 * math.pi
+
+type JointPose = { number }
+type FramePose = { [string]: JointPose }
+type EaseName = "linear" | "quad_in" | "quad_out" | "cubic_in" | "cubic_out" | "sine_inout"
+type MarkerDef = { frame: number, name: string, value: string? }
+
+local function applyEase(kind: EaseName, u: number): number
+	if kind == "linear" then
+		return u
+	elseif kind == "quad_in" then
+		return u * u
+	elseif kind == "quad_out" then
+		return 1 - (1 - u) * (1 - u)
+	elseif kind == "cubic_in" then
+		return u * u * u
+	elseif kind == "cubic_out" then
+		local inv = 1 - u
+		return 1 - inv * inv * inv
+	end
+	return 0.5 - 0.5 * math.cos(math.pi * u)
+end
+
+local function evalEased(xs: { number }, ys: { number }, eases: { EaseName }, f: number): number
+	local n = #xs
+	if n == 1 or f <= xs[1] then
+		return ys[1]
+	end
+	if f >= xs[n] then
+		return ys[n]
+	end
+	for i = 1, n - 1 do
+		if f >= xs[i] and f <= xs[i + 1] then
+			local span = xs[i + 1] - xs[i]
+			if span <= 1e-6 then
+				return ys[i + 1]
+			end
+			local u = (f - xs[i]) / span
+			local a = applyEase(eases[i] or "sine_inout", u)
+			return ys[i] + (ys[i + 1] - ys[i]) * a
+		end
+	end
+	return ys[n]
+end
+
+local function poseTransform(jointName: string, vals: JointPose): CFrame
+	local c0 = C0_ROT[jointName]
+	local rx = math.rad(vals[1] or 0)
+	local ry = math.rad(vals[2] or 0)
+	local rz = math.rad(vals[3] or 0)
+	local px = vals[4] or 0
+	local py = vals[5] or 0
+	local pz = vals[6] or 0
+	return c0:Inverse() * CFrame.new(px, py, pz) * CFrame.Angles(rx, ry, rz) * c0
+end
+
+local function buildBaked(
+	name: string,
+	loop: boolean,
+	priority: Enum.AnimationPriority,
+	totalFrames: number,
+	sampleFrame: (f: number) -> FramePose,
+	markers: { MarkerDef }?
+): KeyframeSequence
+	local ks = Instance.new("KeyframeSequence")
+	ks.Name = name
+	ks.Loop = loop
+	ks.Priority = priority
+
+	local markersByFrame: { [number]: { MarkerDef } }? = nil
+	if markers then
+		local map: { [number]: { MarkerDef } } = {}
+		for _, mk in markers do
+			local bucket = map[mk.frame]
+			if not bucket then
+				bucket = {}
+				map[mk.frame] = bucket
+			end
+			table.insert(bucket, mk)
+		end
+		markersByFrame = map
+	end
+
+	for f = 0, totalFrames do
+		local pose = sampleFrame(f)
+		local kf = Instance.new("Keyframe")
+		kf.Time = f / FPS
+		kf.Parent = ks
+
+		if markersByFrame and markersByFrame[f] then
+			for _, mk in markersByFrame[f] do
+				local km = Instance.new("KeyframeMarker")
+				km.Name = mk.name
+				km.Value = mk.value or ""
+				km.Parent = kf
+			end
+		end
+
+		local rootPose = Instance.new("Pose")
+		rootPose.Name = "HumanoidRootPart"
+		rootPose.Weight = 0
+		rootPose.Parent = kf
+
+		local torsoPose = Instance.new("Pose")
+		torsoPose.Name = "Torso"
+		torsoPose.Weight = 1
+		torsoPose.CFrame = poseTransform("Torso", pose.Torso or { 0, 0, 0, 0, 0, 0 })
+		torsoPose.EasingStyle = Enum.PoseEasingStyle.Linear
+		torsoPose.EasingDirection = Enum.PoseEasingDirection.InOut
+		torsoPose.Parent = rootPose
+
+		local rightArmPose: Pose? = nil
+		for _, childJoint in CHILD_JOINTS do
+			local vals = pose[childJoint] or { 0, 0, 0 }
+			local p = Instance.new("Pose")
+			p.Name = childJoint
+			p.Weight = 1
+			p.CFrame = poseTransform(childJoint, vals)
+			p.EasingStyle = Enum.PoseEasingStyle.Linear
+			p.EasingDirection = Enum.PoseEasingDirection.InOut
+			p.Parent = torsoPose
+			if childJoint == "Right Arm" then
+				rightArmPose = p
+			end
+		end
+
+		if pose.Handle and rightArmPose then
+			local hp = Instance.new("Pose")
+			hp.Name = "Handle"
+			hp.Weight = 1
+			hp.CFrame = poseTransform("Handle", pose.Handle)
+			hp.EasingStyle = Enum.PoseEasingStyle.Linear
+			hp.EasingDirection = Enum.PoseEasingDirection.InOut
+			hp.Parent = rightArmPose
+		end
+	end
+	return ks
+end
+
+-- ================================================================ 1. Thief_Idle (84f looped, relaxed crouched bandit stance)
+-- Fluid Pilgrammed diagonal sword poise with overlapping arm (+5f) & wrist/blade (+9f) breathing lag.
+local function createThiefIdle(): KeyframeSequence
+	local PERIOD = 84
+	return buildBaked("Thief_Idle", true, Enum.AnimationPriority.Idle, PERIOD, function(f: number): FramePose
+		local wBody = math.sin(TWO_PI * (f / PERIOD))
+		local wArm = math.sin(TWO_PI * ((f - 5) / PERIOD))
+		local wWrist = math.sin(TWO_PI * ((f - 9) / PERIOD))
+		local pitch = -9 - 2.0 * wBody
+		local yaw = -16 + 2.8 * wBody
+		return {
+			Torso = { pitch, yaw, 1.4 * wBody, 0, -0.14 - 0.04 * wBody, 0 },
+			Head = { 9 + 1.8 * wBody, -yaw * 0.85, -1.0 * wBody },
+			["Right Arm"] = { 16 + 3.6 * wArm, 18 + 2.0 * wArm, 22 + 2.5 * wArm },
+			["Left Arm"] = { 28 - 3.0 * wArm, 10, -20 - 2.2 * wArm },
+			["Right Leg"] = { -10 - pitch, -yaw * 0.8, 8 },
+			["Left Leg"] = { 14 - pitch, -yaw * 0.8, -8 },
+			Handle = { -34 + 3.6 * wWrist, 44 + 2.4 * wWrist, -10 },
+		}
+	end)
+end
+
+-- ================================================================ 2. Thief_Run (32f looped, agile bandit chase with blade sway)
+local function createThiefRun(): KeyframeSequence
+	local PERIOD = 32
+	return buildBaked("Thief_Run", true, Enum.AnimationPriority.Movement, PERIOD, function(f: number): FramePose
+		local theta = TWO_PI * (f / PERIOD)
+		local thetaWrist = TWO_PI * ((f - 3) / PERIOD)
+		local s = math.sin(theta)
+		local sw = math.sin(thetaWrist)
+		local bob = -0.18 + 0.14 * math.cos(2 * theta)
+		local pitch = -22 + 2 * math.cos(2 * theta)
+		local yaw = 14 * s
+		local roll = math.sin(math.rad(pitch)) * yaw * 0.7
+		return {
+			Torso = { pitch, yaw, roll, 0, bob, -0.08 },
+			Head = { 18, -yaw * 0.7, -roll * 0.5 },
+			["Right Arm"] = { -22 - pitch + 14 * s, 8, 22 + 4 * s },
+			["Left Arm"] = { 48 * s - pitch, 0, -14 },
+			["Right Leg"] = { 48 * s - pitch, -yaw * 0.4, 3 },
+			["Left Leg"] = { -48 * s - pitch, -yaw * 0.4, -3 },
+			-- Blade trails sleekly back-outward with fluid stride lag
+			Handle = { -72 + 10 * sw, -12 + 8 * sw, 6 },
+		}
+	end)
+end
+
+-- ================================================================ 3. Thief_Combo1 (35f = 0.583s, strike at f23 = 0.383s)
+-- Fluid Pilgrammed Forehand Slash (Right -> Left) with readable parry coil, explosive wrist whip, chains into Combo2!
+local function createCombo1(): KeyframeSequence
+	local TOTAL = 35
+	local bX = { 0, 8, 18, 20, 23, 27, 35 }
+	local bE: { EaseName } = { "quad_out", "sine_inout", "quad_in", "linear", "cubic_out", "sine_inout" }
+
+	local tPitch = { -9, -3, 2, -6, -20, -18, -14 }
+	local tYaw = { -16, -42, -56, -28, 36, 48, 40 }
+	local tRoll = { 0, 6, 10, 2, -10, -12, -8 }
+	local tPy = { -0.14, -0.09, -0.06, -0.12, -0.24, -0.22, -0.18 }
+	local tPz = { 0, 0.12, 0.22, 0.04, -0.34, -0.30, -0.16 }
+
+	local rArmX = { 16, 98, 114, 104, 78, 86, 82 }
+	local rArmY = { 18, -14, -20, -6, 26, 32, 28 }
+	local rArmZ = { 22, 46, 58, 34, -36, -58, -50 }
+
+	local lX = { 0, 9, 19, 21, 24, 28, 35 }
+	local lArmX = { 28, 52, 62, 34, -24, -32, -22 }
+	local lArmZ = { -20, -8, -2, -14, -34, -36, -30 }
+
+	local rLegX = { -10, -16, -20, -8, 28, 24, 18 }
+	local lLegX = { 14, 18, 22, 14, -18, -16, -10 }
+
+	-- Handle lags into coil, drags mid-swing, whips sharply past arm at f23!
+	local hX = { 0, 3, 10, 19, 21, 23, 27, 35 }
+	local hE: { EaseName } = { "linear", "quad_out", "sine_inout", "quad_in", "linear", "cubic_out", "sine_inout" }
+	local hRx = { -34, -36, -38, -32, -68, -86, -72, -64 }
+	local hRy = { 44, 38, -34, -44, -28, 28, 54, 46 }
+	local hRz = { -10, -8, 12, 18, 6, -24, -32, -24 }
+
+	local markers: { MarkerDef } = {
+		{ frame = 18, name = "TrailOn" },
+		{ frame = 23, name = "Hit", value = "1" },
+		{ frame = 28, name = "TrailOff" },
+	}
+
+	return buildBaked("Thief_Combo1", false, Enum.AnimationPriority.Action, TOTAL, function(f: number): FramePose
+		local pitch = evalEased(bX, tPitch, bE, f)
+		local yaw = evalEased(bX, tYaw, bE, f)
+		local roll = evalEased(bX, tRoll, bE, f)
+		return {
+			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
+			Head = { 9 - pitch * 0.42, -yaw * 0.80, -roll * 0.4 },
+			["Right Arm"] = {
+				evalEased(bX, rArmX, bE, f),
+				evalEased(bX, rArmY, bE, f),
+				evalEased(bX, rArmZ, bE, f),
+			},
+			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 8, evalEased(lX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.72, -yaw * 0.72, 8 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.72, -yaw * 0.72, -8 },
+			Handle = {
+				evalEased(hX, hRx, hE, f),
+				evalEased(hX, hRy, hE, f),
+				evalEased(hX, hRz, hE, f),
+			},
+		}
+	end, markers)
+end
+
+-- ================================================================ 4. Thief_Combo2 (31f = 0.517s, strike at f16 = 0.267s)
+-- Fluid Pilgrammed Backhand Return Slash (Left Shoulder -> Wide Right Out), chains into Combo3 or SpinSlash!
+local function createCombo2(): KeyframeSequence
+	local TOTAL = 31
+	local bX = { 0, 7, 12, 14, 16, 21, 31 }
+	local bE: { EaseName } = { "quad_out", "sine_inout", "quad_in", "linear", "cubic_out", "sine_inout" }
+
+	local tPitch = { -14, -18, -22, -18, -16, -14, -10 }
+	local tYaw = { 40, 52, 60, 18, -42, -56, -44 }
+	local tRoll = { -8, -10, -12, -4, 10, 12, 8 }
+	local tPy = { -0.18, -0.22, -0.26, -0.22, -0.20, -0.18, -0.14 }
+	local tPz = { -0.16, -0.02, 0.08, -0.06, -0.36, -0.30, -0.12 }
+
+	local rArmX = { 82, 98, 108, 98, 86, 80, 74 }
+	local rArmY = { 28, 34, 38, 10, -24, -30, -16 }
+	local rArmZ = { -50, -60, -66, -24, 48, 68, 52 }
+
+	local lX = { 0, 8, 13, 15, 17, 22, 31 }
+	local lArmX = { -22, -14, -8, 16, 50, 56, 44 }
+	local lArmZ = { -30, -34, -36, -28, -22, -26, -20 }
+
+	local rLegX = { 18, 12, 8, -4, -22, -24, -16 }
+	local lLegX = { -10, 10, 18, 22, 32, 28, 20 }
+
+	local hX = { 0, 2, 8, 13, 14, 16, 21, 31 }
+	local hE: { EaseName } = { "linear", "quad_out", "sine_inout", "quad_in", "linear", "cubic_out", "sine_inout" }
+	local hRx = { -64, -54, -40, -34, -68, -88, -82, -68 }
+	local hRy = { 46, 50, 54, 58, 34, -32, -52, -26 }
+	local hRz = { -24, -22, -24, -28, -10, 26, 34, 18 }
+
+	local markers: { MarkerDef } = {
+		{ frame = 12, name = "TrailOn" },
+		{ frame = 16, name = "Hit", value = "2" },
+		{ frame = 22, name = "TrailOff" },
+	}
+
+	return buildBaked("Thief_Combo2", false, Enum.AnimationPriority.Action, TOTAL, function(f: number): FramePose
+		local pitch = evalEased(bX, tPitch, bE, f)
+		local yaw = evalEased(bX, tYaw, bE, f)
+		local roll = evalEased(bX, tRoll, bE, f)
+		return {
+			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
+			Head = { 10 - pitch * 0.42, -yaw * 0.80, -roll * 0.4 },
+			["Right Arm"] = {
+				evalEased(bX, rArmX, bE, f),
+				evalEased(bX, rArmY, bE, f),
+				evalEased(bX, rArmZ, bE, f),
+			},
+			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 8, evalEased(lX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.72, -yaw * 0.72, 8 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.72, -yaw * 0.72, -8 },
+			Handle = {
+				evalEased(hX, hRx, hE, f),
+				evalEased(hX, hRy, hE, f),
+				evalEased(hX, hRz, hE, f),
+			},
+		}
+	end, markers)
+end
+
+-- ================================================================ 5. Thief_Combo3 (50f = 0.833s, strike at f22 = 0.367s)
+-- Heavy Lunging Diagonal-Horizontal Finisher Cleave (slight knockback!) with alive recoil & curved recovery.
+local function createCombo3(): KeyframeSequence
+	local TOTAL = 50
+	local bX = { 0, 9, 17, 20, 22, 27, 36, 50 }
+	local bE: { EaseName } = { "quad_out", "sine_inout", "cubic_in", "linear", "cubic_out", "sine_inout", "sine_inout" }
+
+	local tPitch = { -10, 4, 12, 0, -30, -28, -16, -9 }
+	local tYaw = { -44, -50, -56, -16, 42, 52, 28, -16 }
+	local tRoll = { 8, 10, 12, 2, -14, -14, -6, 0 }
+	local tPy = { -0.14, 0.00, 0.08, -0.10, -0.36, -0.32, -0.20, -0.14 }
+	local tPz = { -0.12, 0.12, 0.24, -0.04, -0.54, -0.46, -0.20, 0 }
+
+	local rArmX = { 74, 138, 158, 122, 22, 14, 30, 16 }
+	local rArmY = { -16, -20, -24, -6, 32, 36, 24, 18 }
+	local rArmZ = { 52, 38, 32, 16, -42, -52, -14, 22 }
+
+	local lX = { 0, 10, 18, 21, 23, 28, 37, 50 }
+	local lArmX = { 44, 76, 90, 44, -34, -40, -6, 28 }
+	local lArmZ = { -20, -10, -4, -16, -36, -34, -26, -20 }
+
+	local rLegX = { -16, -20, -24, -6, 40, 34, 12, -10 }
+	local lLegX = { 20, 24, 28, 12, -30, -24, 2, 14 }
+
+	local hX = { 0, 3, 11, 18, 20, 22, 27, 37, 50 }
+	local hE: { EaseName } = {
+		"linear",
+		"quad_out",
+		"sine_inout",
+		"cubic_in",
+		"linear",
+		"cubic_out",
+		"sine_inout",
+		"sine_inout",
+	}
+	local hRx = { -68, -56, -24, -12, -58, -94, -82, -58, -34 }
+	local hRy = { -26, -28, -32, -34, -10, 38, 56, 42, 44 }
+	local hRz = { 18, 16, 14, 14, 0, -28, -32, -18, -10 }
+
+	local markers: { MarkerDef } = {
+		{ frame = 19, name = "TrailOn" },
+		{ frame = 22, name = "Hit", value = "3" },
+		{ frame = 28, name = "TrailOff" },
+	}
+
+	return buildBaked("Thief_Combo3", false, Enum.AnimationPriority.Action, TOTAL, function(f: number): FramePose
+		local pitch = evalEased(bX, tPitch, bE, f)
+		local yaw = evalEased(bX, tYaw, bE, f)
+		local roll = evalEased(bX, tRoll, bE, f)
+		return {
+			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
+			Head = { 10 - pitch * 0.45, -yaw * 0.78, -roll * 0.45 },
+			["Right Arm"] = {
+				evalEased(bX, rArmX, bE, f),
+				evalEased(bX, rArmY, bE, f),
+				evalEased(bX, rArmZ, bE, f),
+			},
+			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 8, evalEased(lX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.72, -yaw * 0.72, 9 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.72, -yaw * 0.72, -9 },
+			Handle = {
+				evalEased(hX, hRx, hE, f),
+				evalEased(hX, hRy, hE, f),
+				evalEased(hX, hRz, hE, f),
+			},
+		}
+	end, markers)
+end
+
+-- ================================================================ 6. Thief_SpinSlash (94f = 1.567s, Pilgrammed Video-Matched!)
+-- Exact same fluid Pilgrammed Whirlwind SpinSlash as player HeavySpin, with clear 0.55s parry telegraph:
+--   f0..f32  (0.00-0.53s): Deep -88 deg right coil with arm + blade drawn straight back in one sleek line!
+--   f32..f60 (0.53-1.00s): Fluid wide-arm 360+ deg counter-clockwise whirlwind spin (hits at f37, f48, f59!)
+--   f60..f68 (1.00-1.13s): Explosive cross-chest finisher slash onto left shoulder!
+--   f68..f78 (1.13-1.30s): Alive moving-hold drift over left shoulder!
+--   f78..f94 (1.30-1.57s): Smooth curved glide back into Thief_Idle (344 deg == -16 deg, zero pop!)
+local function createSpinSlash(): KeyframeSequence
+	local TOTAL = 94
+	local bX = { 0, 12, 32, 39, 46, 53, 60, 67, 78, 94 }
+	local bE: { EaseName } = {
+		"quad_out",   -- 0 -> 12: crisp snap into straight-back coil
+		"sine_inout", -- 12 -> 32: alive taut parryable telegraph coil (keeps loading!)
+		"quad_in",    -- 32 -> 39: explosive whirlwind launch
+		"linear",     -- 39 -> 46: sweeps through 180 deg with wide outstretched arms
+		"linear",     -- 46 -> 53: sweeps through 270 deg
+		"linear",     -- 53 -> 60: whips through 360 deg + front finisher slash!
+		"cubic_out",  -- 60 -> 67: high-momentum follow-through onto left shoulder
+		"sine_inout", -- 67 -> 78: subtle alive moving-hold drift
+		"sine_inout", -- 78 -> 94: smooth curved glide back to guard
+	}
+
+	local tPitch = { -9, -14, -18, -12, -10, -13, -20, -17, -13, -9 }
+	local tYaw = { -16, -74, -88, 32, 162, 286, 378, 386, 372, 344 }
+	local tRoll = { 0, 8, 11, -10, -12, -12, -10, -6, -3, 0 }
+	local tPy = { -0.14, -0.24, -0.30, -0.16, -0.14, -0.16, -0.28, -0.24, -0.18, -0.14 }
+	local tPz = { 0, 0.16, 0.24, -0.18, -0.12, -0.16, -0.36, -0.30, -0.14, 0 }
+
+	local rArmX = { 16, -10, -12, 8, 12, 14, 96, 114, 104, 16 }
+	local rArmY = { 18, -6, -8, 4, 8, 12, 24, 32, 26, 18 }
+	local rArmZ = { 22, 82, 86, 86, 86, 84, -44, -60, -50, 22 }
+
+	local lX = { 0, 13, 32, 39, 46, 53, 61, 68, 79, 94 }
+	local lArmX = { 28, 34, 40, 10, 8, 12, -22, -28, -16, 28 }
+	local lArmZ = { -20, -52, -58, -76, -78, -74, -46, -42, -32, -20 }
+
+	local rLegX = { -10, -16, -20, 20, -12, 22, 28, 22, 8, -10 }
+	local lLegX = { 14, 20, 24, -18, 18, -18, -22, -16, 0, 14 }
+
+	local headYaw = { 14, 58, 68, 8, 0, -4, -16, -22, -12, 14 }
+	local legYaw = { 12, 44, 54, 6, 0, -2, -14, -18, -8, 12 }
+
+	local hX = { 0, 12, 32, 38, 46, 53, 59, 67, 79, 94 }
+	local hE: { EaseName } = {
+		"quad_out",
+		"sine_inout",
+		"quad_in",
+		"linear",
+		"linear",
+		"linear",
+		"cubic_out",
+		"sine_inout",
+		"sine_inout",
+	}
+	local hRx = { -34, -84, -88, -102, -92, -86, -68, -24, -34, -34 }
+	local hRy = { 44, 4, 0, -8, -4, 6, 36, 62, 52, 44 }
+	local hRz = { -10, 0, 0, 4, 2, -6, -18, -26, -18, -10 }
+
+	local markers: { MarkerDef } = {
+		{ frame = 32, name = "TrailOn" },
+		{ frame = 37, name = "Hit", value = "spin1" },
+		{ frame = 48, name = "Hit", value = "spin2" },
+		{ frame = 59, name = "Hit", value = "spin3" },
+		{ frame = 66, name = "TrailOff" },
+	}
+
+	return buildBaked("Thief_SpinSlash", false, Enum.AnimationPriority.Action, TOTAL, function(f: number): FramePose
+		local pitch = evalEased(bX, tPitch, bE, f)
+		local yaw = evalEased(bX, tYaw, bE, f)
+		local roll = evalEased(bX, tRoll, bE, f)
+		local hYaw = evalEased(bX, headYaw, bE, f)
+		local lYaw = evalEased(bX, legYaw, bE, f)
+		return {
+			Torso = { pitch, yaw, roll, 0, evalEased(bX, tPy, bE, f), evalEased(bX, tPz, bE, f) },
+			Head = { 12 - pitch * 0.4, hYaw, -roll * 0.45 },
+			["Right Arm"] = {
+				evalEased(bX, rArmX, bE, f),
+				evalEased(bX, rArmY, bE, f),
+				evalEased(bX, rArmZ, bE, f),
+			},
+			["Left Arm"] = { evalEased(lX, lArmX, bE, f), 4, evalEased(lX, lArmZ, bE, f) },
+			["Right Leg"] = { evalEased(bX, rLegX, bE, f) - pitch * 0.65, lYaw, 9 },
+			["Left Leg"] = { evalEased(bX, lLegX, bE, f) - pitch * 0.65, lYaw, -9 },
+			Handle = {
+				evalEased(hX, hRx, hE, f),
+				evalEased(hX, hRy, hE, f),
+				evalEased(hX, hRz, hE, f),
+			},
+		}
+	end, markers)
+end
+
+-- ================================================================ 7. Thief_Stagger (60f looped, played at 0.5x on Parry!)
+-- Reeling wide-open dazed stagger pose with sagging loose sword wrist — clearly vulnerable!
+local function createThiefStagger(): KeyframeSequence
+	local PERIOD = 60
+	return buildBaked("Thief_Stagger", true, Enum.AnimationPriority.Action3, PERIOD, function(f: number): FramePose
+		local theta = TWO_PI * (f / PERIOD)
+		local sway = math.sin(theta)
+		local swayLag = math.sin(TWO_PI * ((f - 6) / PERIOD))
+		local bob = math.cos(2 * theta)
+		local pitch = 20 + 4 * bob
+		local yaw = -24 + 14 * sway
+		local roll = 10 * sway
+		return {
+			Torso = { pitch, yaw, roll, 0, -0.30 + 0.04 * bob, 0.22 },
+			Head = { -22 - 4 * bob, -yaw * 0.4 + 12 * sway, -12 * sway },
+			["Right Arm"] = { 12 + 8 * sway, -10, 62 + 8 * bob },
+			["Left Arm"] = { 24 - 8 * sway, 0, -54 - 6 * bob },
+			["Right Leg"] = { -16 - pitch * 0.5, -yaw * 0.6, 12 },
+			["Left Leg"] = { 22 - pitch * 0.5, -yaw * 0.6, -12 },
+			Handle = { -78 + 8 * swayLag, -24 + 10 * swayLag, 12 },
+		}
+	end)
+end
+
+-- ================================================================ 8. Thief_HitFlinch (16f = 0.267s, crisp hit recoil)
+local function createThiefHitFlinch(): KeyframeSequence
+	local TOTAL = 16
+	local xs = { 0, 2, 6, 11, 16 }
+	local es: { EaseName } = { "quad_out", "cubic_out", "sine_inout", "sine_inout" }
+
+	local tPitch = { -9, 14, 8, -3, -9 }
+	local tYaw = { -16, -34, -28, -20, -16 }
+	local tPz = { 0, 0.22, 0.14, 0.04, 0 }
+	local headX = { 9, -16, -10, 4, 9 }
+	local rArmX = { 16, 44, 36, 22, 16 }
+	local rArmZ = { 22, 46, 38, 28, 22 }
+	local lArmX = { 28, 50, 40, 32, 28 }
+	local lArmZ = { -20, -40, -32, -24, -20 }
+	local hRx = { -34, -68, -60, -46, -34 }
+	local hRy = { 44, 12, 18, 32, 44 }
+
+	return buildBaked("Thief_HitFlinch", false, Enum.AnimationPriority.Action2, TOTAL, function(f: number): FramePose
+		local pitch = evalEased(xs, tPitch, es, f)
+		local yaw = evalEased(xs, tYaw, es, f)
+		return {
+			Torso = { pitch, yaw, 0, 0, -0.18, evalEased(xs, tPz, es, f) },
+			Head = { evalEased(xs, headX, es, f), -yaw * 0.7, 0 },
+			["Right Arm"] = { evalEased(xs, rArmX, es, f), 12, evalEased(xs, rArmZ, es, f) },
+			["Left Arm"] = { evalEased(xs, lArmX, es, f), 6, evalEased(xs, lArmZ, es, f) },
+			["Right Leg"] = { -10 - pitch * 0.5, -yaw * 0.7, 8 },
+			["Left Leg"] = { 14 - pitch * 0.5, -yaw * 0.7, -8 },
+			Handle = { evalEased(xs, hRx, es, f), evalEased(xs, hRy, es, f), -10 },
+		}
+	end)
+end
+
+export type EnemyClipName =
+	"Thief_Idle"
+	| "Thief_Run"
+	| "Thief_Combo1"
+	| "Thief_Combo2"
+	| "Thief_Combo3"
+	| "Thief_SpinSlash"
+	| "Thief_Stagger"
+	| "Thief_HitFlinch"
+
+local R6EnemyClips = {}
+local cache: { [EnemyClipName]: KeyframeSequence } = {}
+
+local function getFolder(): Folder
+	local folder = script.Parent:FindFirstChild("EnemyAnimations")
+	if folder and folder:IsA("Folder") then
+		return folder
+	end
+	local newFolder = Instance.new("Folder")
+	newFolder.Name = "EnemyAnimations"
+	newFolder.Parent = script.Parent
+	return newFolder
+end
+
+function R6EnemyClips.Get(name: EnemyClipName): KeyframeSequence
+	local existing = cache[name]
+	if existing then
+		return existing
+	end
+	local ks: KeyframeSequence
+	if name == "Thief_Idle" then
+		ks = createThiefIdle()
+	elseif name == "Thief_Run" then
+		ks = createThiefRun()
+	elseif name == "Thief_Combo1" then
+		ks = createCombo1()
+	elseif name == "Thief_Combo2" then
+		ks = createCombo2()
+	elseif name == "Thief_Combo3" then
+		ks = createCombo3()
+	elseif name == "Thief_SpinSlash" then
+		ks = createSpinSlash()
+	elseif name == "Thief_Stagger" then
+		ks = createThiefStagger()
+	else
+		ks = createThiefHitFlinch()
+	end
+	ks.Parent = getFolder()
+	cache[name] = ks
+	return ks
+end
+
+function R6EnemyClips.PreloadAll()
+	R6EnemyClips.Get("Thief_Idle")
+	R6EnemyClips.Get("Thief_Run")
+	R6EnemyClips.Get("Thief_Combo1")
+	R6EnemyClips.Get("Thief_Combo2")
+	R6EnemyClips.Get("Thief_Combo3")
+	R6EnemyClips.Get("Thief_SpinSlash")
+	R6EnemyClips.Get("Thief_Stagger")
+	R6EnemyClips.Get("Thief_HitFlinch")
+end
+
+return R6EnemyClips

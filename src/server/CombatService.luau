@@ -1,0 +1,1241 @@
+--!strict
+-- Server-authoritative Player Combat Service (Pilgrammed feel):
+--   Slot 1: Wooden Sword (M1 1-2-3 combo + brief cooldown, Aerial M1, R 720-deg Heavy Spin, F Parry/Block)
+--   Slot 2: Magic Branch (M1 glowing blue orb with max range, R slow large blue orb that pushes enemies & explodes, consumes Mana!)
+-- Mana regenerates passively after a brief cast delay and is NEVER consumed by movement or Wooden Sword.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
+local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
+local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
+local Net = require(Shared:WaitForChild("Net"))
+
+local DamageService = require(script.Parent:WaitForChild("DamageService"))
+
+local combatAction = Net.GetOrCreateCombatActionEvent()
+local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
+local projectileFX = Net.GetOrCreateProjectileFXEvent()
+
+type PlayerCombatState = {
+	timestamps: { number },
+	comboStep: number,
+	lastSwingAt: number,
+	nextSwingAt: number,
+	comboCooldownUntil: number,
+	heavyCooldownUntil: number,
+	branchNextM1At: number,
+	branchCastIndex: number,
+	branchHeavyCooldownUntil: number,
+	attackLockUntil: number,
+	lastAerialAt: number,
+	aerialUsedInAir: boolean,
+	parryCooldownUntil: number,
+	guardBrokenUntil: number,
+	attackToken: number,
+	combatSeq: number,
+	dashBudgetToken: number,
+	mana: number,
+	maxMana: number,
+	lastManaSpendAt: number,
+	lastReplicatedMana: number,
+}
+
+type ActiveProjectile = {
+	id: number,
+	kind: "SmallOrb" | "HeavyOrb",
+	owner: Player,
+	ownerChar: Model,
+	pos: Vector3,
+	dir: Vector3,
+	speed: number,
+	traveled: number,
+	maxRange: number,
+	elapsed: number,
+	duration: number,
+	hitRadius: number,
+	damage: number,
+	knockback: number,
+	totalPushHits: number,
+	lastHitByEnemy: { [Model]: number },
+	fuseEndAt: number?,
+}
+
+local ALLOWED_ACTIONS: { [string]: boolean } = {
+	ToggleSlot = true,
+	M1 = true,
+	AerialM1 = true,
+	HeavySpin = true,
+	MagicM1 = true,
+	MagicHeavy = true,
+	BlockStart = true,
+	BlockEnd = true,
+}
+
+local CombatService = {}
+local playerStates: { [Player]: PlayerCombatState } = {}
+local activeProjectiles: { ActiveProjectile } = {}
+local nextProjId = 0
+
+local function getState(player: Player): PlayerCombatState
+	local s = playerStates[player]
+	if s then
+		return s
+	end
+	local maxM = (player:GetAttribute("MaxMana") :: number?) or CombatConfig.DefaultMaxMana
+	local curM = (player:GetAttribute("Mana") :: number?) or maxM
+	local ns: PlayerCombatState = {
+		timestamps = {},
+		comboStep = 0,
+		lastSwingAt = -math.huge,
+		nextSwingAt = 0,
+		comboCooldownUntil = 0,
+		heavyCooldownUntil = 0,
+		branchNextM1At = 0,
+		branchCastIndex = 0,
+		branchHeavyCooldownUntil = 0,
+		attackLockUntil = 0,
+		lastAerialAt = -math.huge,
+		aerialUsedInAir = false,
+		parryCooldownUntil = 0,
+		guardBrokenUntil = 0,
+		attackToken = 0,
+		combatSeq = 0,
+		dashBudgetToken = 0,
+		mana = curM,
+		maxMana = maxM,
+		lastManaSpendAt = -math.huge,
+		lastReplicatedMana = math.floor(curM + 0.5),
+	}
+	playerStates[player] = ns
+	return ns
+end
+
+local function syncManaAttrs(player: Player, state: PlayerCombatState, force: boolean)
+	local rounded = math.floor(state.mana + 0.5)
+	if not force and rounded == state.lastReplicatedMana then
+		return
+	end
+	state.lastReplicatedMana = rounded
+	player:SetAttribute("MaxMana", state.maxMana)
+	player:SetAttribute("Mana", rounded)
+	local char = player.Character
+	if char then
+		char:SetAttribute("MaxMana", state.maxMana)
+		char:SetAttribute("Mana", rounded)
+	end
+end
+
+local function trySpendMana(player: Player, state: PlayerCombatState, cost: number, now: number): boolean
+	if state.mana + 1e-4 < cost then
+		local char = player.Character
+		if char then
+			combatFeedback:FireClient(player, "LowMana", char, nil, cost)
+		end
+		return false
+	end
+	state.mana = math.max(0, state.mana - cost)
+	state.lastManaSpendAt = now
+	syncManaAttrs(player, state, true)
+	return true
+end
+
+local function isRateLimited(state: PlayerCombatState, now: number): boolean
+	local list = state.timestamps
+	local cutoff = now - CombatConfig.RateLimitWindow
+	local i = 1
+	while i <= #list do
+		if list[i] < cutoff then
+			table.remove(list, i)
+		else
+			i += 1
+		end
+	end
+	if #list >= CombatConfig.RateLimitMax then
+		return true
+	end
+	table.insert(list, now)
+	return false
+end
+
+local function makeWeaponPart(name: string, size: Vector3, color: Color3, material: Enum.Material, shape: Enum.PartType?): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = material
+	if shape then
+		p.Shape = shape
+	end
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	return p
+end
+
+local function weldTo(p0: BasePart, p1: BasePart, offset: CFrame)
+	p1.CFrame = p0.CFrame * offset
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = p0
+	w.Part1 = p1
+	w.Parent = p1
+end
+
+-- Slot 1: Stylized blocky Pilgrammed Wooden Sword Tool (Motor6D wrist + real blade Trail)
+local function buildWoodenSwordTool(): Tool
+	local tool = Instance.new("Tool")
+	tool.Name = CombatConfig.StarterWeaponName
+	tool.CanBeDropped = false
+	-- RequiresHandle = false prevents Roblox from auto-welding a static RightGrip that locks Motor6D wrist transforms!
+	tool.RequiresHandle = false
+	tool.ManualActivationOnly = true
+	tool:SetAttribute("WeaponId", CombatConfig.StarterWeaponId)
+	tool:SetAttribute("HotbarSlot", 1)
+
+	local oakDark = Color3.fromRGB(112, 74, 40)
+	local oakMid = Color3.fromRGB(146, 100, 56)
+	local oakLight = Color3.fromRGB(184, 138, 86)
+	local gripCol = Color3.fromRGB(76, 50, 32)
+
+	local handle = makeWeaponPart("Handle", Vector3.new(0.22, 0.22, 0.86), gripCol, Enum.Material.Leather)
+	handle.Parent = tool
+
+	local pommel = makeWeaponPart("SwordPommel", Vector3.new(0.28, 0.28, 0.22), oakDark, Enum.Material.Wood)
+	pommel.Parent = tool
+	weldTo(handle, pommel, CFrame.new(0, 0, 0.46))
+
+	local guard = makeWeaponPart("SwordGuard", Vector3.new(0.96, 0.28, 0.24), oakMid, Enum.Material.Wood)
+	guard.Parent = tool
+	weldTo(handle, guard, CFrame.new(0, 0, -0.52))
+
+	local blade = makeWeaponPart("SwordBlade", Vector3.new(0.16, 0.42, 2.70), oakLight, Enum.Material.WoodPlanks)
+	blade.Parent = tool
+	weldTo(handle, blade, CFrame.new(0, 0, -1.96))
+
+	local ridge = makeWeaponPart("SwordRidge", Vector3.new(0.20, 0.14, 2.50), oakMid, Enum.Material.Wood)
+	ridge.Parent = tool
+	weldTo(blade, ridge, CFrame.new(0, 0, 0.04))
+
+	local tip = makeWeaponPart("SwordTip", Vector3.new(0.14, 0.28, 0.42), oakLight, Enum.Material.WoodPlanks)
+	tip.Parent = tool
+	weldTo(blade, tip, CFrame.new(0, 0, -1.52))
+
+	local baseAtt = Instance.new("Attachment")
+	baseAtt.Name = "BladeBase"
+	baseAtt.Position = Vector3.new(0, 0, 1.24)
+	baseAtt.Parent = blade
+
+	local tipAtt = Instance.new("Attachment")
+	tipAtt.Name = "BladeTip"
+	tipAtt.Position = Vector3.new(0, 0, -1.72)
+	tipAtt.Parent = blade
+
+	-- Crisp Pilgrammed flat white blade ribbon driven by TrailOn/TrailOff markers
+	local trail = Instance.new("Trail")
+	trail.Name = "SwordTrail"
+	trail.Attachment0 = baseAtt
+	trail.Attachment1 = tipAtt
+	trail.Enabled = false
+	trail.FaceCamera = false
+	trail.Lifetime = 0.18
+	trail.MinLength = 0.04
+	trail.MaxLength = 0
+	trail.LightEmission = 0.35
+	trail.LightInfluence = 0.25
+	trail.Color = ColorSequence.new(Color3.fromRGB(246, 250, 255), Color3.fromRGB(218, 228, 240))
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.12),
+		NumberSequenceKeypoint.new(0.55, 0.42),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(0.75, 0.85),
+		NumberSequenceKeypoint.new(1, 0.15),
+	})
+	trail.Parent = blade
+
+	-- Attach animated Handle Motor6D directly on Right Arm (method by fwjelaa)
+	local activeMotor: Motor6D? = nil
+
+	local function destroyMotor()
+		if activeMotor then
+			activeMotor:Destroy()
+			activeMotor = nil
+		end
+	end
+
+	tool.Equipped:Connect(function()
+		local char = tool.Parent
+		if not char or not char:IsA("Model") then
+			return
+		end
+		local rightArm = char:FindFirstChild("Right Arm")
+		if not rightArm or not rightArm:IsA("BasePart") then
+			return
+		end
+		for _, child in rightArm:GetChildren() do
+			if (child.Name == "RightGrip" and child:IsA("JointInstance"))
+				or (child.Name == "Handle" and child:IsA("Motor6D"))
+			then
+				child:Destroy()
+			end
+		end
+		destroyMotor()
+		handle.CFrame = rightArm.CFrame * CFrame.new(0, -1, 0)
+		local m = Instance.new("Motor6D")
+		m.Name = "Handle"
+		m.Part0 = rightArm
+		m.Part1 = handle
+		m.C0 = CFrame.new(0, -1, 0)
+		m.C1 = CFrame.identity
+		m.Parent = rightArm
+		activeMotor = m
+	end)
+
+	tool.Unequipped:Connect(function()
+		destroyMotor()
+		trail.Enabled = false
+	end)
+
+	tool.Destroying:Connect(function()
+		destroyMotor()
+	end)
+
+	return tool
+end
+
+-- Slot 2: Pilgrammed Y-forked Magic Branch Tool with glowing cyan mana core
+local function buildMagicBranchTool(): Tool
+	local tool = Instance.new("Tool")
+	tool.Name = CombatConfig.MagicBranchName
+	tool.CanBeDropped = false
+	tool.RequiresHandle = true
+	tool.ManualActivationOnly = true
+	tool.Grip = CFrame.Angles(-math.pi / 2, 0, 0)
+	tool:SetAttribute("WeaponId", CombatConfig.MagicBranchId)
+	tool:SetAttribute("HotbarSlot", 2)
+
+	local barkDark = Color3.fromRGB(96, 62, 36)
+	local barkMid = Color3.fromRGB(118, 78, 46)
+	local barkLight = Color3.fromRGB(134, 92, 56)
+	local manaBlue = Color3.fromRGB(92, 224, 255)
+
+	local handle = makeWeaponPart("Handle", Vector3.new(0.22, 0.22, 1.32), barkDark, Enum.Material.Wood)
+	handle.Parent = tool
+
+	local midStem = makeWeaponPart("BranchStem", Vector3.new(0.20, 0.20, 0.92), barkMid, Enum.Material.Wood)
+	midStem.Parent = tool
+	weldTo(handle, midStem, CFrame.new(0, 0.02, -0.96) * CFrame.Angles(math.rad(4), 0, 0))
+
+	local forkL = makeWeaponPart("BranchForkLeft", Vector3.new(0.15, 0.15, 1.10), barkLight, Enum.Material.Wood)
+	forkL.Parent = tool
+	weldTo(midStem, forkL, CFrame.new(-0.28, 0.05, -0.82) * CFrame.Angles(math.rad(6), math.rad(28), 0))
+
+	local forkR = makeWeaponPart("BranchForkRight", Vector3.new(0.15, 0.15, 1.10), barkLight, Enum.Material.Wood)
+	forkR.Parent = tool
+	weldTo(midStem, forkR, CFrame.new(0.28, -0.02, -0.82) * CFrame.Angles(math.rad(-4), math.rad(-28), 0))
+
+	local twig = makeWeaponPart("BranchTwig", Vector3.new(0.10, 0.10, 0.45), barkDark, Enum.Material.Wood)
+	twig.Parent = tool
+	weldTo(forkL, twig, CFrame.new(-0.14, 0.06, -0.15) * CFrame.Angles(0, math.rad(42), 0))
+
+	-- Soft glowing cyan mana wisp nestled right inside the Y-fork
+	local glow = makeWeaponPart("BranchGlow", Vector3.new(0.36, 0.36, 0.36), manaBlue, Enum.Material.Neon, Enum.PartType.Ball)
+	glow.Transparency = 0.18
+	glow.Parent = tool
+	weldTo(midStem, glow, CFrame.new(0, 0.04, -1.04))
+
+	local light = Instance.new("PointLight")
+	light.Color = manaBlue
+	light.Brightness = 1.2
+	light.Range = 6.5
+	light.Shadows = false
+	light.Parent = glow
+
+	local castAtt = Instance.new("Attachment")
+	castAtt.Name = "BladeTip"
+	castAtt.Position = Vector3.zero
+	castAtt.Parent = glow
+
+	return tool
+end
+
+local function findWeaponById(player: Player, weaponId: string): Tool?
+	local char = player.Character
+	if char then
+		for _, child in char:GetChildren() do
+			if child:IsA("Tool") and child:GetAttribute("WeaponId") == weaponId then
+				return child
+			end
+		end
+	end
+	local bp = player:FindFirstChildOfClass("Backpack")
+	if bp then
+		for _, child in bp:GetChildren() do
+			if child:IsA("Tool") and child:GetAttribute("WeaponId") == weaponId then
+				return child
+			end
+		end
+	end
+	return nil
+end
+
+local function getEquippedWeaponId(player: Player): string
+	local char = player.Character
+	if not char then
+		return ""
+	end
+	for _, child in char:GetChildren() do
+		if child:IsA("Tool") then
+			local wid = child:GetAttribute("WeaponId")
+			if typeof(wid) == "string" and wid ~= "" then
+				return wid
+			end
+		end
+	end
+	return ""
+end
+
+local function findCastOrigin(character: Model, root: BasePart, dir: Vector3): Vector3
+	local chestY = root.Position.Y + 0.65
+	for _, child in character:GetChildren() do
+		if child:IsA("Tool") then
+			local tip = child:FindFirstChild("BladeTip", true)
+			if tip and tip:IsA("Attachment") then
+				local p = tip.WorldPosition
+				return Vector3.new(p.X, math.clamp(p.Y, chestY - 0.5, chestY + 0.6), p.Z) + dir * 0.6
+			end
+		end
+	end
+	return Vector3.new(root.Position.X, chestY, root.Position.Z) + dir * 2.2
+end
+
+local function restoreWalkSpeed(player: Player, hum: Humanoid)
+	local sprinting = player:GetAttribute(MovementConfig.AttrSprinting) == true
+	hum.WalkSpeed = if sprinting
+		then MovementConfig.WalkSpeed * MovementConfig.SprintMultiplier
+		else MovementConfig.WalkSpeed
+end
+
+local function clearBlock(player: Player, character: Model?, hum: Humanoid?)
+	player:SetAttribute(CombatConfig.AttrBlocking, false)
+	player:SetAttribute(CombatConfig.AttrParryUntil, 0)
+	if character then
+		character:SetAttribute(CombatConfig.AttrBlocking, false)
+		character:SetAttribute(CombatConfig.AttrParryUntil, 0)
+	end
+	if hum and hum.Health > 0 then
+		restoreWalkSpeed(player, hum)
+	end
+end
+
+local function grantLungeBudget(player: Player, state: PlayerCombatState, bonus: number, duration: number)
+	state.dashBudgetToken += 1
+	local tok = state.dashBudgetToken
+	local cur = (player:GetAttribute("DashBudget") :: number?) or 0
+	player:SetAttribute("DashBudget", math.max(cur, bonus))
+	task.delay(duration, function()
+		if state.dashBudgetToken == tok and player.Parent then
+			player:SetAttribute("DashBudget", 0)
+		end
+	end)
+end
+
+local function broadcastCombatClip(character: Model, state: PlayerCombatState, clipName: string)
+	state.combatSeq += 1
+	character:SetAttribute(CombatConfig.AttrCombatClip, clipName)
+	character:SetAttribute(CombatConfig.AttrCombatSeq, state.combatSeq)
+end
+
+local function isEnemyInHitbox(
+	originCF: CFrame,
+	targetPos: Vector3,
+	reach: number,
+	halfAngleDeg: number,
+	heightTol: number,
+	bodyRadius: number
+): boolean
+	local offset = targetPos - originCF.Position
+	if math.abs(offset.Y) > heightTol then
+		return false
+	end
+	local flat = Vector3.new(offset.X, 0, offset.Z)
+	local dist = flat.Magnitude
+	if dist > reach + bodyRadius then
+		return false
+	end
+	if dist < bodyRadius or halfAngleDeg >= 180 then
+		return true
+	end
+	local look = Vector3.new(originCF.LookVector.X, 0, originCF.LookVector.Z)
+	if look.Magnitude < 1e-4 then
+		return true
+	end
+	local cosA = look.Unit:Dot(flat / dist)
+	local extra = math.deg(math.asin(math.clamp(bodyRadius / dist, 0, 1)))
+	return cosA >= math.cos(math.rad(halfAngleDeg + extra))
+end
+
+local function extractFlatDir(payload: unknown, fallback: Vector3): Vector3
+	if typeof(payload) == "Vector3" then
+		local x, z = payload.X, payload.Z
+		if x == x and z == z and math.abs(x) < 1e6 and math.abs(z) < 1e6 then
+			local flat = Vector3.new(x, 0, z)
+			if flat.Magnitude > 1e-4 then
+				return flat.Unit
+			end
+		end
+	end
+	local fb = Vector3.new(fallback.X, 0, fallback.Z)
+	return if fb.Magnitude > 1e-4 then fb.Unit else Vector3.new(0, 0, -1)
+end
+
+-- Extract safe 3D spell direction (clamped pitch so spells can aim cleanly at targets without NaN/sky bugs)
+local function extractSpellDir(payload: unknown, fallback: Vector3): Vector3
+	if typeof(payload) == "Vector3" then
+		local x, y, z = payload.X, payload.Y, payload.Z
+		if x == x and y == y and z == z and math.abs(x) < 1e6 and math.abs(y) < 1e6 and math.abs(z) < 1e6 then
+			local raw = Vector3.new(x, y, z)
+			if raw.Magnitude > 1e-4 then
+				local unit = raw.Unit
+				local clampedY = math.clamp(unit.Y, -0.55, 0.55)
+				local horiz = Vector3.new(unit.X, 0, unit.Z)
+				if horiz.Magnitude > 1e-4 then
+					return (horiz.Unit * math.sqrt(math.max(0.01, 1 - clampedY * clampedY)) + Vector3.new(0, clampedY, 0)).Unit
+				end
+			end
+		end
+	end
+	return extractFlatDir(nil, fallback)
+end
+
+local function distPointToSegment(pt: Vector3, a: Vector3, b: Vector3): number
+	local ab = b - a
+	local lenSq = ab:Dot(ab)
+	if lenSq < 1e-6 then
+		return (pt - a).Magnitude
+	end
+	local t = math.clamp((pt - a):Dot(ab) / lenSq, 0, 1)
+	return (pt - (a + ab * t)).Magnitude
+end
+
+local function detonateHeavyOrb(proj: ActiveProjectile, pos: Vector3)
+	local heavyDef = CombatConfig.MagicBranchHeavy
+	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
+	if enemiesFolder then
+		for _, enemy in enemiesFolder:GetChildren() do
+			if not enemy:IsA("Model") then
+				continue
+			end
+			local eHum = enemy:FindFirstChildOfClass("Humanoid")
+			local eHrp = enemy:FindFirstChild("HumanoidRootPart")
+			if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
+				local diff = eHrp.Position - pos
+				if diff.Magnitude <= heavyDef.explosionRadius + 1.8 then
+					local flat = Vector3.new(diff.X, 0, diff.Z)
+					local kbDir = if flat.Magnitude > 1e-4 then flat.Unit else extractFlatDir(proj.dir, Vector3.new(0, 0, -1))
+					DamageService.ApplyDamage(
+						enemy,
+						heavyDef.explosionDamage,
+						proj.ownerChar,
+						kbDir,
+						heavyDef.explosionKnockback,
+						true
+					)
+				end
+			end
+		end
+	end
+	projectileFX:FireAllClients("Explode", proj.id, pos, heavyDef.explosionRadius)
+end
+
+local function stepProjectiles(dt: number, now: number)
+	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
+	local i = 1
+	while i <= #activeProjectiles do
+		local proj = activeProjectiles[i]
+		local remove = false
+
+		local moveSpeed = proj.speed
+		if proj.kind == "HeavyOrb" and proj.fuseEndAt then
+			moveSpeed *= 0.25 -- slow down dramatically during final pre-explosion swell
+		end
+
+		local stepVec = proj.dir * (moveSpeed * dt)
+		local nextPos = proj.pos + stepVec
+		local stepDist = stepVec.Magnitude
+
+		-- Environment wall/ground check (ignore caster & enemies)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		local filter: { Instance } = { proj.ownerChar }
+		if enemiesFolder then
+			table.insert(filter, enemiesFolder)
+		end
+		rp.FilterDescendantsInstances = filter
+
+		local wallHit = if stepDist > 1e-4 then workspace:Raycast(proj.pos, stepVec, rp) else nil
+		if wallHit and wallHit.Instance and wallHit.Instance.CanCollide then
+			nextPos = wallHit.Position
+			if proj.kind == "HeavyOrb" then
+				detonateHeavyOrb(proj, nextPos)
+			else
+				projectileFX:FireAllClients("End", proj.id, nextPos, "Wall")
+			end
+			remove = true
+		end
+
+		if not remove and enemiesFolder then
+			if proj.kind == "SmallOrb" then
+				local hitEnemy: Model? = nil
+				local hitPos = nextPos
+				for _, enemy in enemiesFolder:GetChildren() do
+					if not enemy:IsA("Model") then
+						continue
+					end
+					local eHum = enemy:FindFirstChildOfClass("Humanoid")
+					local eHrp = enemy:FindFirstChild("HumanoidRootPart")
+					if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
+						local d = distPointToSegment(eHrp.Position, proj.pos, nextPos)
+						if d <= proj.hitRadius + 1.6 then
+							hitEnemy = enemy
+							hitPos = eHrp.Position
+							break
+						end
+					end
+				end
+				if hitEnemy then
+					local flatDir = extractFlatDir(proj.dir, Vector3.new(0, 0, -1))
+					DamageService.ApplyDamage(hitEnemy, proj.damage, proj.ownerChar, flatDir, proj.knockback, false)
+					projectileFX:FireAllClients("End", proj.id, hitPos, "Hit")
+					remove = true
+				end
+			else
+				-- Large Heavy Orb: repeatedly hits & pushes enemies along its path, then explodes after a short fuse!
+				local heavyDef = CombatConfig.MagicBranchHeavy
+				local flatDir = extractFlatDir(proj.dir, Vector3.new(0, 0, -1))
+				for _, enemy in enemiesFolder:GetChildren() do
+					if not enemy:IsA("Model") then
+						continue
+					end
+					local eHum = enemy:FindFirstChildOfClass("Humanoid")
+					local eHrp = enemy:FindFirstChild("HumanoidRootPart")
+					if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
+						local d = distPointToSegment(eHrp.Position, proj.pos, nextPos)
+						if d <= proj.hitRadius + 1.8 then
+							local lastT = proj.lastHitByEnemy[enemy] or -math.huge
+							if (now - lastT) >= heavyDef.tickInterval then
+								proj.lastHitByEnemy[enemy] = now
+								proj.totalPushHits += 1
+								-- Push the enemy cleanly forward in the orb's travel direction!
+								DamageService.ApplyDamage(
+									enemy,
+									heavyDef.pushDamage,
+									proj.ownerChar,
+									flatDir,
+									heavyDef.pushKnockback,
+									false
+								)
+								projectileFX:FireAllClients("PushHit", proj.id, eHrp.Position)
+								if proj.totalPushHits >= heavyDef.maxPushHits and proj.fuseEndAt == nil then
+									proj.fuseEndAt = now + 0.35
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+
+		if not remove then
+			proj.pos = nextPos
+			proj.traveled += stepDist
+			proj.elapsed += dt
+			if proj.kind == "SmallOrb" then
+				if proj.traveled >= proj.maxRange then
+					projectileFX:FireAllClients("End", proj.id, proj.pos, "Expire")
+					remove = true
+				end
+			else
+				local fuseDone = proj.fuseEndAt ~= nil and now >= (proj.fuseEndAt :: number)
+				if fuseDone or proj.elapsed >= proj.duration or proj.traveled >= proj.maxRange then
+					detonateHeavyOrb(proj, proj.pos)
+					remove = true
+				end
+			end
+		end
+
+		if remove then
+			table.remove(activeProjectiles, i)
+		else
+			i += 1
+		end
+	end
+end
+
+local function executeServerHitbox(
+	player: Player,
+	character: Model,
+	root: BasePart,
+	hum: Humanoid,
+	state: PlayerCombatState,
+	token: number,
+	dir: Vector3,
+	reach: number,
+	halfAngleDeg: number,
+	heightTol: number,
+	damage: number,
+	knockback: number,
+	isHeavy: boolean
+)
+	if state.attackToken ~= token or not player.Parent or not character.Parent or hum.Health <= 0 then
+		return
+	end
+	if getEquippedWeaponId(player) ~= CombatConfig.StarterWeaponId then
+		return
+	end
+	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
+	if not enemiesFolder then
+		return
+	end
+
+	local originCF = CFrame.lookAt(root.Position, root.Position + dir)
+	for _, enemy in enemiesFolder:GetChildren() do
+		if not enemy:IsA("Model") then
+			continue
+		end
+		local eHum = enemy:FindFirstChildOfClass("Humanoid")
+		local eHrp = enemy:FindFirstChild("HumanoidRootPart")
+		if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
+			if isEnemyInHitbox(originCF, eHrp.Position, reach, halfAngleDeg, heightTol, 1.8) then
+				local kbDir = dir
+				if halfAngleDeg >= 180 then
+					local radial = Vector3.new(eHrp.Position.X - root.Position.X, 0, eHrp.Position.Z - root.Position.Z)
+					if radial.Magnitude > 1e-4 then
+						kbDir = radial.Unit
+					end
+				end
+				DamageService.ApplyDamage(enemy, damage, character, kbDir, knockback, isHeavy)
+			end
+		end
+	end
+end
+
+local function bindToolEvents(player: Player, character: Model, hum: Humanoid, state: PlayerCombatState, tool: Tool, weaponId: string)
+	tool.Equipped:Connect(function()
+		state.attackToken += 1
+		player:SetAttribute(CombatConfig.AttrEquippedWeapon, weaponId)
+		character:SetAttribute(CombatConfig.AttrEquippedWeapon, weaponId)
+	end)
+	tool.Unequipped:Connect(function()
+		state.attackToken += 1
+		if getEquippedWeaponId(player) == "" then
+			player:SetAttribute(CombatConfig.AttrEquippedWeapon, "")
+			character:SetAttribute(CombatConfig.AttrEquippedWeapon, "")
+		end
+		clearBlock(player, character, hum)
+	end)
+end
+
+local function grantAndBindStarterWeapons(player: Player, character: Model)
+	local state = getState(player)
+	state.comboStep = 0
+	state.attackToken += 1
+	state.comboCooldownUntil = 0
+	state.heavyCooldownUntil = 0
+	state.branchNextM1At = 0
+	state.branchCastIndex = 0
+	state.branchHeavyCooldownUntil = 0
+	state.attackLockUntil = 0
+	state.lastAerialAt = -math.huge
+	state.aerialUsedInAir = false
+	state.parryCooldownUntil = 0
+	state.guardBrokenUntil = 0
+	state.maxMana = CombatConfig.DefaultMaxMana
+	state.mana = state.maxMana
+	state.lastManaSpendAt = -math.huge
+
+	player:SetAttribute(CombatConfig.AttrEquippedWeapon, "")
+	player:SetAttribute(CombatConfig.AttrBlocking, false)
+	player:SetAttribute(CombatConfig.AttrParryUntil, 0)
+	player:SetAttribute(CombatConfig.AttrGuardBrokenUntil, 0)
+	player:SetAttribute(CombatConfig.AttrComboCooldownUntil, 0)
+	player:SetAttribute(CombatConfig.AttrHeavyCooldownUntil, 0)
+	player:SetAttribute(CombatConfig.AttrBranchHeavyCooldownUntil, 0)
+	character:SetAttribute(CombatConfig.AttrEquippedWeapon, "")
+	character:SetAttribute(CombatConfig.AttrBlocking, false)
+	character:SetAttribute(CombatConfig.AttrParryUntil, 0)
+	character:SetAttribute(CombatConfig.AttrGuardBrokenUntil, 0)
+	syncManaAttrs(player, state, true)
+
+	local hum = character:WaitForChild("Humanoid", 10)
+	if not (hum and hum:IsA("Humanoid")) then
+		return
+	end
+	local bp = player:WaitForChild("Backpack", 10)
+	if not bp then
+		return
+	end
+
+	-- Remove duplicates before creating fresh copies
+	local oldSword = findWeaponById(player, CombatConfig.StarterWeaponId)
+	if oldSword then
+		oldSword:Destroy()
+	end
+	local oldBranch = findWeaponById(player, CombatConfig.MagicBranchId)
+	if oldBranch then
+		oldBranch:Destroy()
+	end
+
+	-- Slot 1: Wooden Sword
+	local sword = buildWoodenSwordTool()
+	bindToolEvents(player, character, hum, state, sword, CombatConfig.StarterWeaponId)
+	sword.Parent = bp
+
+	-- Slot 2: Magic Branch
+	local branch = buildMagicBranchTool()
+	bindToolEvents(player, character, hum, state, branch, CombatConfig.MagicBranchId)
+	branch.Parent = bp
+
+	-- Auto-equip Slot 1 Wooden Sword on spawn (Slot 2 Magic Branch ready anytime with key 2!)
+	task.defer(function()
+		if player.Parent and character.Parent and hum.Health > 0 and sword.Parent == bp then
+			hum:EquipTool(sword)
+		end
+	end)
+
+	character:GetAttributeChangedSignal(CombatConfig.AttrGuardBrokenUntil):Connect(function()
+		local gb = (character:GetAttribute(CombatConfig.AttrGuardBrokenUntil) :: number?) or 0
+		if gb > workspace:GetServerTimeNow() then
+			state.guardBrokenUntil = os.clock() + (gb - workspace:GetServerTimeNow())
+			restoreWalkSpeed(player, hum)
+		end
+	end)
+
+	hum.Died:Connect(function()
+		state.attackToken += 1
+		clearBlock(player, character, hum)
+	end)
+end
+
+local function setupPlayer(player: Player)
+	getState(player)
+	player.CharacterAdded:Connect(function(character: Model)
+		task.spawn(grantAndBindStarterWeapons, player, character)
+	end)
+	if player.Character then
+		task.spawn(grantAndBindStarterWeapons, player, player.Character)
+	end
+end
+
+local started = false
+
+function CombatService.Start()
+	if started then
+		return
+	end
+	started = true
+
+	DamageService.RegisterParryResetHandler(function(player: Player)
+		local state = playerStates[player]
+		if state then
+			state.parryCooldownUntil = 0
+		end
+	end)
+
+	Players.PlayerAdded:Connect(setupPlayer)
+	for _, p in Players:GetPlayers() do
+		setupPlayer(p)
+	end
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		playerStates[player] = nil
+	end)
+
+	-- Server Heartbeat: aerial ground reset, passive Mana regeneration, and authoritative projectile simulation
+	RunService.Heartbeat:Connect(function(dt: number)
+		local now = os.clock()
+
+		for player, state in playerStates do
+			local char = player.Character
+			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+			if hum and hum.Health > 0 then
+				if state.aerialUsedInAir and hum.FloorMaterial ~= Enum.Material.Air then
+					state.aerialUsedInAir = false
+				end
+				if state.mana < state.maxMana and (now - state.lastManaSpendAt) >= CombatConfig.ManaRegenDelay then
+					state.mana = math.min(state.maxMana, state.mana + CombatConfig.ManaRegenPerSecond * dt)
+					syncManaAttrs(player, state, state.mana >= state.maxMana)
+				end
+			end
+		end
+
+		if #activeProjectiles > 0 then
+			stepProjectiles(dt, now)
+		end
+	end)
+
+	combatAction.OnServerEvent:Connect(function(player: Player, action: unknown, payload: unknown, ...: unknown)
+		local now = os.clock()
+		local state = getState(player)
+
+		-- 1. Rate limit first
+		if isRateLimited(state, now) then
+			return
+		end
+
+		-- 2. Shape, type & allowlist checks
+		if select("#", ...) > 0 or typeof(action) ~= "string" then
+			return
+		end
+		if #action > 20 or not ALLOWED_ACTIONS[action] then
+			return
+		end
+
+		-- 3. Context checks
+		local character = player.Character
+		local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		local root = if hum then hum.RootPart else nil
+		if not (character and hum and root) or hum.Health <= 0 then
+			return
+		end
+		if hum.RigType ~= Enum.HumanoidRigType.R6 then
+			return
+		end
+		if player:GetAttribute(MovementConfig.AttrLocked) == true or character:GetAttribute(MovementConfig.AttrLocked) == true then
+			return
+		end
+
+		-- 4. Equip Slot 1 (Wooden Sword) or Slot 2 (Magic Branch)
+		if action == "ToggleSlot" then
+			if typeof(payload) ~= "number" or (payload ~= 1 and payload ~= 2) then
+				return
+			end
+			local targetId = if payload == 1 then CombatConfig.StarterWeaponId else CombatConfig.MagicBranchId
+			local targetTool = findWeaponById(player, targetId)
+			if not targetTool then
+				return
+			end
+			if targetTool.Parent == character then
+				hum:UnequipTools()
+			else
+				hum:EquipTool(targetTool)
+			end
+			return
+		end
+
+		if action == "BlockEnd" then
+			if payload ~= nil then
+				return
+			end
+			clearBlock(player, character, hum)
+			return
+		end
+
+		local isClimbing = character:GetAttribute(MovementConfig.AttrWallClimbing) == true
+		local isDiving = character:GetAttribute(MovementConfig.AttrDiving) == true
+
+		-- Pilgrammed F Parry / Block works WITH ANY WEAPON OR COMPLETELY UNARMED!
+		if action == "BlockStart" then
+			if payload ~= nil then
+				return
+			end
+			if isClimbing or isDiving or now < state.guardBrokenUntil then
+				return
+			end
+			if now < state.attackLockUntil - 0.14 then
+				return
+			end
+
+			local serverNow = workspace:GetServerTimeNow()
+			player:SetAttribute(CombatConfig.AttrBlocking, true)
+			character:SetAttribute(CombatConfig.AttrBlocking, true)
+			hum.WalkSpeed = CombatConfig.BlockWalkSpeed
+
+			if now >= state.parryCooldownUntil then
+				local parryUntil = serverNow + CombatConfig.ParryWindow
+				player:SetAttribute(CombatConfig.AttrParryUntil, parryUntil)
+				character:SetAttribute(CombatConfig.AttrParryUntil, parryUntil)
+				state.parryCooldownUntil = now + CombatConfig.ParryCooldown
+			else
+				player:SetAttribute(CombatConfig.AttrParryUntil, 0)
+				character:SetAttribute(CombatConfig.AttrParryUntil, 0)
+			end
+			return
+		end
+
+		local equippedId = getEquippedWeaponId(player)
+		if equippedId == "" then
+			return
+		end
+
+		if isClimbing or isDiving or now < state.guardBrokenUntil then
+			return
+		end
+		if character:GetAttribute(CombatConfig.AttrBlocking) == true then
+			clearBlock(player, character, hum)
+		end
+
+		local serverNow = workspace:GetServerTimeNow()
+
+		-- ==================== WOODEN SWORD ACTIONS (Slot 1) ====================
+		if action == "M1" then
+			if equippedId ~= CombatConfig.StarterWeaponId then
+				return
+			end
+			if now < state.nextSwingAt - CombatConfig.ServerPacingTolerance then
+				return
+			end
+			if now < state.comboCooldownUntil - CombatConfig.ServerPacingTolerance then
+				return
+			end
+
+			if now - state.lastSwingAt > CombatConfig.ComboWindow then
+				state.comboStep = 0
+			end
+			state.comboStep = (state.comboStep % #CombatConfig.ComboSteps) + 1
+			local stepDef = CombatConfig.ComboSteps[state.comboStep]
+
+			state.lastSwingAt = now
+			state.nextSwingAt = now + stepDef.minGap
+			state.attackLockUntil = now + stepDef.duration * 0.78
+
+			if state.comboStep == #CombatConfig.ComboSteps then
+				local cdLen = stepDef.duration * 0.50 + CombatConfig.PostComboCooldown
+				state.comboCooldownUntil = now + cdLen
+				state.comboStep = 0
+				player:SetAttribute(CombatConfig.AttrComboCooldownUntil, serverNow + cdLen)
+			end
+
+			local aimDir = extractFlatDir(payload, root.CFrame.LookVector)
+			grantLungeBudget(player, state, stepDef.lungeSpeed + 6, 0.35)
+			broadcastCombatClip(character, state, stepDef.clipName)
+
+			state.attackToken += 1
+			local token = state.attackToken
+			task.delay(stepDef.hitTime, function()
+				executeServerHitbox(
+					player,
+					character,
+					root,
+					hum,
+					state,
+					token,
+					aimDir,
+					stepDef.reach,
+					stepDef.halfAngleDeg,
+					stepDef.heightTol,
+					stepDef.damage,
+					stepDef.knockback,
+					false
+				)
+			end)
+		elseif action == "AerialM1" then
+			if equippedId ~= CombatConfig.StarterWeaponId then
+				return
+			end
+			local airDef = CombatConfig.Aerial
+			if state.aerialUsedInAir then
+				return
+			end
+			if now < state.lastAerialAt + airDef.cooldown - CombatConfig.ServerPacingTolerance then
+				return
+			end
+			if now < state.attackLockUntil - 0.14 then
+				return
+			end
+
+			state.aerialUsedInAir = true
+			state.lastAerialAt = now
+			state.comboStep = 0
+			state.attackLockUntil = now + airDef.duration * 0.72
+
+			local aimDir = extractFlatDir(payload, root.CFrame.LookVector)
+			grantLungeBudget(player, state, airDef.forwardBoost + 8, 0.35)
+			broadcastCombatClip(character, state, airDef.clipName)
+
+			state.attackToken += 1
+			local token = state.attackToken
+			task.delay(airDef.hitTime, function()
+				executeServerHitbox(
+					player,
+					character,
+					root,
+					hum,
+					state,
+					token,
+					aimDir,
+					airDef.reach,
+					airDef.halfAngleDeg,
+					airDef.heightTol,
+					airDef.damage,
+					airDef.knockback,
+					false
+				)
+			end)
+		elseif action == "HeavySpin" then
+			if equippedId ~= CombatConfig.StarterWeaponId then
+				return
+			end
+			local heavyDef = CombatConfig.HeavySpin
+			if now < state.heavyCooldownUntil - CombatConfig.ServerPacingTolerance then
+				return
+			end
+			if now < state.attackLockUntil - 0.12 then
+				return
+			end
+
+			state.comboStep = 0
+			state.heavyCooldownUntil = now + heavyDef.cooldown
+			state.attackLockUntil = now + heavyDef.duration * 0.80
+			player:SetAttribute(CombatConfig.AttrHeavyCooldownUntil, serverNow + heavyDef.cooldown)
+
+			local aimDir = extractFlatDir(payload, root.CFrame.LookVector)
+			grantLungeBudget(player, state, heavyDef.lungeSpeed + 8, 0.75)
+			broadcastCombatClip(character, state, heavyDef.clipName)
+
+			state.attackToken += 1
+			local token = state.attackToken
+			local totalTicks = #heavyDef.hitTimes
+			for tickIdx = 1, totalTicks do
+				local hitAt = heavyDef.hitTimes[tickIdx]
+				local tickDmg = heavyDef.hitDamages[tickIdx]
+				local isFinal = (tickIdx == totalTicks)
+				local tickKb = if isFinal then heavyDef.finalKnockback else heavyDef.tickKnockback
+				task.delay(hitAt, function()
+					executeServerHitbox(
+						player,
+						character,
+						root,
+						hum,
+						state,
+						token,
+						aimDir,
+						heavyDef.reach,
+						heavyDef.halfAngleDeg,
+						heavyDef.heightTol,
+						tickDmg,
+						tickKb,
+						isFinal
+					)
+				end)
+			end
+
+		-- ==================== MAGIC BRANCH ACTIONS (Slot 2 — consumes Mana!) ====================
+		elseif action == "MagicM1" then
+			if equippedId ~= CombatConfig.MagicBranchId then
+				return
+			end
+			local m1Def = CombatConfig.MagicBranchM1
+			if now < state.branchNextM1At - CombatConfig.ServerPacingTolerance then
+				return
+			end
+			if not trySpendMana(player, state, m1Def.manaCost, now) then
+				return
+			end
+
+			state.branchNextM1At = now + m1Def.cooldown
+			state.attackLockUntil = now + m1Def.cooldown * 0.65
+			state.branchCastIndex = (state.branchCastIndex % #m1Def.clipNames) + 1
+			broadcastCombatClip(character, state, m1Def.clipNames[state.branchCastIndex])
+
+			local spellDir = extractSpellDir(payload, root.CFrame.LookVector)
+			state.attackToken += 1
+			local tok = state.attackToken
+			task.delay(m1Def.castDelay, function()
+				if state.attackToken ~= tok or not player.Parent or not character.Parent or hum.Health <= 0 then
+					return
+				end
+				if getEquippedWeaponId(player) ~= CombatConfig.MagicBranchId then
+					return
+				end
+				nextProjId += 1
+				local origin = findCastOrigin(character, root, spellDir)
+				local proj: ActiveProjectile = {
+					id = nextProjId,
+					kind = "SmallOrb",
+					owner = player,
+					ownerChar = character,
+					pos = origin,
+					dir = spellDir,
+					speed = m1Def.speed,
+					traveled = 0,
+					maxRange = m1Def.maxRange,
+					elapsed = 0,
+					duration = m1Def.maxRange / m1Def.speed + 0.1,
+					hitRadius = m1Def.hitRadius,
+					damage = m1Def.damage,
+					knockback = m1Def.knockback,
+					totalPushHits = 0,
+					lastHitByEnemy = {},
+					fuseEndAt = nil,
+				}
+				table.insert(activeProjectiles, proj)
+				projectileFX:FireAllClients("Spawn", proj.id, "SmallOrb", origin, spellDir, m1Def.speed, m1Def.maxRange, proj.duration)
+			end)
+		elseif action == "MagicHeavy" then
+			if equippedId ~= CombatConfig.MagicBranchId then
+				return
+			end
+			local heavyDef = CombatConfig.MagicBranchHeavy
+			if now < state.branchHeavyCooldownUntil - CombatConfig.ServerPacingTolerance then
+				return
+			end
+			if now < state.attackLockUntil - 0.12 then
+				return
+			end
+			if not trySpendMana(player, state, heavyDef.manaCost, now) then
+				return
+			end
+
+			state.branchHeavyCooldownUntil = now + heavyDef.cooldown
+			state.attackLockUntil = now + 0.45
+			player:SetAttribute(CombatConfig.AttrBranchHeavyCooldownUntil, serverNow + heavyDef.cooldown)
+			broadcastCombatClip(character, state, heavyDef.clipName)
+
+			local spellDir = extractSpellDir(payload, root.CFrame.LookVector)
+			state.attackToken += 1
+			local tok = state.attackToken
+			task.delay(heavyDef.castDelay, function()
+				if state.attackToken ~= tok or not player.Parent or not character.Parent or hum.Health <= 0 then
+					return
+				end
+				if getEquippedWeaponId(player) ~= CombatConfig.MagicBranchId then
+					return
+				end
+				nextProjId += 1
+				local origin = findCastOrigin(character, root, spellDir) + spellDir * 1.4
+				local proj: ActiveProjectile = {
+					id = nextProjId,
+					kind = "HeavyOrb",
+					owner = player,
+					ownerChar = character,
+					pos = origin,
+					dir = spellDir,
+					speed = heavyDef.speed,
+					traveled = 0,
+					maxRange = heavyDef.maxRange,
+					elapsed = 0,
+					duration = heavyDef.duration,
+					hitRadius = heavyDef.hitRadius,
+					damage = heavyDef.pushDamage,
+					knockback = heavyDef.pushKnockback,
+					totalPushHits = 0,
+					lastHitByEnemy = {},
+					fuseEndAt = nil,
+				}
+				table.insert(activeProjectiles, proj)
+				projectileFX:FireAllClients("Spawn", proj.id, "HeavyOrb", origin, spellDir, heavyDef.speed, heavyDef.maxRange, heavyDef.duration)
+			end)
+		end
+	end)
+end
+
+return CombatService

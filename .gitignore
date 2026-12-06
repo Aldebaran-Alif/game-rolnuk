@@ -1,0 +1,14 @@
+# Project place file
+/rolnuk.rbxlx
+*.rbxl
+
+# Roblox Studio lock files
+/*.rbxlx.lock
+/*.rbxl.lock
+
+sourcemap.json
+__pycache__/
+build/
+dist/
+*.spec
+*.exe
