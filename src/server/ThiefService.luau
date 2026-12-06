@@ -15,6 +15,7 @@ local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
+local PrairieTerrainBuilder = require(script.Parent:WaitForChild("PrairieTerrainBuilder"))
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
 
 export type ThiefKillHandler = (
@@ -428,27 +429,57 @@ local function scaleAttackByWeapon(atk: EnemyConfig.AttackDef, spec: WeaponCatal
 	}
 end
 
+local function isClearOfObstacles(pos: Vector3): boolean
+	local world = workspace:FindFirstChild("HavenbrookWorld")
+	local terrainFolder = if world then world:FindFirstChild("01_Terrain") else nil
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = {}
+	if terrainFolder then
+		table.insert(exclude, terrainFolder)
+	end
+	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
+	if enemiesFolder then
+		table.insert(exclude, enemiesFolder)
+	end
+	params.FilterDescendantsInstances = exclude
+	local hits = workspace:GetPartBoundsInBox(CFrame.new(pos), Vector3.new(3.6, 4.4, 3.6), params)
+	for _, part in hits do
+		if part.CanCollide then
+			return false
+		end
+	end
+	return true
+end
+
 local function pickRandomMeadowPosition(): (Vector3, number)
 	local b = WorldZones.BanditSpawnBounds
 	local mirrorPos = WorldZones.Mirrors.bandit_overlook_mirror.interactPos
-	for _ = 1, 24 do
+	local watchtowerPos = Vector3.new(176, 12, -52)
+	for _ = 1, 48 do
 		local x = rng:NextNumber(b.minX, b.maxX)
 		local z = rng:NextNumber(b.minZ, b.maxZ)
-		local candidate = Vector3.new(x, b.groundY, z)
-		if not WorldZones.IsSafePosition(candidate) and (candidate - mirrorPos).Magnitude >= 18 then
-			local spaced = true
-			for _, ag in agents do
-				if ag.state ~= "Dead" and (ag.homePos - candidate).Magnitude < b.minSpacing then
-					spaced = false
-					break
+		local gy = PrairieTerrainBuilder.SampleWalkableGround(x, z)
+		if gy and gy >= 3.5 and gy <= 14.5 then
+			local candidate = Vector3.new(x, gy + 3.0, z)
+			local flatMirror = Vector3.new(candidate.X - mirrorPos.X, 0, candidate.Z - mirrorPos.Z).Magnitude
+			local flatTower = Vector3.new(candidate.X - watchtowerPos.X, 0, candidate.Z - watchtowerPos.Z).Magnitude
+			if not WorldZones.IsSafePosition(candidate) and flatMirror >= 18 and flatTower >= 11 and isClearOfObstacles(candidate) then
+				local spaced = true
+				for _, ag in agents do
+					if ag.state ~= "Dead" and (ag.homePos - candidate).Magnitude < b.minSpacing then
+						spaced = false
+						break
+					end
 				end
-			end
-			if spaced then
-				return candidate, rng:NextNumber(0, 360)
+				if spaced then
+					return candidate, rng:NextNumber(0, 360)
+				end
 			end
 		end
 	end
-	return Vector3.new(rng:NextNumber(b.minX + 6, b.maxX - 6), b.groundY, rng:NextNumber(b.minZ + 6, b.maxZ - 6)), rng:NextNumber(0, 360)
+	local fallbackY = PrairieTerrainBuilder.SampleWalkableGround(112, 4) or 4.0
+	return Vector3.new(112 + rng:NextNumber(-8, 8), fallbackY + 3.0, 4 + rng:NextNumber(-8, 8)), rng:NextNumber(0, 360)
 end
 
 local function buildTrainingDummy(pos: Vector3, index: number)
@@ -796,14 +827,19 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			setEnemyAnim(agent.model, "Thief_Idle", 1.15, true)
 			return
 		end
-		-- Gentle random patrol inside Bandit Meadows (strictly never enters Safe Zone!)
+		-- Gentle random patrol across Great Prairie hills (elevation-aware, never walks into Safe Zone or water!)
 		if now >= agent.nextWanderAt then
 			agent.nextWanderAt = now + rng:NextNumber(3.5, 7.0)
 			local ang = rng:NextNumber(0, math.pi * 2)
 			local dist = rng:NextNumber(5, 13)
-			local cand = agent.homePos + Vector3.new(math.cos(ang) * dist, 0, math.sin(ang) * dist)
-			if cand.X >= WorldZones.BanditSpawnBounds.minX - 6 and not WorldZones.IsSafePosition(cand) then
-				hum:MoveTo(cand)
+			local cx = agent.homePos.X + math.cos(ang) * dist
+			local cz = agent.homePos.Z + math.sin(ang) * dist
+			local gy = PrairieTerrainBuilder.SampleWalkableGround(cx, cz)
+			if gy and gy >= 3.5 and gy <= 14.5 and math.abs(gy - (root.Position.Y - 3.0)) <= 5.0 then
+				local cand = Vector3.new(cx, gy + 3.0, cz)
+				if cand.X >= WorldZones.BanditSpawnBounds.minX - 6 and not WorldZones.IsSafePosition(cand) then
+					hum:MoveTo(cand)
+				end
 			end
 		end
 		return
@@ -812,7 +848,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 	-- Chase state
 	if agent.state == "Chase" then
 		local distFromHome = (root.Position - agent.homePos).Magnitude
-		if not targetRoot or distFromHome > agent.def.leashRange or WorldZones.IsSafePosition(targetRoot.Position) or root.Position.X < 54 then
+		if not targetRoot or distFromHome > agent.def.leashRange or WorldZones.IsSafePosition(targetRoot.Position) or root.Position.X < 56 then
 			releaseToken(agent)
 			agent.target = nil
 			setEnemyState(agent, "Return")

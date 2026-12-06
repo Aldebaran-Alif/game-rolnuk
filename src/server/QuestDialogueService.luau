@@ -835,7 +835,7 @@ function QuestDialogueService.Start()
 				local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") else nil
 				if hrp and hrp:IsA("BasePart") and hrp.Position.X > (WorldZones.CaveBarrierX + 2.5) and hrp.Position.X < -185 then
 					plr:SetAttribute("ServerTeleported", true)
-					hrp.CFrame = CFrame.new(-230, 21.5, 3) * CFrame.Angles(0, math.rad(90), 0)
+					hrp.CFrame = CFrame.new(-230, WorldZones.CaveRoom5FloorY + 2.5, 3) * CFrame.Angles(0, math.rad(90), 0)
 					rewardNotify:FireClient(plr, "Quest", { text = "Speak with Elder-ton by the campfire first!" })
 				end
 			end

@@ -323,8 +323,7 @@ function QuestHudController.Start()
 	local function syncCaveBarrier(animate: boolean)
 		if not (cachedBarrier and cachedBarrier.Parent) then
 			local world = workspace:FindFirstChild("HavenbrookWorld")
-			local cave = if world then world:FindFirstChild("EchoingGrottoCave") else nil
-			local found = if cave then cave:FindFirstChild("CaveExitBarrier") else nil
+			local found = if world then world:FindFirstChild("CaveExitBarrier", true) else nil
 			cachedBarrier = if found and found:IsA("BasePart") then found else nil
 		end
 		local b = cachedBarrier
