@@ -220,40 +220,53 @@ local function makeCloseCircle(parent: Instance, zIndex: number): TextButton
 end
 
 -- ================================================================ R6 Silhouette Viewport Builder
-local FALLBACK_HAIR_TUFTS: { { any } } = {
-	-- Sculpted windswept adventurer hair silhouette (rounded crown + tapered side bangs & spikes)
-	{ Vector3.new(1.30, 0.44, 1.32), CFrame.new(-0.02, 2.02, 0.05) * CFrame.Angles(math.rad(6), 0, math.rad(5)), true },
-	{ Vector3.new(0.42, 0.56, 0.40), CFrame.new(-0.46, 2.18, 0.02) * CFrame.Angles(0, 0, math.rad(24)), false },
-	{ Vector3.new(0.46, 0.48, 0.42), CFrame.new(0.14, 2.22, 0.04) * CFrame.Angles(0, 0, math.rad(-14)), false },
-	{ Vector3.new(0.32, 0.68, 0.36), CFrame.new(-0.58, 1.72, -0.34) * CFrame.Angles(math.rad(-12), 0, math.rad(16)), false },
-	{ Vector3.new(0.30, 0.58, 0.34), CFrame.new(-0.18, 1.84, -0.52) * CFrame.Angles(math.rad(-22), 0, math.rad(8)), false },
-	{ Vector3.new(0.30, 0.62, 0.34), CFrame.new(0.58, 1.76, -0.28) * CFrame.Angles(math.rad(-10), 0, math.rad(-20)), false },
-	{ Vector3.new(0.34, 0.48, 0.36), CFrame.new(0.56, 2.04, 0.08) * CFrame.Angles(0, 0, math.rad(-32)), false },
+local NECK_PIVOT = Vector3.new(0, 1.02, 0)
+local HEAD_SCREEN_ANCHOR = Vector2.new(0.31, 0.56)
+
+type RigPartEntry = {
+	part: BasePart,
+	offset: CFrame,
 }
 
-local function attachFallbackHair(parentModel: Model)
-	for _, spec in FALLBACK_HAIR_TUFTS do
-		local hp = Instance.new("Part")
-		hp.Name = "WandererHair"
-		hp.Anchored = true
-		hp.CanCollide = false
-		hp.Material = Enum.Material.SmoothPlastic
-		hp.Color = PALETTE.SilhouetteHair
-		hp.Size = spec[1] :: Vector3
-		hp.CFrame = spec[2] :: CFrame
-		hp.TopSurface = Enum.SurfaceType.Smooth
-		hp.BottomSurface = Enum.SurfaceType.Smooth
-		if spec[3] == true then
-			local m = Instance.new("SpecialMesh")
-			m.MeshType = Enum.MeshType.Sphere
-			m.Scale = Vector3.new(1.08, 1.15, 1.08)
-			m.Parent = hp
-		end
-		hp.Parent = parentModel
-	end
+type SilhouetteRigData = {
+	model: Model,
+	headEntries: { RigPartEntry },
+	bodyEntries: { RigPartEntry },
+}
+
+-- Computes neck-local rotation CFrame so character's front (-Z) turns toward a normalized screen point (x, y).
+-- Camera sits at -Z looking toward +Z, so screen-right is -X and screen-up is +Y.
+local function computeHeadLookCFrame(targetX: number, targetY: number): CFrame
+	local dx = math.clamp(targetX - HEAD_SCREEN_ANCHOR.X, -0.45, 0.55)
+	local dy = math.clamp(HEAD_SCREEN_ANCHOR.Y - targetY, -0.42, 0.42) -- positive = UP on screen
+
+	local lookTarget = NECK_PIVOT + Vector3.new(-dx * 8.2, dy * 6.8, -5.2)
+	local baseLook = CFrame.lookAt(NECK_PIVOT, lookTarget)
+	local lookRot = baseLook - baseLook.Position
+	-- Expressive Persona-style tilt: slightly lean head back when looking up at PLAY, dip forward for LORE
+	local rollRad = math.rad(math.clamp(-dy * 26, -11, 11))
+	return lookRot * CFrame.Angles(0, 0, rollRad)
 end
 
-local function buildFallbackR6Silhouette(worldModel: WorldModel): Model
+local HEAD_ATTACHMENT_NAMES: { [string]: boolean } = {
+	HatAttachment = true,
+	HairAttachment = true,
+	FaceFrontAttachment = true,
+	FaceCenterAttachment = true,
+	NeckAttachment = true,
+}
+
+local function isHeadAccessoryPart(part: BasePart, origTorsoCF: CFrame): boolean
+	for _, ch in part:GetChildren() do
+		if ch:IsA("Attachment") and HEAD_ATTACHMENT_NAMES[ch.Name] then
+			return true
+		end
+	end
+	local relY = origTorsoCF:PointToObjectSpace(part.Position).Y
+	return relY > 0.65
+end
+
+local function buildFallbackR6Silhouette(worldModel: WorldModel): SilhouetteRigData
 	local rig = Instance.new("Model")
 	rig.Name = "SilhouetteRig"
 
@@ -279,27 +292,38 @@ local function buildFallbackR6Silhouette(worldModel: WorldModel): Model
 	hm.Scale = Vector3.new(1.22, 1.22, 1.22)
 	hm.Parent = head
 
-	attachFallbackHair(rig)
-	part("Right Arm", Vector3.new(0.98, 2, 1), CFrame.new(1.52, 0, 0), PALETTE.SilhouetteBody)
-	part("Left Arm", Vector3.new(0.98, 2, 1), CFrame.new(-1.52, 0, 0), PALETTE.SilhouetteBody)
-	part("Right Leg", Vector3.new(1, 2, 1), CFrame.new(0.5, -2, 0), PALETTE.SilhouetteBody)
-	part("Left Leg", Vector3.new(1, 2, 1), CFrame.new(-0.5, -2, 0), PALETTE.SilhouetteBody)
+	local rArm = part("Right Arm", Vector3.new(0.98, 2, 1), CFrame.new(1.52, 0, 0), PALETTE.SilhouetteBody)
+	local lArm = part("Left Arm", Vector3.new(0.98, 2, 1), CFrame.new(-1.52, 0, 0), PALETTE.SilhouetteBody)
+	local rLeg = part("Right Leg", Vector3.new(1, 2, 1), CFrame.new(0.5, -2, 0), PALETTE.SilhouetteBody)
+	local lLeg = part("Left Leg", Vector3.new(1, 2, 1), CFrame.new(-0.5, -2, 0), PALETTE.SilhouetteBody)
+
+	local neckCF = CFrame.new(NECK_PIVOT)
+	local headEntries: { RigPartEntry } = {
+		{ part = head, offset = neckCF:ToObjectSpace(head.CFrame) },
+	}
+	local bodyEntries: { RigPartEntry } = {
+		{ part = torso, offset = torso.CFrame },
+		{ part = rArm, offset = rArm.CFrame },
+		{ part = lArm, offset = lArm.CFrame },
+		{ part = rLeg, offset = rLeg.CFrame },
+		{ part = lLeg, offset = lLeg.CFrame },
+	}
 
 	rig.PrimaryPart = torso
 	rig.Parent = worldModel
-	return rig
+	return { model = rig, headEntries = headEntries, bodyEntries = bodyEntries }
 end
 
 local R6_CLEAN_OFFSETS: { [string]: CFrame } = {
 	Torso = CFrame.new(0, 0, 0),
-	Head = CFrame.new(0, 1.52, 0),
+	Head = CFrame.new(0, 1.56, 0),
 	["Right Arm"] = CFrame.new(1.52, 0, 0),
 	["Left Arm"] = CFrame.new(-1.52, 0, 0),
 	["Right Leg"] = CFrame.new(0.5, -2, 0),
 	["Left Leg"] = CFrame.new(-0.5, -2, 0),
 }
 
-local function populateAvatarSilhouette(worldModel: WorldModel, character: Model?): Model
+local function populateAvatarSilhouette(worldModel: WorldModel, character: Model?): SilhouetteRigData
 	worldModel:ClearAllChildren()
 	if not character then
 		return buildFallbackR6Silhouette(worldModel)
@@ -331,13 +355,13 @@ local function populateAvatarSilhouette(worldModel: WorldModel, character: Model
 	local origHeadCF = cloneHead.CFrame
 	local origTorsoCF = cloneTorso.CFrame
 
-	-- Strip runtime scripts/sounds/decals/tools/joints and tint into a flat cel-shaded R6 silhouette
+	-- Strip runtime scripts/sounds/decals/tools/joints; keep real Head FileMesh & Accessories intact
 	for _, desc in cloned:GetDescendants() do
 		if desc:IsA("BaseScript") or desc:IsA("Sound") or desc:IsA("Decal") or desc:IsA("Texture")
 			or desc:IsA("BillboardGui") or desc:IsA("ParticleEmitter") or desc:IsA("Trail")
 			or desc:IsA("Humanoid") or desc:IsA("Tool") or desc:IsA("Shirt") or desc:IsA("Pants")
 			or desc:IsA("ShirtGraphic") or desc:IsA("BodyColors") or desc:IsA("Highlight")
-			or desc:IsA("JointInstance")
+			or desc:IsA("JointInstance") or desc:IsA("SurfaceAppearance")
 		then
 			desc:Destroy()
 		elseif desc:IsA("SpecialMesh") then
@@ -347,9 +371,11 @@ local function populateAvatarSilhouette(worldModel: WorldModel, character: Model
 		end
 	end
 
-	-- Snap standard R6 limbs to a crisp standing silhouette (never mid-idle arm flare)
-	-- and keep hair/hat Accessories aligned cleanly to the upright Head
-	local hasHeadAccessory = false
+	-- Snap standard R6 limbs upright and partition parts into Head rig (pivots at Neck) vs Body rig
+	local neckCF = CFrame.new(NECK_PIVOT)
+	local headEntries: { RigPartEntry } = {}
+	local bodyEntries: { RigPartEntry } = {}
+
 	for _, desc in cloned:GetDescendants() do
 		if desc:IsA("BasePart") then
 			if desc.Name == "HumanoidRootPart" then
@@ -361,28 +387,39 @@ local function populateAvatarSilhouette(worldModel: WorldModel, character: Model
 				local cleanCF = R6_CLEAN_OFFSETS[desc.Name]
 				if cleanCF then
 					desc.CFrame = cleanCF
-					desc.Color = if desc.Name == "Head" then PALETTE.SilhouetteHead else PALETTE.SilhouetteBody
+					if desc.Name == "Head" then
+						desc.Color = PALETTE.SilhouetteHead
+						table.insert(headEntries, { part = desc, offset = neckCF:ToObjectSpace(cleanCF) })
+					else
+						desc.Color = PALETTE.SilhouetteBody
+						table.insert(bodyEntries, { part = desc, offset = cleanCF })
+					end
 				elseif desc:FindFirstAncestorOfClass("Accessory") then
-					hasHeadAccessory = true
-					local relToHead = origHeadCF:ToObjectSpace(desc.CFrame)
-					desc.CFrame = R6_CLEAN_OFFSETS.Head * relToHead
-					desc.Color = PALETTE.SilhouetteHair
+					if isHeadAccessoryPart(desc, origTorsoCF) then
+						local relToHead = origHeadCF:ToObjectSpace(desc.CFrame)
+						local placedCF = R6_CLEAN_OFFSETS.Head * relToHead
+						desc.CFrame = placedCF
+						desc.Color = PALETTE.SilhouetteHair
+						table.insert(headEntries, { part = desc, offset = neckCF:ToObjectSpace(placedCF) })
+					else
+						local placedCF = origTorsoCF:ToObjectSpace(desc.CFrame)
+						desc.CFrame = placedCF
+						desc.Color = PALETTE.SilhouetteBody
+						table.insert(bodyEntries, { part = desc, offset = placedCF })
+					end
 				else
-					desc.CFrame = origTorsoCF:ToObjectSpace(desc.CFrame)
+					local placedCF = origTorsoCF:ToObjectSpace(desc.CFrame)
+					desc.CFrame = placedCF
 					desc.Color = PALETTE.SilhouetteBody
+					table.insert(bodyEntries, { part = desc, offset = placedCF })
 				end
 			end
 		end
 	end
 
-	-- If Studio avatar hasn't loaded hair accessories yet, add windswept wanderer hair silhouette
-	if not hasHeadAccessory then
-		attachFallbackHair(cloned)
-	end
-
 	cloned.PrimaryPart = cloneTorso
 	cloned.Parent = worldModel
-	return cloned
+	return { model = cloned, headEntries = headEntries, bodyEntries = bodyEntries }
 end
 
 -- ================================================================ Main Controller
@@ -543,15 +580,16 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		ribbonTrimSegs[i] = tr
 	end
 
-	-- Left Foreground: Flat Cel-Shaded R6 Character Silhouette ViewportFrame (no specular glare)
+	-- Left Foreground: Stylized Cel-Shaded R6 Character Silhouette ViewportFrame (soft twilight rim light)
 	local silhouetteVP = Instance.new("ViewportFrame")
 	silhouetteVP.Name = "CharacterSilhouette"
 	silhouetteVP.AnchorPoint = Vector2.new(0.5, 1)
 	silhouetteVP.Position = UDim2.fromScale(0.31, 1.03)
 	silhouetteVP.Size = UDim2.fromScale(0.34, 0.74)
 	silhouetteVP.BackgroundTransparency = 1
-	silhouetteVP.Ambient = Color3.new(1, 1, 1)
-	silhouetteVP.LightColor = Color3.new(0, 0, 0)
+	silhouetteVP.Ambient = Color3.fromRGB(195, 210, 236)
+	silhouetteVP.LightColor = Color3.fromRGB(110, 154, 224)
+	silhouetteVP.LightDirection = Vector3.new(0.85, -0.25, 0.45)
 	silhouetteVP.ZIndex = 6
 	silhouetteVP.Parent = titleGui
 
@@ -564,35 +602,58 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	vpCam.Parent = silhouetteVP
 	silhouetteVP.CurrentCamera = vpCam
 
+	local activeRig: SilhouetteRigData = buildFallbackR6Silhouette(vpWorld)
+	local curHeadRotCF: CFrame = computeHeadLookCFrame(MENU_SPECS[1].posX, MENU_SPECS[1].posY)
+	local curBodyYaw = 0
+
 	local accRefreshPending = false
 	local function refreshSilhouette(char: Model?)
-		populateAvatarSilhouette(vpWorld, char)
+		activeRig = populateAvatarSilhouette(vpWorld, char)
 	end
-	local function watchCharacterAccessories(char: Model)
-		refreshSilhouette(char)
-		char.ChildAdded:Connect(function(ch: Instance)
-			if ch:IsA("Accessory") and titleGui.Enabled and not accRefreshPending then
-				accRefreshPending = true
-				task.delay(0.2, function()
-					accRefreshPending = false
-					if titleGui.Enabled and char.Parent then
-						refreshSilhouette(char)
-					end
-				end)
+	local function scheduleSilhouetteRefresh(char: Model)
+		if not titleGui.Enabled or accRefreshPending then
+			return
+		end
+		accRefreshPending = true
+		task.delay(0.18, function()
+			accRefreshPending = false
+			if titleGui.Enabled and char.Parent then
+				refreshSilhouette(char)
 			end
 		end)
 	end
+	local function watchCharacterAppearance(char: Model)
+		refreshSilhouette(char)
+		char.ChildAdded:Connect(function(ch: Instance)
+			if ch:IsA("Accessory") or ch.Name == "Head" then
+				scheduleSilhouetteRefresh(char)
+			end
+		end)
+		local headInst = char:FindFirstChild("Head")
+		if headInst then
+			headInst.ChildAdded:Connect(function(sub: Instance)
+				if sub:IsA("DataModelMesh") then
+					scheduleSilhouetteRefresh(char)
+				end
+			end)
+		end
+	end
 	if LocalPlayer.Character then
-		watchCharacterAccessories(LocalPlayer.Character)
+		watchCharacterAppearance(LocalPlayer.Character)
 	else
 		refreshSilhouette(nil)
 	end
 	LocalPlayer.CharacterAdded:Connect(function(char: Model)
-		task.delay(0.25, function()
+		task.delay(0.2, function()
 			if titleGui.Enabled then
-				watchCharacterAccessories(char)
+				watchCharacterAppearance(char)
 			end
 		end)
+	end)
+	LocalPlayer.CharacterAppearanceLoaded:Connect(function(char: Model)
+		if titleGui.Enabled then
+			scheduleSilhouetteRefresh(char)
+		end
 	end)
 
 	-- Safe-area HUD overlay for brand title, curved menu arc, and bottom-left info
@@ -1528,11 +1589,39 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		subtitleTag.Position = UDim2.new(selRow.spec.posX, subOffsetX, curRibbonY, 0)
 		subtitleTag.Rotation = selRow.spec.rotDeg * 0.35
 
-		-- 4. Subtle silhouette breathing & gaze shift toward hovered item
+		-- 4. Animate R6 Head (neck-pivoted) & subtle upper-body turn to look directly at active menu item / cursor
 		local breathY = if reduced then 0 else math.sin(animTime * 1.5) * 0.04
-		local targetYaw = math.rad((selectedIndex - 3) * 3.5)
-		local camPos = Vector3.new(0.22 + math.sin(targetYaw) * 0.35, 0.58 + breathY, -8.3)
-		vpCam.CFrame = CFrame.lookAt(camPos, Vector3.new(0, 0.48 + (curRibbonY - 0.5) * 0.16, 0))
+		local goalX = targetSpec.posX
+		local goalY = targetSpec.posY
+		if openDrawer == "None" and not settingsOpen and UserInputService.MouseEnabled then
+			local mPos = UserInputService:GetMouseLocation()
+			if mPos.X > 0 and mPos.Y > 0 and mPos.X < vw and mPos.Y < vh then
+				local mx = mPos.X / vw
+				local my = mPos.Y / vh
+				-- Blend softly toward live cursor while staying anchored to the hovered/selected menu label
+				goalX = goalX * 0.78 + mx * 0.22
+				goalY = goalY * 0.72 + my * 0.28
+			end
+		end
+
+		local targetHeadRot = computeHeadLookCFrame(goalX, goalY)
+		local headAlpha = if reduced then 1 else (1 - math.exp(-12 * math.min(dt, 0.05)))
+		curHeadRotCF = curHeadRotCF:Lerp(targetHeadRot, headAlpha)
+
+		local targetBodyYaw = math.rad(math.clamp((goalX - HEAD_SCREEN_ANCHOR.X) * 26, -10, 14))
+		curBodyYaw += (targetBodyYaw - curBodyYaw) * headAlpha
+		local bodyCF = CFrame.new(0, breathY, 0) * CFrame.Angles(0, curBodyYaw, 0)
+
+		for _, entry in activeRig.bodyEntries do
+			entry.part.CFrame = bodyCF * entry.offset
+		end
+		local neckWorldCF = bodyCF * CFrame.new(NECK_PIVOT) * curHeadRotCF
+		for _, entry in activeRig.headEntries do
+			entry.part.CFrame = neckWorldCF * entry.offset
+		end
+
+		local camPos = Vector3.new(0.22, 0.58 + breathY * 0.35, -8.3)
+		vpCam.CFrame = CFrame.lookAt(camPos, Vector3.new(0, 0.48 + (curRibbonY - 0.5) * 0.08, 0))
 	end
 
 	local function stopMenuAnim()
@@ -1677,5 +1766,11 @@ end
 assert(#MENU_SPECS == 5, "Expected 5 main menu arc items")
 assert(smoothStep(0, 1, 0) == 0 and smoothStep(0, 1, 1) == 1 and smoothStep(0, 1, 0.5) == 0.5, "smoothStep invariant failed")
 assert((evalQuadBezier(Vector2.zero, Vector2.new(0.5, 1), Vector2.new(1, 0), 0.5) - Vector2.new(0.5, 0.5)).Magnitude < 1e-6, "Bezier invariant failed")
+do
+	local upRight = computeHeadLookCFrame(MENU_SPECS[1].posX, MENU_SPECS[1].posY).LookVector
+	local downRight = computeHeadLookCFrame(MENU_SPECS[5].posX, MENU_SPECS[5].posY).LookVector
+	assert(upRight.X < -0.2 and upRight.Y > 0.15, "Head look-up-right invariant failed for PLAY")
+	assert(downRight.X < -0.2 and downRight.Y < -0.15, "Head look-down-right invariant failed for LORE")
+end
 
 return TitleSaveController
