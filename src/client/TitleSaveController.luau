@@ -1,21 +1,30 @@
 --!strict
--- Pilgrammed-inspired Title Screen, 5 Save File Slots (File 1..5), Top-Left Utility Buttons,
+-- Pilgrammed-inspired Stylized Main Menu (curved arc navigation, dynamic undulating wave ribbon,
+-- live R6 character silhouette ViewportFrame, tilted serif logo + clickable splash text),
+-- integrated 5 Save File Slots (File 1..5), Controls/Credits drawers, Top-Left Utility Bar,
 -- and Settings Modal (Damage Numbers, Quest Guide Beam, Show DPS, Reduced Motion, Manual Save).
+-- Zero external asset IDs; single RenderStepped loop disconnected automatically once in-game.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 
 local LocalPlayer = Players.LocalPlayer
 local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
+local SANS_BASE = Font.fromEnum(Enum.Font.BuilderSans)
 local FONT_BOLD = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 local FONT_ITALIC = Font.new(SERIF_BASE.Family, Enum.FontWeight.Regular, Enum.FontStyle.Italic)
+local FONT_SANS_BOLD = Font.new(SANS_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
 local TitleSaveController = {}
 
+-- ================================================================ Types & Pilgrammed Tokens
 type SlotMeta = {
 	exists: boolean,
 	level: number?,
@@ -27,6 +36,105 @@ type SlotMeta = {
 	tutorialState: string?,
 }
 
+type MenuId = "Play" | "Files" | "Settings" | "Controls" | "Credits"
+
+type MenuSpec = {
+	id: MenuId,
+	label: string,
+	subtitle: string,
+	posX: number, -- normalized 0..1 on viewport
+	posY: number,
+	rotDeg: number,
+	accent: Color3,
+}
+
+type MenuRow = {
+	spec: MenuSpec,
+	btn: TextButton,
+	scaleObj: UIScale,
+	mainLbl: TextLabel,
+	shadowLbl: TextLabel,
+	stroke: UIStroke,
+	curScale: number,
+	curShiftX: number,
+}
+
+local PALETTE = table.freeze({
+	BgTop = Color3.fromRGB(32, 62, 118),
+	BgMid = Color3.fromRGB(18, 36, 76),
+	BgBot = Color3.fromRGB(11, 21, 46),
+	SweepDark = Color3.fromRGB(24, 54, 114),
+	SweepMid = Color3.fromRGB(52, 108, 198),
+	SweepTrim = Color3.fromRGB(242, 236, 218),
+	InkSurface = Color3.fromRGB(14, 13, 16),
+	InkSlot = Color3.fromRGB(24, 24, 30),
+	InkSlotActive = Color3.fromRGB(40, 48, 72),
+	InkWhite = Color3.fromRGB(250, 246, 234),
+	SplashYellow = Color3.fromRGB(245, 228, 0),
+	CloseCoral = Color3.fromRGB(255, 92, 108),
+	SilhouetteBody = Color3.fromRGB(12, 24, 48),
+	SilhouetteHead = Color3.fromRGB(24, 48, 92),
+	SilhouetteHair = Color3.fromRGB(16, 32, 64),
+})
+
+local MENU_SPECS: { MenuSpec } = {
+	{
+		id = "Play",
+		label = "PLAY",
+		subtitle = "BEGIN PILGRIMAGE",
+		posX = 0.65,
+		posY = 0.25,
+		rotDeg = -15,
+		accent = Color3.fromRGB(222, 184, 78), -- Pilgrammed Gold
+	},
+	{
+		id = "Files",
+		label = "FILES",
+		subtitle = "SAVE SLOTS 1 - 5",
+		posX = 0.685,
+		posY = 0.375,
+		rotDeg = -7,
+		accent = Color3.fromRGB(78, 152, 255), -- Pilgrammed Mana Blue
+	},
+	{
+		id = "Settings",
+		label = "SETTINGS",
+		subtitle = "COMFORT & DISPLAY",
+		posX = 0.705,
+		posY = 0.50,
+		rotDeg = 1,
+		accent = Color3.fromRGB(78, 214, 162), -- Pilgrammed Soul Mint
+	},
+	{
+		id = "Controls",
+		label = "CONTROLS",
+		subtitle = "COMBAT & MOVES",
+		posX = 0.69,
+		posY = 0.625,
+		rotDeg = 9,
+		accent = Color3.fromRGB(232, 130, 48), -- Pilgrammed Strength Ember
+	},
+	{
+		id = "Credits",
+		label = "LORE",
+		subtitle = "HAVENBROOK CHRONICLE",
+		posX = 0.655,
+		posY = 0.745,
+		rotDeg = 16,
+		accent = Color3.fromRGB(150, 174, 218), -- Moonlight Silver
+	},
+}
+
+local SPLASH_TEXTS: { string } = {
+	"Parry everything, fear nothing!",
+	"Press C mid-air to crash the earth!",
+	"Bank your Gold before the Thieves do!",
+	"Now with 100% pure R6 energy!",
+	"Elder-ton is still waiting in the grotto...",
+	"Tip: F to Parry, Q to Roll or Dive!",
+}
+
+-- ================================================================ Pure Helpers
 local function formatPlayTime(sec: number): string
 	local s = math.max(0, math.floor(sec))
 	local h = math.floor(s / 3600)
@@ -48,6 +156,27 @@ local function formatUnixDate(ts: number?): string
 	return if ok and typeof(formatted) == "string" then formatted else "Saved"
 end
 
+local function evalQuadBezier(p0: Vector2, p1: Vector2, p2: Vector2, t: number): Vector2
+	local u = 1 - t
+	return p0 * (u * u) + p1 * (2 * u * t) + p2 * (t * t)
+end
+
+-- Smooth cosine S-curve transition from leftY to rightY across [x0, x1]
+local function smoothStep(edge0: number, edge1: number, x: number): number
+	local t = math.clamp((x - edge0) / (edge1 - edge0), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function positionRibbonSegment(seg: Frame, a: Vector2, b: Vector2, thickness: number)
+	local diff = b - a
+	local len = diff.Magnitude
+	local mid = (a + b) * 0.5
+	local overlap = math.max(6, thickness * 0.36)
+	seg.Position = UDim2.fromOffset(mid.X, mid.Y)
+	seg.Size = UDim2.fromOffset(math.max(2, len + overlap), thickness)
+	seg.Rotation = math.deg(math.atan2(diff.Y, diff.X))
+end
+
 local function makeBorderedFrame(parent: Instance, name: string, bg: Color3, rimCol: Color3, rimThick: number): Frame
 	local f = Instance.new("Frame")
 	f.Name = name
@@ -63,6 +192,200 @@ local function makeBorderedFrame(parent: Instance, name: string, bg: Color3, rim
 	return f
 end
 
+local function makeCloseCircle(parent: Instance, zIndex: number): TextButton
+	local btn = Instance.new("TextButton")
+	btn.Name = "CloseBtn"
+	btn.AnchorPoint = Vector2.new(1, 0)
+	btn.Position = UDim2.new(1, -10, 0, 10)
+	btn.Size = UDim2.fromOffset(32, 32)
+	btn.BackgroundColor3 = PALETTE.CloseCoral
+	btn.BorderSizePixel = 0
+	btn.FontFace = FONT_BOLD
+	btn.TextSize = 16
+	btn.TextColor3 = Color3.fromRGB(16, 12, 16)
+	btn.Text = "X"
+	btn.ZIndex = zIndex
+	btn.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = btn
+
+	local rim = Instance.new("UIStroke")
+	rim.Color = Color3.new(0, 0, 0)
+	rim.Thickness = 2
+	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rim.Parent = btn
+	return btn
+end
+
+-- ================================================================ R6 Silhouette Viewport Builder
+local FALLBACK_HAIR_TUFTS: { { any } } = {
+	-- Sculpted windswept adventurer hair silhouette (rounded crown + tapered side bangs & spikes)
+	{ Vector3.new(1.30, 0.44, 1.32), CFrame.new(-0.02, 2.02, 0.05) * CFrame.Angles(math.rad(6), 0, math.rad(5)), true },
+	{ Vector3.new(0.42, 0.56, 0.40), CFrame.new(-0.46, 2.18, 0.02) * CFrame.Angles(0, 0, math.rad(24)), false },
+	{ Vector3.new(0.46, 0.48, 0.42), CFrame.new(0.14, 2.22, 0.04) * CFrame.Angles(0, 0, math.rad(-14)), false },
+	{ Vector3.new(0.32, 0.68, 0.36), CFrame.new(-0.58, 1.72, -0.34) * CFrame.Angles(math.rad(-12), 0, math.rad(16)), false },
+	{ Vector3.new(0.30, 0.58, 0.34), CFrame.new(-0.18, 1.84, -0.52) * CFrame.Angles(math.rad(-22), 0, math.rad(8)), false },
+	{ Vector3.new(0.30, 0.62, 0.34), CFrame.new(0.58, 1.76, -0.28) * CFrame.Angles(math.rad(-10), 0, math.rad(-20)), false },
+	{ Vector3.new(0.34, 0.48, 0.36), CFrame.new(0.56, 2.04, 0.08) * CFrame.Angles(0, 0, math.rad(-32)), false },
+}
+
+local function attachFallbackHair(parentModel: Model)
+	for _, spec in FALLBACK_HAIR_TUFTS do
+		local hp = Instance.new("Part")
+		hp.Name = "WandererHair"
+		hp.Anchored = true
+		hp.CanCollide = false
+		hp.Material = Enum.Material.SmoothPlastic
+		hp.Color = PALETTE.SilhouetteHair
+		hp.Size = spec[1] :: Vector3
+		hp.CFrame = spec[2] :: CFrame
+		hp.TopSurface = Enum.SurfaceType.Smooth
+		hp.BottomSurface = Enum.SurfaceType.Smooth
+		if spec[3] == true then
+			local m = Instance.new("SpecialMesh")
+			m.MeshType = Enum.MeshType.Sphere
+			m.Scale = Vector3.new(1.08, 1.15, 1.08)
+			m.Parent = hp
+		end
+		hp.Parent = parentModel
+	end
+end
+
+local function buildFallbackR6Silhouette(worldModel: WorldModel): Model
+	local rig = Instance.new("Model")
+	rig.Name = "SilhouetteRig"
+
+	local function part(name: string, size: Vector3, cf: CFrame, col: Color3): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = col
+		p.Size = size
+		p.CFrame = cf
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = rig
+		return p
+	end
+
+	local torso = part("Torso", Vector3.new(2, 2, 1), CFrame.new(0, 0, 0), PALETTE.SilhouetteBody)
+	local head = part("Head", Vector3.new(1.22, 1.22, 1.22), CFrame.new(0, 1.54, 0), PALETTE.SilhouetteHead)
+	local hm = Instance.new("SpecialMesh")
+	hm.MeshType = Enum.MeshType.Head
+	hm.Scale = Vector3.new(1.22, 1.22, 1.22)
+	hm.Parent = head
+
+	attachFallbackHair(rig)
+	part("Right Arm", Vector3.new(0.98, 2, 1), CFrame.new(1.52, 0, 0), PALETTE.SilhouetteBody)
+	part("Left Arm", Vector3.new(0.98, 2, 1), CFrame.new(-1.52, 0, 0), PALETTE.SilhouetteBody)
+	part("Right Leg", Vector3.new(1, 2, 1), CFrame.new(0.5, -2, 0), PALETTE.SilhouetteBody)
+	part("Left Leg", Vector3.new(1, 2, 1), CFrame.new(-0.5, -2, 0), PALETTE.SilhouetteBody)
+
+	rig.PrimaryPart = torso
+	rig.Parent = worldModel
+	return rig
+end
+
+local R6_CLEAN_OFFSETS: { [string]: CFrame } = {
+	Torso = CFrame.new(0, 0, 0),
+	Head = CFrame.new(0, 1.52, 0),
+	["Right Arm"] = CFrame.new(1.52, 0, 0),
+	["Left Arm"] = CFrame.new(-1.52, 0, 0),
+	["Right Leg"] = CFrame.new(0.5, -2, 0),
+	["Left Leg"] = CFrame.new(-0.5, -2, 0),
+}
+
+local function populateAvatarSilhouette(worldModel: WorldModel, character: Model?): Model
+	worldModel:ClearAllChildren()
+	if not character then
+		return buildFallbackR6Silhouette(worldModel)
+	end
+
+	local torsoInst = character:FindFirstChild("Torso")
+	local headInst = character:FindFirstChild("Head")
+	if not (torsoInst and torsoInst:IsA("BasePart") and headInst and headInst:IsA("BasePart")) then
+		return buildFallbackR6Silhouette(worldModel)
+	end
+
+	local prevArch = character.Archivable
+	character.Archivable = true
+	local ok, cloned = pcall(function()
+		return character:Clone()
+	end)
+	character.Archivable = prevArch
+	if not (ok and cloned and cloned:IsA("Model")) then
+		return buildFallbackR6Silhouette(worldModel)
+	end
+
+	local cloneTorso = cloned:FindFirstChild("Torso")
+	local cloneHead = cloned:FindFirstChild("Head")
+	if not (cloneTorso and cloneTorso:IsA("BasePart") and cloneHead and cloneHead:IsA("BasePart")) then
+		cloned:Destroy()
+		return buildFallbackR6Silhouette(worldModel)
+	end
+
+	local origHeadCF = cloneHead.CFrame
+	local origTorsoCF = cloneTorso.CFrame
+
+	-- Strip runtime scripts/sounds/decals/tools/joints and tint into a flat cel-shaded R6 silhouette
+	for _, desc in cloned:GetDescendants() do
+		if desc:IsA("BaseScript") or desc:IsA("Sound") or desc:IsA("Decal") or desc:IsA("Texture")
+			or desc:IsA("BillboardGui") or desc:IsA("ParticleEmitter") or desc:IsA("Trail")
+			or desc:IsA("Humanoid") or desc:IsA("Tool") or desc:IsA("Shirt") or desc:IsA("Pants")
+			or desc:IsA("ShirtGraphic") or desc:IsA("BodyColors") or desc:IsA("Highlight")
+			or desc:IsA("JointInstance")
+		then
+			desc:Destroy()
+		elseif desc:IsA("SpecialMesh") then
+			desc.TextureId = ""
+		elseif desc:IsA("MeshPart") then
+			desc.TextureID = ""
+		end
+	end
+
+	-- Snap standard R6 limbs to a crisp standing silhouette (never mid-idle arm flare)
+	-- and keep hair/hat Accessories aligned cleanly to the upright Head
+	local hasHeadAccessory = false
+	for _, desc in cloned:GetDescendants() do
+		if desc:IsA("BasePart") then
+			if desc.Name == "HumanoidRootPart" then
+				desc.Transparency = 1
+			else
+				desc.Anchored = true
+				desc.CanCollide = false
+				desc.Material = Enum.Material.SmoothPlastic
+				local cleanCF = R6_CLEAN_OFFSETS[desc.Name]
+				if cleanCF then
+					desc.CFrame = cleanCF
+					desc.Color = if desc.Name == "Head" then PALETTE.SilhouetteHead else PALETTE.SilhouetteBody
+				elseif desc:FindFirstAncestorOfClass("Accessory") then
+					hasHeadAccessory = true
+					local relToHead = origHeadCF:ToObjectSpace(desc.CFrame)
+					desc.CFrame = R6_CLEAN_OFFSETS.Head * relToHead
+					desc.Color = PALETTE.SilhouetteHair
+				else
+					desc.CFrame = origTorsoCF:ToObjectSpace(desc.CFrame)
+					desc.Color = PALETTE.SilhouetteBody
+				end
+			end
+		end
+	end
+
+	-- If Studio avatar hasn't loaded hair accessories yet, add windswept wanderer hair silhouette
+	if not hasHeadAccessory then
+		attachFallbackHair(cloned)
+	end
+
+	cloned.PrimaryPart = cloneTorso
+	cloned.Parent = worldModel
+	return cloned
+end
+
+-- ================================================================ Main Controller
 local started = false
 
 function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
@@ -83,7 +406,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		end
 	end
 
-	-- ================================================================ 1. Full-bleed Title & 5 Save Files Screen
+	-- ================================================================ 1. Stylized Main Menu ScreenGui
 	local titleGui = Instance.new("ScreenGui")
 	titleGui.Name = "PilgrammedTitleGui"
 	titleGui.ResetOnSpawn = false
@@ -93,10 +416,11 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	titleGui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	titleGui.Parent = playerGui
 
+	-- Full-bleed twilight ink click-shield backdrop (white base so UIGradient renders true colors)
 	local backdrop = Instance.new("TextButton")
 	backdrop.Name = "TitleBackdrop"
 	backdrop.Size = UDim2.fromScale(1, 1)
-	backdrop.BackgroundColor3 = Color3.fromRGB(16, 44, 118)
+	backdrop.BackgroundColor3 = Color3.new(1, 1, 1)
 	backdrop.BorderSizePixel = 0
 	backdrop.AutoButtonColor = false
 	backdrop.Text = ""
@@ -104,167 +428,635 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	backdrop.Parent = titleGui
 
 	local bgGrad = Instance.new("UIGradient")
-	bgGrad.Rotation = 128
+	bgGrad.Rotation = 124
 	bgGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 62, 152)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(12, 34, 92)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 18, 48)),
+		ColorSequenceKeypoint.new(0, PALETTE.BgTop),
+		ColorSequenceKeypoint.new(0.55, PALETTE.BgMid),
+		ColorSequenceKeypoint.new(1, PALETTE.BgBot),
 	})
 	bgGrad.Parent = backdrop
 
-	local centerPanel = Instance.new("Frame")
-	centerPanel.Name = "SaveSelectRoot"
-	centerPanel.AnchorPoint = Vector2.new(0.5, 0.5)
-	centerPanel.Position = UDim2.fromScale(0.5, 0.5)
-	centerPanel.Size = UDim2.fromOffset(700, 440)
-	centerPanel.BackgroundTransparency = 1
-	centerPanel.ZIndex = 2
-	centerPanel.Parent = titleGui
+	-- Subtle classic Pilgrammed faint grid overlay (homage to MENUPILGRAMMED.png)
+	local gridLayer = Instance.new("Frame")
+	gridLayer.Name = "PilgrammedGrid"
+	gridLayer.Size = UDim2.fromScale(1, 1)
+	gridLayer.BackgroundTransparency = 1
+	gridLayer.ZIndex = 2
+	gridLayer.Parent = backdrop
+	for i = 1, 11 do
+		local vLine = Instance.new("Frame")
+		vLine.Position = UDim2.fromScale(i / 12, 0)
+		vLine.Size = UDim2.new(0, 1, 1, 0)
+		vLine.BackgroundColor3 = PALETTE.InkWhite
+		vLine.BackgroundTransparency = 0.95
+		vLine.BorderSizePixel = 0
+		vLine.Parent = gridLayer
+	end
+	for j = 1, 6 do
+		local hLine = Instance.new("Frame")
+		hLine.Position = UDim2.fromScale(0, j / 7)
+		hLine.Size = UDim2.new(1, 0, 0, 1)
+		hLine.BackgroundColor3 = PALETTE.InkWhite
+		hLine.BackgroundTransparency = 0.95
+		hLine.BorderSizePixel = 0
+		hLine.Parent = gridLayer
+	end
 
-	local titleScale = Instance.new("UIScale")
-	titleScale.Scale = 1
-	titleScale.Parent = centerPanel
+	-- Top-left sweeping decorative curved ink arcs (3 layered bands like reference video)
+	local sweepLayer = Instance.new("Frame")
+	sweepLayer.Name = "TopLeftSweeps"
+	sweepLayer.Size = UDim2.fromScale(1, 1)
+	sweepLayer.BackgroundTransparency = 1
+	sweepLayer.ClipsDescendants = true
+	sweepLayer.ZIndex = 3
+	sweepLayer.Parent = backdrop
 
-	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Name = "GameTitle"
-	titleLbl.Position = UDim2.fromOffset(0, 0)
-	titleLbl.Size = UDim2.new(1, 0, 0, 52)
-	titleLbl.BackgroundTransparency = 1
-	titleLbl.FontFace = FONT_BOLD
-	titleLbl.TextSize = 44
-	titleLbl.TextColor3 = Color3.fromRGB(255, 246, 214)
-	titleLbl.Text = "HAVENBROOK"
-	titleLbl.ZIndex = 3
-	titleLbl.Parent = centerPanel
+	local SWEEP_SEGS = 12
+	type SweepBand = {
+		segs: { Frame },
+		p0: Vector2,
+		p1: Vector2,
+		p2: Vector2,
+		thickRatio: number,
+	}
+	local sweepBands: { SweepBand } = {}
+	local function addSweepBand(name: string, color: Color3, p0: Vector2, p1: Vector2, p2: Vector2, thickRatio: number, z: number)
+		local segs: { Frame } = table.create(SWEEP_SEGS)
+		for i = 1, SWEEP_SEGS do
+			local f = Instance.new("Frame")
+			f.Name = name .. "_" .. tostring(i)
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.BackgroundColor3 = color
+			f.BorderSizePixel = 0
+			f.ZIndex = z
+			f.Parent = sweepLayer
+			segs[i] = f
+		end
+		table.insert(sweepBands, { segs = segs, p0 = p0, p1 = p1, p2 = p2, thickRatio = thickRatio })
+	end
 
-	local titleStroke = Instance.new("UIStroke")
-	titleStroke.Color = Color3.fromRGB(8, 12, 26)
-	titleStroke.Thickness = 3.2
-	titleStroke.Parent = titleLbl
+	addSweepBand("SweepDark", PALETTE.SweepDark, Vector2.new(0.22, 0.66), Vector2.new(0.26, 0.14), Vector2.new(0.62, -0.18), 0.16, 3)
+	addSweepBand("SweepMid", PALETTE.SweepMid, Vector2.new(0.19, 0.64), Vector2.new(0.23, 0.10), Vector2.new(0.56, -0.18), 0.085, 4)
+	addSweepBand("SweepTrim", PALETTE.SweepTrim, Vector2.new(0.17, 0.62), Vector2.new(0.21, 0.07), Vector2.new(0.51, -0.18), 0.020, 5)
 
-	local subLbl = Instance.new("TextLabel")
-	subLbl.Position = UDim2.fromOffset(0, 50)
-	subLbl.Size = UDim2.new(1, 0, 0, 22)
-	subLbl.BackgroundTransparency = 1
-	subLbl.FontFace = FONT_ITALIC
-	subLbl.TextSize = 15
-	subLbl.TextColor3 = Color3.fromRGB(190, 216, 255)
-	subLbl.Text = "Select a Save File to begin your adventure"
-	subLbl.ZIndex = 3
-	subLbl.Parent = centerPanel
+	-- Dynamic undulating selection ribbon sweeping behind the silhouette and bending into selected item
+	local ribbonLayer = Instance.new("Frame")
+	ribbonLayer.Name = "SelectionRibbon"
+	ribbonLayer.Size = UDim2.fromScale(1, 1)
+	ribbonLayer.BackgroundTransparency = 1
+	ribbonLayer.ClipsDescendants = true
+	ribbonLayer.ZIndex = 4
+	ribbonLayer.Parent = backdrop
 
-	-- Left Column: 5 Save File Rows (File 1..5)
-	local filesCol = makeBorderedFrame(centerPanel, "FilesColumn", Color3.fromRGB(16, 16, 22), Color3.fromRGB(232, 232, 240), 1.8)
-	filesCol.Position = UDim2.fromOffset(0, 86)
-	filesCol.Size = UDim2.fromOffset(370, 344)
-	filesCol.BackgroundTransparency = 0.08
-	filesCol.ZIndex = 3
+	local RIBBON_SEGS = 26
+	local ribbonShadowSegs: { Frame } = table.create(RIBBON_SEGS)
+	local ribbonMainSegs: { Frame } = table.create(RIBBON_SEGS)
+	local ribbonTrimSegs: { Frame } = table.create(RIBBON_SEGS)
+	for i = 1, RIBBON_SEGS do
+		local sh = Instance.new("Frame")
+		sh.Name = "RibShadow_" .. tostring(i)
+		sh.AnchorPoint = Vector2.new(0.5, 0.5)
+		sh.BackgroundColor3 = Color3.fromRGB(5, 6, 12)
+		sh.BackgroundTransparency = 0.42
+		sh.BorderSizePixel = 0
+		sh.ZIndex = 4
+		sh.Parent = ribbonLayer
+		ribbonShadowSegs[i] = sh
 
-	local filesHeader = Instance.new("TextLabel")
-	filesHeader.Position = UDim2.fromOffset(14, 10)
-	filesHeader.Size = UDim2.new(1, -28, 0, 24)
-	filesHeader.BackgroundTransparency = 1
-	filesHeader.FontFace = FONT_BOLD
-	filesHeader.TextSize = 16
-	filesHeader.TextXAlignment = Enum.TextXAlignment.Left
-	filesHeader.TextColor3 = Color3.fromRGB(255, 228, 134)
-	filesHeader.Text = "SAVE FILES"
-	filesHeader.ZIndex = 4
-	filesHeader.Parent = filesCol
+		local mn = Instance.new("Frame")
+		mn.Name = "RibMain_" .. tostring(i)
+		mn.AnchorPoint = Vector2.new(0.5, 0.5)
+		mn.BackgroundColor3 = MENU_SPECS[1].accent
+		mn.BorderSizePixel = 0
+		mn.ZIndex = 5
+		mn.Parent = ribbonLayer
+		ribbonMainSegs[i] = mn
+
+		local tr = Instance.new("Frame")
+		tr.Name = "RibTrim_" .. tostring(i)
+		tr.AnchorPoint = Vector2.new(0.5, 0.5)
+		tr.BackgroundColor3 = PALETTE.InkWhite
+		tr.BackgroundTransparency = 0.35
+		tr.BorderSizePixel = 0
+		tr.ZIndex = 6
+		tr.Parent = ribbonLayer
+		ribbonTrimSegs[i] = tr
+	end
+
+	-- Left Foreground: Flat Cel-Shaded R6 Character Silhouette ViewportFrame (no specular glare)
+	local silhouetteVP = Instance.new("ViewportFrame")
+	silhouetteVP.Name = "CharacterSilhouette"
+	silhouetteVP.AnchorPoint = Vector2.new(0.5, 1)
+	silhouetteVP.Position = UDim2.fromScale(0.31, 1.03)
+	silhouetteVP.Size = UDim2.fromScale(0.34, 0.74)
+	silhouetteVP.BackgroundTransparency = 1
+	silhouetteVP.Ambient = Color3.new(1, 1, 1)
+	silhouetteVP.LightColor = Color3.new(0, 0, 0)
+	silhouetteVP.ZIndex = 6
+	silhouetteVP.Parent = titleGui
+
+	local vpWorld = Instance.new("WorldModel")
+	vpWorld.Parent = silhouetteVP
+
+	local vpCam = Instance.new("Camera")
+	vpCam.FieldOfView = 30
+	vpCam.CFrame = CFrame.lookAt(Vector3.new(0.22, 0.58, -8.3), Vector3.new(0, 0.48, 0))
+	vpCam.Parent = silhouetteVP
+	silhouetteVP.CurrentCamera = vpCam
+
+	local accRefreshPending = false
+	local function refreshSilhouette(char: Model?)
+		populateAvatarSilhouette(vpWorld, char)
+	end
+	local function watchCharacterAccessories(char: Model)
+		refreshSilhouette(char)
+		char.ChildAdded:Connect(function(ch: Instance)
+			if ch:IsA("Accessory") and titleGui.Enabled and not accRefreshPending then
+				accRefreshPending = true
+				task.delay(0.2, function()
+					accRefreshPending = false
+					if titleGui.Enabled and char.Parent then
+						refreshSilhouette(char)
+					end
+				end)
+			end
+		end)
+	end
+	if LocalPlayer.Character then
+		watchCharacterAccessories(LocalPlayer.Character)
+	else
+		refreshSilhouette(nil)
+	end
+	LocalPlayer.CharacterAdded:Connect(function(char: Model)
+		task.delay(0.25, function()
+			if titleGui.Enabled then
+				watchCharacterAccessories(char)
+			end
+		end)
+	end)
+
+	-- Safe-area HUD overlay for brand title, curved menu arc, and bottom-left info
+	local menuStage = Instance.new("Frame")
+	menuStage.Name = "MenuStage"
+	menuStage.Size = UDim2.fromScale(1, 1)
+	menuStage.BackgroundTransparency = 1
+	menuStage.ZIndex = 8
+	menuStage.Parent = titleGui
+
+	-- Top-Left Pilgrammed Tilted Brand Logo + Clickable Splash Text (respects TopbarInset)
+	local brandFrame = Instance.new("Frame")
+	brandFrame.Name = "BrandHeader"
+	brandFrame.Position = UDim2.fromOffset(28, 56)
+	brandFrame.Size = UDim2.fromOffset(320, 78)
+	brandFrame.BackgroundTransparency = 1
+	brandFrame.Rotation = -4
+	brandFrame.ZIndex = 9
+	brandFrame.Parent = menuStage
+
+	local brandTitle = Instance.new("TextLabel")
+	brandTitle.Name = "TitleText"
+	brandTitle.Size = UDim2.new(1, 0, 0, 40)
+	brandTitle.BackgroundTransparency = 1
+	brandTitle.FontFace = FONT_BOLD
+	brandTitle.TextSize = 34
+	brandTitle.TextXAlignment = Enum.TextXAlignment.Left
+	brandTitle.TextColor3 = PALETTE.InkWhite
+	brandTitle.Text = "HAVENBROOK"
+	brandTitle.ZIndex = 10
+	brandTitle.Parent = brandFrame
+	local btStroke = Instance.new("UIStroke")
+	btStroke.Color = Color3.new(0, 0, 0)
+	btStroke.Thickness = 2.8
+	btStroke.Parent = brandTitle
+
+	local brandRule = Instance.new("Frame")
+	brandRule.Position = UDim2.fromOffset(0, 41)
+	brandRule.Size = UDim2.fromOffset(230, 2)
+	brandRule.BackgroundColor3 = PALETTE.InkWhite
+	brandRule.BorderSizePixel = 0
+	brandRule.ZIndex = 10
+	brandRule.Parent = brandFrame
+
+	local splashIndex = math.random(1, #SPLASH_TEXTS)
+	local splashBtn = Instance.new("TextButton")
+	splashBtn.Name = "SplashTextBtn"
+	splashBtn.Position = UDim2.fromOffset(4, 46)
+	splashBtn.Size = UDim2.new(1, 40, 0, 26)
+	splashBtn.BackgroundTransparency = 1
+	splashBtn.AutoButtonColor = false
+	splashBtn.FontFace = FONT_ITALIC
+	splashBtn.TextSize = 14
+	splashBtn.TextXAlignment = Enum.TextXAlignment.Left
+	splashBtn.TextColor3 = PALETTE.SplashYellow
+	splashBtn.Text = SPLASH_TEXTS[splashIndex]
+	splashBtn.ZIndex = 10
+	splashBtn.Parent = brandFrame
+	local spStroke = Instance.new("UIStroke")
+	spStroke.Color = Color3.new(0, 0, 0)
+	spStroke.Thickness = 1.6
+	spStroke.Parent = splashBtn
+
+	splashBtn.Activated:Connect(function()
+		splashIndex = (splashIndex % #SPLASH_TEXTS) + 1
+		splashBtn.Text = SPLASH_TEXTS[splashIndex]
+	end)
+
+	-- Bottom-Left Active File Badge & Keybind Footer (matches reference bottom-left signature)
+	local footerFrame = Instance.new("Frame")
+	footerFrame.Name = "MenuFooter"
+	footerFrame.AnchorPoint = Vector2.new(0, 1)
+	footerFrame.Position = UDim2.new(0, 24, 1, -18)
+	footerFrame.Size = UDim2.fromOffset(360, 44)
+	footerFrame.BackgroundTransparency = 1
+	footerFrame.ZIndex = 9
+	footerFrame.Parent = menuStage
+
+	local activeSlotBadge = Instance.new("TextLabel")
+	activeSlotBadge.Size = UDim2.new(1, 0, 0, 22)
+	activeSlotBadge.BackgroundTransparency = 1
+	activeSlotBadge.FontFace = FONT_BOLD
+	activeSlotBadge.TextSize = 16
+	activeSlotBadge.TextXAlignment = Enum.TextXAlignment.Left
+	activeSlotBadge.TextColor3 = PALETTE.InkWhite
+	activeSlotBadge.Text = "File 1  •  Loading..."
+	activeSlotBadge.ZIndex = 10
+	activeSlotBadge.Parent = footerFrame
+	local asStroke = Instance.new("UIStroke")
+	asStroke.Color = Color3.new(0, 0, 0)
+	asStroke.Thickness = 1.8
+	asStroke.Parent = activeSlotBadge
+
+	local footerHint = Instance.new("TextLabel")
+	footerHint.Position = UDim2.fromOffset(0, 23)
+	footerHint.Size = UDim2.new(1, 0, 0, 18)
+	footerHint.BackgroundTransparency = 1
+	footerHint.FontFace = FONT_SANS_BOLD
+	footerHint.TextSize = 12
+	footerHint.TextXAlignment = Enum.TextXAlignment.Left
+	footerHint.TextColor3 = Color3.fromRGB(184, 206, 238)
+	footerHint.Text = "HAVENBROOK  /  [W/S] SELECT  •  [ENTER] CONFIRM"
+	footerHint.ZIndex = 10
+	footerHint.Parent = footerFrame
+
+	-- Floating Subtitle Callout riding right on the wave ribbon next to the selected item
+	local subtitleTag = Instance.new("TextLabel")
+	subtitleTag.Name = "RibbonSubtitle"
+	subtitleTag.AnchorPoint = Vector2.new(0, 0.5)
+	subtitleTag.Size = UDim2.fromOffset(240, 26)
+	subtitleTag.BackgroundTransparency = 1
+	subtitleTag.FontFace = FONT_SANS_BOLD
+	subtitleTag.TextSize = 15
+	subtitleTag.TextXAlignment = Enum.TextXAlignment.Left
+	subtitleTag.TextColor3 = Color3.fromRGB(14, 16, 24)
+	subtitleTag.Text = MENU_SPECS[1].subtitle
+	subtitleTag.ZIndex = 9
+	subtitleTag.Parent = menuStage
+	local subStroke = Instance.new("UIStroke")
+	subStroke.Color = PALETTE.InkWhite
+	subStroke.Thickness = 1.6
+	subStroke.Parent = subtitleTag
+
+	-- Right Curved Arc of Floating Serif Menu Items
+	local menuRows: { MenuRow } = {}
+	local selectedIndex = 1
+	local curRibbonY = MENU_SPECS[1].posY
+	local curRibbonColor = MENU_SPECS[1].accent
+	local openDrawer: ("None" | "Files" | "Controls" | "Credits") = "None"
+	local settingsOpen = false
+	local setSettingsOpen: (boolean) -> ()
+	local openSubDrawer: ("None" | "Files" | "Controls" | "Credits") -> ()
+	local playSelectedSlot: () -> ()
+
+	local function selectMenuIndex(idx: number)
+		local clamped = ((idx - 1) % #MENU_SPECS) + 1
+		selectedIndex = clamped
+		local spec = MENU_SPECS[clamped]
+		subtitleTag.Text = spec.subtitle
+	end
+
+	local function activateMenuId(id: MenuId)
+		if id == "Play" then
+			playSelectedSlot()
+		elseif id == "Files" then
+			openSubDrawer("Files")
+		elseif id == "Settings" then
+			openSubDrawer("None")
+			setSettingsOpen(true)
+		elseif id == "Controls" then
+			openSubDrawer("Controls")
+		elseif id == "Credits" then
+			openSubDrawer("Credits")
+		end
+	end
+
+	for idx, spec in MENU_SPECS do
+		local btn = Instance.new("TextButton")
+		btn.Name = "MenuArc_" .. spec.id
+		btn.AnchorPoint = Vector2.new(0.5, 0.5)
+		btn.Position = UDim2.fromScale(spec.posX, spec.posY)
+		btn.Size = UDim2.fromOffset(290, 58)
+		btn.Rotation = spec.rotDeg
+		btn.BackgroundTransparency = 1
+		btn.AutoButtonColor = false
+		btn.Text = ""
+		btn.ZIndex = 10
+		btn.Parent = menuStage
+
+		local sc = Instance.new("UIScale")
+		sc.Scale = 1
+		sc.Parent = btn
+
+		local sh = Instance.new("TextLabel")
+		sh.Name = "Shadow"
+		sh.Position = UDim2.fromOffset(4, 5)
+		sh.Size = UDim2.fromScale(1, 1)
+		sh.BackgroundTransparency = 1
+		sh.FontFace = FONT_BOLD
+		sh.TextSize = 54
+		sh.TextColor3 = Color3.fromRGB(6, 8, 14)
+		sh.TextTransparency = 0.25
+		sh.Text = spec.label
+		sh.Active = false
+		sh.ZIndex = 10
+		sh.Parent = btn
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "Label"
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = FONT_BOLD
+		lbl.TextSize = 54
+		lbl.TextColor3 = PALETTE.InkWhite
+		lbl.Text = spec.label
+		lbl.Active = false
+		lbl.ZIndex = 11
+		lbl.Parent = btn
+
+		local st = Instance.new("UIStroke")
+		st.Color = Color3.fromRGB(8, 10, 18)
+		st.Thickness = 3.2
+		st.Parent = lbl
+
+		local myIdx = idx
+		local myId = spec.id
+		btn.MouseEnter:Connect(function()
+			if openDrawer ~= "None" or settingsOpen then
+				return
+			end
+			selectMenuIndex(myIdx)
+		end)
+		btn.SelectionGained:Connect(function()
+			if openDrawer ~= "None" or settingsOpen then
+				return
+			end
+			selectMenuIndex(myIdx)
+		end)
+		btn.Activated:Connect(function()
+			if openDrawer ~= "None" or settingsOpen then
+				return
+			end
+			selectMenuIndex(myIdx)
+			activateMenuId(myId)
+		end)
+
+		table.insert(menuRows, {
+			spec = spec,
+			btn = btn,
+			scaleObj = sc,
+			mainLbl = lbl,
+			shadowLbl = sh,
+			stroke = st,
+			curScale = if idx == 1 then 1.12 else 1.0,
+			curShiftX = 0,
+		})
+	end
+
+	-- ================================================================ 2. Pilgrammed Ink Sub-Drawers (Files / Controls / Lore)
+	local drawerBackdrop = Instance.new("TextButton")
+	drawerBackdrop.Name = "SubDrawerBackdrop"
+	drawerBackdrop.Size = UDim2.fromScale(1, 1)
+	drawerBackdrop.BackgroundColor3 = Color3.new(0, 0, 0)
+	drawerBackdrop.BackgroundTransparency = 0.45
+	drawerBackdrop.BorderSizePixel = 0
+	drawerBackdrop.AutoButtonColor = false
+	drawerBackdrop.Text = ""
+	drawerBackdrop.Visible = false
+	drawerBackdrop.ZIndex = 20
+	drawerBackdrop.Parent = titleGui
+
+	-- Save Files Drawer (preserves full 5 Save Slots + Details + Play + Reset)
+	local filesWin = makeBorderedFrame(drawerBackdrop, "SaveFilesWindow", PALETTE.InkSurface, PALETTE.InkWhite, 1.8)
+	filesWin.AnchorPoint = Vector2.new(0.5, 0.5)
+	filesWin.Position = UDim2.fromScale(0.5, 0.5)
+	filesWin.Size = UDim2.fromOffset(690, 384)
+	filesWin.BackgroundTransparency = 0.06
+	filesWin.Visible = false
+	filesWin.ZIndex = 21
+
+	local filesWinScale = Instance.new("UIScale")
+	filesWinScale.Parent = filesWin
+
+	local fwTitle = Instance.new("TextLabel")
+	fwTitle.Position = UDim2.fromOffset(18, 12)
+	fwTitle.Size = UDim2.new(1, -70, 0, 28)
+	fwTitle.BackgroundTransparency = 1
+	fwTitle.FontFace = FONT_BOLD
+	fwTitle.TextSize = 22
+	fwTitle.TextXAlignment = Enum.TextXAlignment.Left
+	fwTitle.TextColor3 = Color3.fromRGB(255, 228, 134)
+	fwTitle.Text = "SAVE FILES"
+	fwTitle.ZIndex = 22
+	fwTitle.Parent = filesWin
+
+	local fwClose = makeCloseCircle(filesWin, 22)
 
 	local filesList = Instance.new("Frame")
-	filesList.Position = UDim2.fromOffset(12, 42)
-	filesList.Size = UDim2.new(1, -24, 1, -54)
+	filesList.Position = UDim2.fromOffset(16, 52)
+	filesList.Size = UDim2.fromOffset(356, 316)
 	filesList.BackgroundTransparency = 1
-	filesList.ZIndex = 4
-	filesList.Parent = filesCol
+	filesList.ZIndex = 22
+	filesList.Parent = filesWin
 
 	local fLayout = Instance.new("UIListLayout")
 	fLayout.Padding = UDim.new(0, 8)
 	fLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	fLayout.Parent = filesList
 
-	-- Right Column: Selected File Details + PLAY! button
-	local detailCol = makeBorderedFrame(centerPanel, "DetailColumn", Color3.fromRGB(16, 16, 22), Color3.fromRGB(232, 232, 240), 1.8)
-	detailCol.Position = UDim2.fromOffset(386, 86)
-	detailCol.Size = UDim2.fromOffset(314, 344)
-	detailCol.BackgroundTransparency = 0.08
-	detailCol.ZIndex = 3
+	local detailBox = makeBorderedFrame(filesWin, "SlotDetail", Color3.fromRGB(18, 18, 24), Color3.fromRGB(160, 166, 184), 1.3)
+	detailBox.Position = UDim2.fromOffset(386, 52)
+	detailBox.Size = UDim2.fromOffset(288, 316)
+	detailBox.ZIndex = 22
 
 	local detailTitle = Instance.new("TextLabel")
-	detailTitle.Position = UDim2.fromOffset(16, 14)
-	detailTitle.Size = UDim2.new(1, -32, 0, 28)
+	detailTitle.Position = UDim2.fromOffset(14, 12)
+	detailTitle.Size = UDim2.new(1, -28, 0, 26)
 	detailTitle.BackgroundTransparency = 1
 	detailTitle.FontFace = FONT_BOLD
-	detailTitle.TextSize = 22
+	detailTitle.TextSize = 20
 	detailTitle.TextXAlignment = Enum.TextXAlignment.Left
 	detailTitle.TextColor3 = Color3.fromRGB(255, 232, 148)
 	detailTitle.Text = "File 1"
-	detailTitle.ZIndex = 4
-	detailTitle.Parent = detailCol
+	detailTitle.ZIndex = 23
+	detailTitle.Parent = detailBox
 
 	local detailBody = Instance.new("TextLabel")
-	detailBody.Position = UDim2.fromOffset(16, 52)
-	detailBody.Size = UDim2.new(1, -32, 0, 150)
+	detailBody.Position = UDim2.fromOffset(14, 46)
+	detailBody.Size = UDim2.new(1, -28, 0, 136)
 	detailBody.BackgroundTransparency = 1
-	detailBody.FontFace = FONT_BOLD
-	detailBody.TextSize = 14
+	detailBody.FontFace = FONT_SANS_BOLD
+	detailBody.TextSize = 13
 	detailBody.TextXAlignment = Enum.TextXAlignment.Left
 	detailBody.TextYAlignment = Enum.TextYAlignment.Top
 	detailBody.TextWrapped = true
 	detailBody.TextColor3 = Color3.fromRGB(232, 236, 244)
 	detailBody.Text = "Loading save data..."
-	detailBody.ZIndex = 4
-	detailBody.Parent = detailCol
+	detailBody.ZIndex = 23
+	detailBody.Parent = detailBox
 
 	local studioNote = Instance.new("TextLabel")
-	studioNote.Position = UDim2.fromOffset(16, 204)
-	studioNote.Size = UDim2.new(1, -32, 0, 20)
+	studioNote.Position = UDim2.fromOffset(14, 186)
+	studioNote.Size = UDim2.new(1, -28, 0, 22)
 	studioNote.BackgroundTransparency = 1
 	studioNote.FontFace = FONT_ITALIC
-	studioNote.TextSize = 11
+	studioNote.TextSize = 12
 	studioNote.TextXAlignment = Enum.TextXAlignment.Left
 	studioNote.TextColor3 = Color3.fromRGB(168, 204, 248)
 	studioNote.Text = "Autosaves every 45s & on leave"
-	studioNote.ZIndex = 4
-	studioNote.Parent = detailCol
+	studioNote.ZIndex = 23
+	studioNote.Parent = detailBox
 
 	local playBtn = Instance.new("TextButton")
 	playBtn.Name = "PlaySlotBtn"
-	playBtn.Position = UDim2.fromOffset(16, 236)
-	playBtn.Size = UDim2.new(1, -32, 0, 48)
+	playBtn.Position = UDim2.fromOffset(14, 214)
+	playBtn.Size = UDim2.new(1, -28, 0, 46)
 	playBtn.BackgroundColor3 = Color3.fromRGB(48, 142, 74)
 	playBtn.BorderSizePixel = 0
 	playBtn.FontFace = FONT_BOLD
-	playBtn.TextSize = 22
+	playBtn.TextSize = 20
 	playBtn.TextColor3 = Color3.new(1, 1, 1)
 	playBtn.Text = "PLAY!"
-	playBtn.ZIndex = 4
-	playBtn.Parent = detailCol
+	playBtn.ZIndex = 23
+	playBtn.Parent = detailBox
 	local playRim = Instance.new("UIStroke")
 	playRim.Color = Color3.fromRGB(214, 255, 224)
-	playRim.Thickness = 1.8
+	playRim.Thickness = 1.6
 	playRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	playRim.Parent = playBtn
 
 	local resetBtn = Instance.new("TextButton")
 	resetBtn.Name = "ResetSlotBtn"
-	resetBtn.Position = UDim2.fromOffset(16, 294)
-	resetBtn.Size = UDim2.new(1, -32, 0, 34)
+	resetBtn.Position = UDim2.fromOffset(14, 270)
+	resetBtn.Size = UDim2.new(1, -28, 0, 34)
 	resetBtn.BackgroundColor3 = Color3.fromRGB(84, 30, 36)
 	resetBtn.BorderSizePixel = 0
 	resetBtn.FontFace = FONT_BOLD
 	resetBtn.TextSize = 13
 	resetBtn.TextColor3 = Color3.fromRGB(255, 208, 212)
 	resetBtn.Text = "Reset Save File"
-	resetBtn.ZIndex = 4
-	resetBtn.Parent = detailCol
+	resetBtn.ZIndex = 23
+	resetBtn.Parent = detailBox
 	local resetRim = Instance.new("UIStroke")
 	resetRim.Color = Color3.fromRGB(224, 108, 118)
 	resetRim.Thickness = 1.3
 	resetRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	resetRim.Parent = resetBtn
 
+	-- Info Drawer (shared cleanly between Controls & Havenbrook Lore)
+	local infoWin = makeBorderedFrame(drawerBackdrop, "InfoWindow", PALETTE.InkSurface, PALETTE.InkWhite, 1.8)
+	infoWin.AnchorPoint = Vector2.new(0.5, 0.5)
+	infoWin.Position = UDim2.fromScale(0.5, 0.5)
+	infoWin.Size = UDim2.fromOffset(480, 318)
+	infoWin.BackgroundTransparency = 0.06
+	infoWin.Visible = false
+	infoWin.ZIndex = 21
+
+	local infoWinScale = Instance.new("UIScale")
+	infoWinScale.Parent = infoWin
+
+	local infoTitle = Instance.new("TextLabel")
+	infoTitle.Position = UDim2.fromOffset(18, 14)
+	infoTitle.Size = UDim2.new(1, -68, 0, 28)
+	infoTitle.BackgroundTransparency = 1
+	infoTitle.FontFace = FONT_BOLD
+	infoTitle.TextSize = 22
+	infoTitle.TextXAlignment = Enum.TextXAlignment.Left
+	infoTitle.TextColor3 = Color3.fromRGB(255, 228, 134)
+	infoTitle.Text = "CONTROLS"
+	infoTitle.ZIndex = 22
+	infoTitle.Parent = infoWin
+
+	local infoDivider = Instance.new("Frame")
+	infoDivider.Position = UDim2.fromOffset(18, 48)
+	infoDivider.Size = UDim2.new(1, -36, 0, 1)
+	infoDivider.BackgroundColor3 = PALETTE.InkWhite
+	infoDivider.BackgroundTransparency = 0.4
+	infoDivider.BorderSizePixel = 0
+	infoDivider.ZIndex = 22
+	infoDivider.Parent = infoWin
+
+	local infoBody = Instance.new("TextLabel")
+	infoBody.Position = UDim2.fromOffset(18, 60)
+	infoBody.Size = UDim2.new(1, -36, 1, -76)
+	infoBody.BackgroundTransparency = 1
+	infoBody.FontFace = FONT_SANS_BOLD
+	infoBody.TextSize = 14
+	infoBody.TextWrapped = true
+	infoBody.TextXAlignment = Enum.TextXAlignment.Left
+	infoBody.TextYAlignment = Enum.TextYAlignment.Top
+	infoBody.TextColor3 = Color3.fromRGB(236, 238, 246)
+	infoBody.Text = ""
+	infoBody.ZIndex = 22
+	infoBody.Parent = infoWin
+
+	local infoClose = makeCloseCircle(infoWin, 22)
+
+	local CONTROLS_TEXT = table.concat({
+		"Left Click  —  Light Attack Combo (M1)",
+		"R           —  Heavy Attack / Weapon Art",
+		"F           —  Block / Timed Perfect Parry",
+		"Q           —  Roll / Side Dash (Ground)  |  Dive (Air)",
+		"Space + C   —  Air Stomp (Crash Down + Airborne Launch)",
+		"Ctrl        —  Toggle Sprint",
+		"1 - 9       —  Equip Weapon / Hotbar Slots",
+		"E           —  Interact (NPCs, Shop, Bank, Mirrors)",
+	}, "\n\n")
+
+	local LORE_TEXT = table.concat({
+		"HAVENBROOK — An Open-World R6 Action-RPG",
+		"",
+		"Awaken inside Echoing Grotto, master timed parries and aerial stomps, bank your Gold safely in Havenbrook Village, and challenge the roaming Thieves of the frontier.",
+		"",
+		"• 5 Independent Cloud Save Slots",
+		"• Procedural R6 Combat, High-Fall Impacts & Air Stomps",
+		"• Pilgrammed-Inspired Retro-RPG Interface",
+	}, "\n")
+
+	openSubDrawer = function(kind: "None" | "Files" | "Controls" | "Credits")
+		openDrawer = kind
+		local anyOpen = (kind ~= "None")
+		drawerBackdrop.Visible = anyOpen
+		filesWin.Visible = (kind == "Files")
+		infoWin.Visible = (kind == "Controls" or kind == "Credits")
+		if kind == "Controls" then
+			infoTitle.Text = "COMBAT & MOVEMENT"
+			infoBody.Text = CONTROLS_TEXT
+		elseif kind == "Credits" then
+			infoTitle.Text = "HAVENBROOK CHRONICLE"
+			infoBody.Text = LORE_TEXT
+		end
+	end
+
+	fwClose.Activated:Connect(function()
+		openSubDrawer("None")
+	end)
+	infoClose.Activated:Connect(function()
+		openSubDrawer("None")
+	end)
+	drawerBackdrop.Activated:Connect(function()
+		openSubDrawer("None")
+	end)
+
+	-- ================================================================ 3. Save Slot State & Rows
 	local slotMetaMap: { [string]: SlotMeta } = {}
 	local selectedSlotId = "1"
 	local pendingResetConfirm = false
@@ -283,14 +1075,14 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 			local meta = slotMetaMap[sid]
 			local isSel = (sid == selectedSlotId)
 			if row then
-				row.btn.BackgroundColor3 = if isSel then Color3.fromRGB(36, 52, 86) else Color3.fromRGB(24, 24, 32)
+				row.btn.BackgroundColor3 = if isSel then PALETTE.InkSlotActive else PALETTE.InkSlot
 				row.rim.Color = if isSel then Color3.fromRGB(255, 226, 124) else Color3.fromRGB(168, 172, 186)
 				row.rim.Thickness = if isSel then 2.0 else 1.2
 				if meta and meta.exists then
 					row.info.Text = string.format("Lv. %d  |  %dG  |  %s", meta.level or 1, (meta.gold or 0) + (meta.bankGold or 0), formatPlayTime(meta.playSeconds or 0))
 					row.info.TextColor3 = Color3.fromRGB(222, 232, 246)
 				else
-					row.info.Text = "EMPTY FILE — Click Load to start"
+					row.info.Text = "EMPTY FILE — Click Play to start"
 					row.info.TextColor3 = Color3.fromRGB(154, 162, 178)
 				end
 			end
@@ -310,10 +1102,22 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 			)
 			playBtn.Text = "PLAY!"
 			resetBtn.Visible = true
+			activeSlotBadge.Text = string.format(
+				"File %s  •  Lv. %d  •  %d G",
+				selectedSlotId,
+				selMeta.level or 1,
+				(selMeta.gold or 0) + (selMeta.bankGold or 0)
+			)
+			MENU_SPECS[1].subtitle = "CONTINUE FILE " .. selectedSlotId
 		else
 			detailBody.Text = "Empty Save Slot\n\nStarts a fresh adventure inside Echoing Grotto with Elder-ton (tutorial optional).\n\nProgress autosaves automatically!"
 			playBtn.Text = "NEW GAME!"
 			resetBtn.Visible = false
+			activeSlotBadge.Text = "File " .. selectedSlotId .. "  •  New Adventure"
+			MENU_SPECS[1].subtitle = "NEW GAME (FILE " .. selectedSlotId .. ")"
+		end
+		if selectedIndex == 1 then
+			subtitleTag.Text = MENU_SPECS[1].subtitle
 		end
 	end
 
@@ -322,12 +1126,12 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		local rowBtn = Instance.new("TextButton")
 		rowBtn.Name = "FileRow" .. sid
 		rowBtn.LayoutOrder = i
-		rowBtn.Size = UDim2.new(1, 0, 0, 52)
-		rowBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+		rowBtn.Size = UDim2.new(1, 0, 0, 56)
+		rowBtn.BackgroundColor3 = PALETTE.InkSlot
 		rowBtn.BorderSizePixel = 0
 		rowBtn.AutoButtonColor = false
 		rowBtn.Text = ""
-		rowBtn.ZIndex = 4
+		rowBtn.ZIndex = 23
 		rowBtn.Parent = filesList
 
 		local rim = Instance.new("UIStroke")
@@ -337,7 +1141,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		rim.Parent = rowBtn
 
 		local tLbl = Instance.new("TextLabel")
-		tLbl.Position = UDim2.fromOffset(12, 6)
+		tLbl.Position = UDim2.fromOffset(12, 7)
 		tLbl.Size = UDim2.new(1, -76, 0, 20)
 		tLbl.BackgroundTransparency = 1
 		tLbl.FontFace = FONT_BOLD
@@ -346,20 +1150,20 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		tLbl.TextColor3 = Color3.fromRGB(255, 244, 212)
 		tLbl.Text = "File " .. sid
 		tLbl.Active = false
-		tLbl.ZIndex = 5
+		tLbl.ZIndex = 24
 		tLbl.Parent = rowBtn
 
 		local iLbl = Instance.new("TextLabel")
-		iLbl.Position = UDim2.fromOffset(12, 27)
+		iLbl.Position = UDim2.fromOffset(12, 29)
 		iLbl.Size = UDim2.new(1, -76, 0, 18)
 		iLbl.BackgroundTransparency = 1
-		iLbl.FontFace = FONT_BOLD
+		iLbl.FontFace = FONT_SANS_BOLD
 		iLbl.TextSize = 12
 		iLbl.TextXAlignment = Enum.TextXAlignment.Left
 		iLbl.TextColor3 = Color3.fromRGB(168, 174, 188)
 		iLbl.Text = "Loading..."
 		iLbl.Active = false
-		iLbl.ZIndex = 5
+		iLbl.ZIndex = 24
 		iLbl.Parent = rowBtn
 
 		local loadTag = Instance.new("TextLabel")
@@ -371,9 +1175,9 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		loadTag.FontFace = FONT_BOLD
 		loadTag.TextSize = 12
 		loadTag.TextColor3 = Color3.fromRGB(236, 242, 255)
-		loadTag.Text = "Load"
+		loadTag.Text = "Select"
 		loadTag.Active = false
-		loadTag.ZIndex = 5
+		loadTag.ZIndex = 24
 		loadTag.Parent = rowBtn
 		local ltRim = Instance.new("UIStroke")
 		ltRim.Color = Color3.fromRGB(184, 198, 224)
@@ -389,10 +1193,14 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		slotRows[sid] = { btn = rowBtn, rim = rim, title = tLbl, info = iLbl }
 	end
 
-	playBtn.Activated:Connect(function()
+	playSelectedSlot = function()
 		playBtn.Text = "LOADING..."
+		menuRows[1].mainLbl.Text = "LOADING..."
+		menuRows[1].shadowLbl.Text = "LOADING..."
 		saveSlotAction:FireServer("PlaySlot", selectedSlotId)
-	end)
+	end
+
+	playBtn.Activated:Connect(playSelectedSlot)
 
 	resetBtn.Activated:Connect(function()
 		if not pendingResetConfirm then
@@ -405,22 +1213,23 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		saveSlotAction:FireServer("ResetSlot", selectedSlotId)
 	end)
 
-	-- ================================================================ 2. Top-Left Utility Bar & Settings Modal
+	-- ================================================================ 4. Top-Left In-Game Utility Bar & Shared Settings Modal
 	local utilGui = Instance.new("ScreenGui")
 	utilGui.Name = "PilgrammedUtilityGui"
 	utilGui.ResetOnSpawn = false
-	utilGui.DisplayOrder = 40
+	utilGui.DisplayOrder = 95 -- Above TitleGui so Settings can open cleanly from Main Menu OR in-game
 	utilGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	utilGui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	utilGui.ScreenInsets = Enum.ScreenInsets.None
 	utilGui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
-	utilGui.Enabled = false
+	utilGui.Enabled = true
 	utilGui.Parent = playerGui
 
 	local topBar = Instance.new("Frame")
 	topBar.Name = "UtilityButtons"
-	topBar.Position = UDim2.fromOffset(14, 14)
+	topBar.Position = UDim2.fromOffset(14, 62)
 	topBar.Size = UDim2.fromOffset(186, 32)
 	topBar.BackgroundTransparency = 1
+	topBar.Visible = false -- Shown once SlotReady enters gameplay
 	topBar.Parent = utilGui
 
 	local tbLayout = Instance.new("UIListLayout")
@@ -451,7 +1260,6 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	local settingsBtn = makeUtilBtn("SettingsBtn", "Settings", 86)
 	local saveBtn = makeUtilBtn("SaveNowBtn", "Save", 68)
 
-	-- Settings Modal with opaque click-shield backdrop
 	local settingsOverlay = Instance.new("TextButton")
 	settingsOverlay.Name = "SettingsBackdrop"
 	settingsOverlay.Size = UDim2.fromScale(1, 1)
@@ -464,7 +1272,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	settingsOverlay.ZIndex = 20
 	settingsOverlay.Parent = utilGui
 
-	local settingsWin = makeBorderedFrame(settingsOverlay, "SettingsWindow", Color3.fromRGB(16, 16, 22), Color3.fromRGB(236, 236, 244), 2.0)
+	local settingsWin = makeBorderedFrame(settingsOverlay, "SettingsWindow", PALETTE.InkSurface, PALETTE.InkWhite, 1.8)
 	settingsWin.AnchorPoint = Vector2.new(0.5, 0.5)
 	settingsWin.Position = UDim2.fromScale(0.5, 0.5)
 	settingsWin.Size = UDim2.fromOffset(420, 356)
@@ -482,18 +1290,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	sHeader.ZIndex = 22
 	sHeader.Parent = settingsWin
 
-	local closeSettingsBtn = Instance.new("TextButton")
-	closeSettingsBtn.AnchorPoint = Vector2.new(1, 0)
-	closeSettingsBtn.Position = UDim2.new(1, -10, 0, 10)
-	closeSettingsBtn.Size = UDim2.fromOffset(30, 30)
-	closeSettingsBtn.BackgroundColor3 = Color3.fromRGB(224, 72, 86)
-	closeSettingsBtn.BorderSizePixel = 0
-	closeSettingsBtn.FontFace = FONT_BOLD
-	closeSettingsBtn.TextSize = 16
-	closeSettingsBtn.TextColor3 = Color3.new(1, 1, 1)
-	closeSettingsBtn.Text = "X"
-	closeSettingsBtn.ZIndex = 22
-	closeSettingsBtn.Parent = settingsWin
+	local closeSettingsBtn = makeCloseCircle(settingsWin, 22)
 
 	local toggleList = Instance.new("Frame")
 	toggleList.Position = UDim2.fromOffset(16, 52)
@@ -534,7 +1331,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	end
 
 	for idx, spec in toggleSpecs do
-		local row = makeBorderedFrame(toggleList, "Toggle_" .. spec.key, Color3.fromRGB(24, 24, 32), Color3.fromRGB(110, 114, 128), 1.1)
+		local row = makeBorderedFrame(toggleList, "Toggle_" .. spec.key, PALETTE.InkSlot, Color3.fromRGB(110, 114, 128), 1.1)
 		row.LayoutOrder = idx
 		row.Size = UDim2.new(1, 0, 0, 38)
 		row.ZIndex = 22
@@ -543,7 +1340,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		lbl.Position = UDim2.fromOffset(12, 0)
 		lbl.Size = UDim2.new(1, -96, 1, 0)
 		lbl.BackgroundTransparency = 1
-		lbl.FontFace = FONT_BOLD
+		lbl.FontFace = FONT_SANS_BOLD
 		lbl.TextSize = 14
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
 		lbl.TextColor3 = Color3.fromRGB(238, 240, 248)
@@ -595,16 +1392,17 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	controlsRef.Position = UDim2.fromOffset(16, 290)
 	controlsRef.Size = UDim2.new(1, -32, 0, 56)
 	controlsRef.BackgroundTransparency = 1
-	controlsRef.FontFace = FONT_BOLD
-	controlsRef.TextSize = 11
+	controlsRef.FontFace = FONT_SANS_BOLD
+	controlsRef.TextSize = 12
 	controlsRef.TextWrapped = true
 	controlsRef.TextXAlignment = Enum.TextXAlignment.Left
 	controlsRef.TextColor3 = Color3.fromRGB(190, 198, 214)
-	controlsRef.Text = "Controls:  Click = Attack   |   R = Heavy   |   F = Block / Parry\nQ = Roll (Ground) / Dive (Air)   |   Ctrl = Sprint   |   1-9 = Hotbar   |   E = Interact"
+	controlsRef.Text = "Click = Attack | R = Heavy | F = Parry/Block | Q = Roll/Dive\nSpace+C = Air Stomp | Ctrl = Sprint | 1-9 = Hotbar | E = Interact"
 	controlsRef.ZIndex = 22
 	controlsRef.Parent = settingsWin
 
-	local function setSettingsOpen(open: boolean)
+	setSettingsOpen = function(open: boolean)
+		settingsOpen = open
 		settingsOverlay.Visible = open
 		LocalPlayer:SetAttribute("MenuModalOpen", open)
 	end
@@ -631,21 +1429,160 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		end
 	end)
 
-	-- Responsive scaling for Title Screen
-	local function updateTitleScale()
+	-- ================================================================ 5. Single RenderStepped Loop (Only While Menu Visible)
+	local animConn: RBXScriptConnection? = nil
+	local animTime = 0
+
+	local function updateResponsiveInsets()
+		local topInset = GuiService.TopbarInset
+		local safeTopY = math.max(54, math.ceil(topInset.Max.Y) + 12)
+		brandFrame.Position = UDim2.fromOffset(28, safeTopY)
+		topBar.Position = UDim2.fromOffset(14, safeTopY)
+
 		local cam = workspace.CurrentCamera
 		if cam then
-			local byH = (cam.ViewportSize.Y * 0.88) / 460
-			local byW = (cam.ViewportSize.X * 0.92) / 720
-			titleScale.Scale = math.clamp(math.min(byH, byW), 0.62, 1.15)
+			local vp = cam.ViewportSize
+			local modalScale = math.clamp(math.min((vp.X * 0.92) / 710, (vp.Y * 0.86) / 400), 0.62, 1.15)
+			filesWinScale.Scale = modalScale
+			infoWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 500, (vp.Y * 0.86) / 340), 0.68, 1.15)
 		end
 	end
-	updateTitleScale()
-	local cam = workspace.CurrentCamera
-	if cam then
-		cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateTitleScale)
+
+	local function renderMenuFrame(dt: number)
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local vp = cam.ViewportSize
+		local vw, vh = vp.X, vp.Y
+		if vw < 10 or vh < 10 then
+			return
+		end
+
+		local reduced = GuiService.ReducedMotionEnabled or currentSettings.reducedMotion == true
+		if not reduced then
+			animTime += math.min(dt, 0.05)
+		end
+
+		local targetSpec = MENU_SPECS[selectedIndex]
+		local lerpAlpha = if reduced then 1 else (1 - math.exp(-10 * math.min(dt, 0.05)))
+		curRibbonY += (targetSpec.posY - curRibbonY) * lerpAlpha
+		curRibbonColor = curRibbonColor:Lerp(targetSpec.accent, lerpAlpha)
+
+		-- 1. Update top-left layered curved sweeps
+		local sweepBreath = if reduced then 0 else math.sin(animTime * 1.1) * 0.01
+		for idx, band in sweepBands do
+			local thick = math.max(6, vh * band.thickRatio)
+			local shift = Vector2.new(0, sweepBreath * idx)
+			local p0 = (band.p0 + shift) * Vector2.new(vw, vh)
+			local p1 = (band.p1 + shift) * Vector2.new(vw, vh)
+			local p2 = (band.p2 + shift) * Vector2.new(vw, vh)
+			local prev = p0
+			for i = 1, SWEEP_SEGS do
+				local pt = evalQuadBezier(p0, p1, p2, i / SWEEP_SEGS)
+				positionRibbonSegment(band.segs[i], prev, pt, thick)
+				prev = pt
+			end
+		end
+
+		-- 2. Update dynamic undulating selection ribbon bending smoothly into selected item
+		local ribThick = math.clamp(vh * 0.118, 46, 98)
+		local leftBaseY = 0.42 + (curRibbonY - 0.50) * 0.18
+		local prevPt: Vector2? = nil
+		for i = 0, RIBBON_SEGS do
+			local u = i / RIBBON_SEGS
+			local xNorm = -0.04 + u * 1.08
+			local bend = smoothStep(0.22, 0.60, xNorm)
+			local wave = if reduced then 0 else math.sin(u * 5.2 - animTime * 2.1) * 0.015
+			local yNorm = leftBaseY + (curRibbonY - leftBaseY) * bend + wave
+			local pt = Vector2.new(xNorm * vw, yNorm * vh)
+
+			if prevPt then
+				local segIdx = i
+				positionRibbonSegment(ribbonShadowSegs[segIdx], prevPt + Vector2.new(0, 6), pt + Vector2.new(0, 6), ribThick)
+				local mainSeg = ribbonMainSegs[segIdx]
+				mainSeg.BackgroundColor3 = curRibbonColor
+				positionRibbonSegment(mainSeg, prevPt, pt, ribThick)
+				positionRibbonSegment(ribbonTrimSegs[segIdx], prevPt - Vector2.new(0, ribThick * 0.48), pt - Vector2.new(0, ribThick * 0.48), 2.5)
+			end
+			prevPt = pt
+		end
+
+		-- 3. Animate curved arc menu items & ribbon subtitle tag
+		local baseScale = math.clamp(math.min(vw / 1280, vh / 720), 0.66, 1.18)
+		for idx, row in menuRows do
+			local isSel = (idx == selectedIndex)
+			local targetScale = baseScale * (if isSel then 1.16 else 0.96)
+			local targetShiftX = if isSel then 14 * baseScale else 0
+			row.curScale += (targetScale - row.curScale) * lerpAlpha
+			row.curShiftX += (targetShiftX - row.curShiftX) * lerpAlpha
+			row.scaleObj.Scale = row.curScale
+			row.btn.Position = UDim2.new(row.spec.posX, math.floor(row.curShiftX + 0.5), row.spec.posY, 0)
+			row.mainLbl.TextColor3 = if isSel then Color3.new(1, 1, 1) else Color3.fromRGB(224, 224, 232)
+			row.mainLbl.TextTransparency = if isSel then 0 else 0.14
+			row.stroke.Color = if isSel then Color3.fromRGB(10, 12, 20) else Color3.fromRGB(6, 8, 16)
+		end
+
+		local selRow = menuRows[selectedIndex]
+		local subOffsetX = math.floor((92 + #selRow.spec.label * 15) * baseScale)
+		subtitleTag.Position = UDim2.new(selRow.spec.posX, subOffsetX, curRibbonY, 0)
+		subtitleTag.Rotation = selRow.spec.rotDeg * 0.35
+
+		-- 4. Subtle silhouette breathing & gaze shift toward hovered item
+		local breathY = if reduced then 0 else math.sin(animTime * 1.5) * 0.04
+		local targetYaw = math.rad((selectedIndex - 3) * 3.5)
+		local camPos = Vector3.new(0.22 + math.sin(targetYaw) * 0.35, 0.58 + breathY, -8.3)
+		vpCam.CFrame = CFrame.lookAt(camPos, Vector3.new(0, 0.48 + (curRibbonY - 0.5) * 0.16, 0))
 	end
 
+	local function stopMenuAnim()
+		if animConn then
+			animConn:Disconnect()
+			animConn = nil
+		end
+	end
+
+	local function startMenuAnim()
+		if animConn then
+			return
+		end
+		updateResponsiveInsets()
+		renderMenuFrame(0)
+		animConn = RunService.RenderStepped:Connect(renderMenuFrame)
+	end
+
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(updateResponsiveInsets)
+	local cam0 = workspace.CurrentCamera
+	if cam0 then
+		cam0:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveInsets)
+	end
+
+	-- Keyboard & Gamepad navigation while Main Menu is active
+	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
+		if not titleGui.Enabled then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Escape then
+			if settingsOverlay.Visible then
+				setSettingsOpen(false)
+			elseif openDrawer ~= "None" then
+				openSubDrawer("None")
+			end
+			return
+		end
+		if UserInputService:GetFocusedTextBox() ~= nil or settingsOverlay.Visible or openDrawer ~= "None" then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.Up or input.KeyCode == Enum.KeyCode.DPadUp then
+			selectMenuIndex(selectedIndex - 1)
+		elseif input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.Down or input.KeyCode == Enum.KeyCode.DPadDown then
+			selectMenuIndex(selectedIndex + 1)
+		elseif input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+			activateMenuId(MENU_SPECS[selectedIndex].id)
+		end
+	end)
+
+	-- ================================================================ 6. Server ProfileSync Lifecycle
 	profileSync.OnClientEvent:Connect(function(kind: unknown, payload: unknown)
 		if typeof(payload) ~= "table" then
 			return
@@ -664,8 +1601,12 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 			else
 				studioNote.Text = "Cloud DataStore active — autosaves every 45s & on leave"
 			end
+			menuRows[1].mainLbl.Text = MENU_SPECS[1].label
+			menuRows[1].shadowLbl.Text = MENU_SPECS[1].label
 			refreshSelectionUI()
+			refreshSilhouette(LocalPlayer.Character)
 			titleGui.Enabled = true
+			startMenuAnim()
 		elseif kind == "SlotReady" then
 			menuReceived = true
 			if typeof(data.settings) == "table" then
@@ -676,16 +1617,34 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 				end
 				refreshToggleButtons()
 			end
-			utilGui.Enabled = true
-			LocalPlayer:SetAttribute("MenuModalOpen", false)
-			local tw = TweenService:Create(backdrop, TweenInfo.new(0.28), { BackgroundTransparency = 1 })
-			tw:Play()
-			centerPanel.Visible = false
-			tw.Completed:Once(function()
+			openSubDrawer("None")
+			setSettingsOpen(false)
+			topBar.Visible = true
+			stopMenuAnim()
+
+			if GuiService.ReducedMotionEnabled or currentSettings.reducedMotion == true then
 				titleGui.Enabled = false
-				backdrop.BackgroundTransparency = 0
-				centerPanel.Visible = true
-			end)
+			else
+				menuStage.Visible = false
+				silhouetteVP.Visible = false
+				sweepLayer.Visible = false
+				ribbonLayer.Visible = false
+				gridLayer.Visible = false
+				local tw = TweenService:Create(backdrop, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					BackgroundTransparency = 1,
+				})
+				tw:Play()
+				tw.Completed:Once(function()
+					titleGui.Enabled = false
+					backdrop.BackgroundTransparency = 0
+					menuStage.Visible = true
+					silhouetteVP.Visible = true
+					sweepLayer.Visible = true
+					ribbonLayer.Visible = true
+					gridLayer.Visible = true
+				end)
+			end
+
 			if showToast then
 				showToast("Loaded Save File " .. tostring(data.slotId or "1") .. "!", Color3.fromRGB(168, 246, 178))
 			end
@@ -705,7 +1664,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		end
 	end)
 
-	-- Request SaveMenu immediately on join (and retry once if server was still claiming lease)
+	startMenuAnim()
 	saveSlotAction:FireServer("RequestMenu")
 	task.delay(0.75, function()
 		if not menuReceived and LocalPlayer:GetAttribute("ActiveSaveSlot") == nil then
@@ -713,5 +1672,10 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		end
 	end)
 end
+
+-- ================================================================ Load-Time Self-Check
+assert(#MENU_SPECS == 5, "Expected 5 main menu arc items")
+assert(smoothStep(0, 1, 0) == 0 and smoothStep(0, 1, 1) == 1 and smoothStep(0, 1, 0.5) == 0.5, "smoothStep invariant failed")
+assert((evalQuadBezier(Vector2.zero, Vector2.new(0.5, 1), Vector2.new(1, 0), 0.5) - Vector2.new(0.5, 0.5)).Magnitude < 1e-6, "Bezier invariant failed")
 
 return TitleSaveController
