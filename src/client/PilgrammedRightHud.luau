@@ -26,6 +26,8 @@ local StatFormula = require(Shared:WaitForChild("StatFormula"))
 local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
+local PilgrammedBagController = require(script.Parent:WaitForChild("PilgrammedBagController"))
+
 local LocalPlayer = Players.LocalPlayer
 
 local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
@@ -188,6 +190,7 @@ local HELP_SECTIONS: { HelpSection } = {
 			{ text = "Hold [F] to Block incoming swings at reduced damage; breaking guard opens you to hits." },
 			{ text = "Air Stomp [C] — Press C while airborne to slam downward with an AoE shockwave.", color = PALETTE.Strength },
 			{ text = "Hotbar [1 - 9] — Equip Weapons or Drink Health Potions straight from your bottom bar." },
+			{ text = "Weapons Backpack [E] — Open your Weapons Backpack; hover any weapon to inspect its stats & lore.", color = PALETTE.Gold },
 		},
 	},
 	{
@@ -413,6 +416,7 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 	if appleCount > 0 then
 		table.insert(out, { label = "Eat Apple", key = "G" })
 	end
+	table.insert(out, { label = "Backpack", key = "E" })
 	return out
 end
 
@@ -428,6 +432,13 @@ end
 -- ================================================================ Module
 local PilgrammedRightHud = {}
 local started = false
+local internalCloseModalsFn: (() -> ())? = nil
+
+function PilgrammedRightHud.CloseModals()
+	if internalCloseModalsFn then
+		internalCloseModalsFn()
+	end
+end
 
 function PilgrammedRightHud.Start(
 	onToggleSettings: (() -> ())?,
@@ -499,7 +510,7 @@ function PilgrammedRightHud.Start(
 	hintsFrame.Name = "MoveHints"
 	hintsFrame.AnchorPoint = Vector2.new(1, 1)
 	hintsFrame.Position = UDim2.new(1, -56, 1, -24)
-	hintsFrame.Size = UDim2.fromOffset(278, 184)
+	hintsFrame.Size = UDim2.fromOffset(278, 224)
 	hintsFrame.BackgroundTransparency = 1
 	hintsFrame.Active = false
 	hintsFrame.Parent = hudRoot
@@ -512,7 +523,7 @@ function PilgrammedRightHud.Start(
 	hintsLayout.Padding = UDim.new(0, 6)
 	hintsLayout.Parent = hintsFrame
 
-	-- Pre-allocate 5 crisp move-hint rows with Pilgrammed fading black pill backing (zero per-frame allocations)
+	-- Pre-allocate 6 crisp move-hint rows with Pilgrammed fading black pill backing (zero per-frame allocations)
 	local HINT_FADE_SEQ = NumberSequence.new({
 		NumberSequenceKeypoint.new(0.00, 1.00),
 		NumberSequenceKeypoint.new(0.26, 0.88),
@@ -523,7 +534,7 @@ function PilgrammedRightHud.Start(
 
 	type HintRowWidgets = { row: Frame, moveLbl: TextLabel, keyLbl: TextLabel }
 	local hintRows: { HintRowWidgets } = {}
-	for i = 1, 5 do
+	for i = 1, 6 do
 		local row = Instance.new("Frame")
 		row.Name = "HintRow_" .. tostring(i)
 		row.LayoutOrder = i
@@ -1597,6 +1608,9 @@ function PilgrammedRightHud.Start(
 	end
 
 	local function setActiveModal(nextModal: ActiveModal)
+		if nextModal ~= "None" then
+			PilgrammedBagController.CloseAll()
+		end
 		activeModal = nextModal
 		local isOpen = (nextModal ~= "None")
 		backdrop.Visible = isOpen
@@ -1605,6 +1619,15 @@ function PilgrammedRightHud.Start(
 		LocalPlayer:SetAttribute("MenuModalOpen", isOpen)
 		if isOpen then
 			renderActiveModal()
+		end
+	end
+
+	internalCloseModalsFn = function()
+		if activeModal ~= "None" then
+			activeModal = "None"
+			backdrop.Visible = false
+			mainWin.Visible = false
+			helpWin.Visible = false
 		end
 	end
 
@@ -1621,7 +1644,7 @@ function PilgrammedRightHud.Start(
 	local railSpecs: { RailSpec } = {
 		{ id = "Map", tooltip = "World Atlas", mask = MAP_ICON_MASK },
 		{ id = "Book", tooltip = "Adventurer's Book", mask = BOOK_ICON_MASK },
-		{ id = "Backpack", tooltip = "Backpack", mask = BACKPACK_ICON_MASK },
+		{ id = "Backpack", tooltip = "Bag (Materials)", mask = BACKPACK_ICON_MASK },
 		{ id = "Settings", tooltip = "Settings", mask = GEAR_ICON_MASK },
 		{ id = "Help", tooltip = "Help & Codex", mask = HELP_ICON_MASK },
 	}
@@ -1722,9 +1745,15 @@ function PilgrammedRightHud.Start(
 				if activeModal ~= "None" then
 					setActiveModal("None")
 				end
+				PilgrammedBagController.CloseAll()
 				if onToggleSettings then
 					onToggleSettings()
 				end
+			elseif specId == "Backpack" then
+				if activeModal ~= "None" then
+					setActiveModal("None")
+				end
+				PilgrammedBagController.ToggleMaterialsBag()
 			else
 				local targetModal = specId :: ActiveModal
 				if activeModal == targetModal then
