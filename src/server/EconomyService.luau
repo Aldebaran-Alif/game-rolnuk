@@ -20,8 +20,16 @@ local menuOpen = Net.GetOrCreateMenuOpenEvent()
 local rewardNotify = Net.GetOrCreateRewardNotifyEvent()
 
 local MAX_GOLD = 9_000_000_000_000
+local MATERIAL_SELL_PRICES: { [string]: number } = {
+	wood = 5,
+	apple = 4,
+}
+local APPLE_HEAL_AMOUNT = 20
+local APPLE_COOLDOWN_SEC = 2.5
+
 local EconomyService = {}
 local lastReqAt: { [Player]: number } = {}
+local lastAppleAt: { [Player]: number } = {}
 local lastEnemyHitAt: { [Player]: number } = {}
 
 function EconomyService.MarkEnemyCombatHit(player: Player)
@@ -118,12 +126,13 @@ function EconomyService.Start()
 	end
 	Players.PlayerRemoving:Connect(function(p: Player)
 		lastReqAt[p] = nil
+		lastAppleAt[p] = nil
 		lastEnemyHitAt[p] = nil
 	end)
 
-	-- Early-Game Shop atomic purchases
+	-- Blacksmith Forge Shop atomic purchases + Wood/Apple selling + Eat Apple anywhere
 	shopAction.OnServerEvent:Connect(function(player: Player, action: unknown, offerId: unknown, ...: unknown)
-		if select("#", ...) > 0 or typeof(action) ~= "string" or action ~= "Buy" or typeof(offerId) ~= "string" then
+		if select("#", ...) > 0 or typeof(action) ~= "string" or typeof(offerId) ~= "string" then
 			return
 		end
 		local now = os.clock()
@@ -135,12 +144,81 @@ function EconomyService.Start()
 		if not PlayerDataService.CanMutate(player) then
 			return
 		end
+		local slot = PlayerDataService.GetActiveSlot(player)
+		if not slot then
+			return
+		end
+
+		-- Eat Apple works anywhere in the world (+20 HP, server-validated cooldown & stack!)
+		if action == "EatApple" then
+			if now - (lastAppleAt[player] or -math.huge) < APPLE_COOLDOWN_SEC then
+				return
+			end
+			if slot.materials.apple <= 0 then
+				rewardNotify:FireClient(player, "Quest", { text = "No Apples left! Chop trees in The Prairie to gather Apples." })
+				return
+			end
+			local char = player.Character
+			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+			if not hum or hum.Health <= 0 then
+				return
+			end
+			if hum.Health >= hum.MaxHealth then
+				rewardNotify:FireClient(player, "Quest", { text = "Health is already full!" })
+				return
+			end
+			lastAppleAt[player] = now
+			slot.materials.apple -= 1
+			hum.Health = math.min(hum.MaxHealth, hum.Health + APPLE_HEAL_AMOUNT)
+			player:SetAttribute("Mat_Apple", slot.materials.apple)
+			PlayerDataService.MarkDirty(player)
+			PlayerDataService.PushProfileState(player)
+			rewardNotify:FireClient(player, "Quest", { text = "Ate crisp Apple (+" .. tostring(APPLE_HEAL_AMOUNT) .. " HP)!" })
+			return
+		end
+
+		-- Sell gathered Wood or Apples at the Blacksmith's Forge (synchronous zero-yield commit!)
+		if action == "SellMaterial" then
+			if not isNearPos(player, WorldZones.Stations.Shop.position, 20) then
+				return
+			end
+			local unitPrice = MATERIAL_SELL_PRICES[offerId]
+			if not unitPrice then
+				return
+			end
+			local qty = if offerId == "wood" then slot.materials.wood else slot.materials.apple
+			if qty <= 0 then
+				rewardNotify:FireClient(player, "Quest", { text = "No " .. offerId .. " to sell! Chop trees outside the village." })
+				return
+			end
+			local payout = qty * unitPrice
+			if (slot.gold + payout) > MAX_GOLD then
+				return
+			end
+			if offerId == "wood" then
+				slot.materials.wood = 0
+				player:SetAttribute("Mat_Wood", 0)
+			else
+				slot.materials.apple = 0
+				player:SetAttribute("Mat_Apple", 0)
+			end
+			slot.gold += payout
+			player:SetAttribute("Gold", slot.gold)
+			PlayerDataService.MarkDirty(player)
+			PlayerDataService.PushProfileState(player)
+			local label = if offerId == "wood" then "Wood" else "Apples"
+			rewardNotify:FireClient(player, "Quest", { text = string.format("Sold %d %s for +%d G!", qty, label, payout) })
+			return
+		end
+
+		if action ~= "Buy" then
+			return
+		end
 		if not isNearPos(player, WorldZones.Stations.Shop.position, 20) then
 			return
 		end
-		local slot = PlayerDataService.GetActiveSlot(player)
 		local offer = ShopCatalog.Get(offerId)
-		if not (slot and offer) then
+		if not offer then
 			return
 		end
 		if slot.gold < offer.price then

@@ -517,13 +517,22 @@ function PilgrammedStatusHud.Start()
 		local spText = if freeSP > 0 then string.format("  •  %d SP!", freeSP) else ""
 		lvLabel.Text = string.format("Lv. %d (%d/%d EXP)%s", lv, xp, nx, spText)
 		lvLabel.TextColor3 = if freeSP > 0 then Color3.fromRGB(255, 236, 138) else Color3.fromRGB(242, 246, 230)
-		goldLabel.Text = if bank > 0
+		local wood = (lp:GetAttribute("Mat_Wood") :: number?) or 0
+		local apples = (lp:GetAttribute("Mat_Apple") :: number?) or 0
+		local matStr = ""
+		if wood > 0 then
+			matStr ..= string.format("  •  Wood %d", wood)
+		end
+		if apples > 0 then
+			matStr ..= string.format("  •  Apple %d [G]", apples)
+		end
+		goldLabel.Text = (if bank > 0
 			then string.format("%dG (Bank %dG)", gold, bank)
-			else string.format("%d G", gold)
+			else string.format("%d G", gold)) .. matStr
 		expFill.Size = UDim2.fromScale(math.clamp(xp / nx, 0, 1), 1)
 	end
 	refreshProg()
-	for _, attrName in { "Level", "Exp", "NextExp", "Gold", "BankGold", "FreeSP" } do
+	for _, attrName in { "Level", "Exp", "NextExp", "Gold", "BankGold", "FreeSP", "Mat_Wood", "Mat_Apple" } do
 		lp:GetAttributeChangedSignal(attrName):Connect(refreshProg)
 	end
 

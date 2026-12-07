@@ -455,16 +455,18 @@ end
 local function pickRandomMeadowPosition(): (Vector3, number)
 	local b = WorldZones.BanditSpawnBounds
 	local mirrorPos = WorldZones.Mirrors.bandit_overlook_mirror.interactPos
-	local watchtowerPos = Vector3.new(176, 12, -52)
+	local watchtowerPos = Vector3.new(152, 12, -86)
+	local southCampPos = Vector3.new(198, 12, 166)
 	for _ = 1, 48 do
 		local x = rng:NextNumber(b.minX, b.maxX)
 		local z = rng:NextNumber(b.minZ, b.maxZ)
 		local gy = PrairieTerrainBuilder.SampleWalkableGround(x, z)
-		if gy and gy >= 3.5 and gy <= 14.5 then
+		if gy and gy >= 3.5 and gy <= 16.5 then
 			local candidate = Vector3.new(x, gy + 3.0, z)
 			local flatMirror = Vector3.new(candidate.X - mirrorPos.X, 0, candidate.Z - mirrorPos.Z).Magnitude
 			local flatTower = Vector3.new(candidate.X - watchtowerPos.X, 0, candidate.Z - watchtowerPos.Z).Magnitude
-			if not WorldZones.IsSafePosition(candidate) and flatMirror >= 18 and flatTower >= 11 and isClearOfObstacles(candidate) then
+			local flatSouth = Vector3.new(candidate.X - southCampPos.X, 0, candidate.Z - southCampPos.Z).Magnitude
+			if not WorldZones.IsSafePosition(candidate) and flatMirror >= 18 and flatTower >= 14 and flatSouth >= 14 and isClearOfObstacles(candidate) then
 				local spaced = true
 				for _, ag in agents do
 					if ag.state ~= "Dead" and (ag.homePos - candidate).Magnitude < b.minSpacing then

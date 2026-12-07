@@ -38,6 +38,10 @@ export type SaveSlotData = {
 	bankGold: number,
 	potions: number,
 	kills: number,
+	materials: {
+		wood: number,
+		apple: number,
+	},
 	ownedWeapons: { string },
 	ownedGear: { [string]: boolean },
 	equipped: {
@@ -129,6 +133,10 @@ local function newEmptySlot(nowUnix: number): SaveSlotData
 		bankGold = 0,
 		potions = 2,
 		kills = 0,
+		materials = {
+			wood = 0,
+			apple = 0,
+		},
 		ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" },
 		ownedGear = {},
 		equipped = {
@@ -173,6 +181,12 @@ local function reconcileSlot(raw: any): SaveSlotData
 	s.bankGold = if type(s.bankGold) == "number" then math.max(0, math.floor(s.bankGold)) else 0
 	s.potions = if type(s.potions) == "number" then math.max(0, math.floor(s.potions)) else 0
 	s.kills = if type(s.kills) == "number" then math.max(0, math.floor(s.kills)) else 0
+	if type(s.materials) ~= "table" then
+		s.materials = { wood = 0, apple = 0 }
+	else
+		s.materials.wood = if type(s.materials.wood) == "number" then math.max(0, math.floor(s.materials.wood)) else 0
+		s.materials.apple = if type(s.materials.apple) == "number" then math.max(0, math.floor(s.materials.apple)) else 0
+	end
 	if type(s.ownedWeapons) ~= "table" or #s.ownedWeapons == 0 then
 		s.ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" }
 	end
@@ -508,6 +522,8 @@ local function activateSlot(player: Player, sess: LoadedSession, slotId: string)
 
 	player:SetAttribute("ActiveSaveSlot", slotId)
 	player:SetAttribute("TutorialState", slot.tutorialState)
+	player:SetAttribute("Mat_Wood", slot.materials.wood)
+	player:SetAttribute("Mat_Apple", slot.materials.apple)
 	player:SetAttribute("SettingDamageNumbers", sess.doc.Settings.damageNumbers)
 	player:SetAttribute("SettingGuideBeam", sess.doc.Settings.guideBeam)
 	player:SetAttribute("SettingShowDps", sess.doc.Settings.showDps)

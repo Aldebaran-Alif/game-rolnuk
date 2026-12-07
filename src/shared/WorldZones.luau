@@ -1,9 +1,10 @@
 --!strict
--- Pure data-driven Starter World Zones for the Vast Multi-Elevation Pilgrammed-Style Map:
---   - Echoing Grotto (6-Room Starter Cave inside Western Cliff Massif, Y = 20..29 -> exits at Y = 14)
---   - Sunlit Prairie (Rolling Western Hillside Overlook Y = 14 -> 9 -> 4, plus Northern Windmill & Southern Coast)
---   - Havenbrook Village (2-Tier Vermeil-Inspired Walled Safe Town: Lower Square Y = 4, Upper Inn Terrace Y = 8)
---   - The Great Prairie / Bandit Wilds (Vast Stepped Hills Y = 4..18, River Gorge, Ruined Watchtower, King's Den Gate)
+-- Pure data-driven Starter World Zones for the Vast Expanded Multi-Elevation Pilgrammed-Style Map:
+--   - Echoing Grotto (6-Room Starter Cave carved inside the Towering Western Mountain Range, Y = 20..29 -> exits at Y = 14)
+--   - Western Prairie & Mountain Foothills (Rolling Hillside Overlook Y = 14 -> 9 -> 4, plus wide North/South highland wings)
+--   - Havenbrook Village (2-Tier Vermeil-Inspired Walled Safe Town: Lower Square Y = 4, Upper Inn Terrace Y = 8,
+--     True 2-Story Inn [Floor 1: Captain Bram + Cabinet, Floor 2: Beds], Animated Forging Blacksmith, Fenced Farm Plot)
+--   - The Prairie (Vast Wide + Deep Rolling Stepped Grasslands X = +54..+290, Z = -265..+255, Y = 4..24)
 -- Follows pilgrammed-world: zero Part.Touched, unique priorities + hysteresis margin.
 
 export type ZoneDef = {
@@ -54,7 +55,7 @@ WorldZones.Zones = {
 		displayName = "Echoing Grotto",
 		subtitle = "You gotta start somewhere.",
 		cf = CFrame.new(-276, 28, 2),
-		halfSize = Vector3.new(82, 30, 56),
+		halfSize = Vector3.new(82, 24, 56),
 		priority = 35,
 		margin = 4,
 		safeZone = true,
@@ -76,8 +77,8 @@ WorldZones.Zones = {
 		id = "havenbrook_village",
 		displayName = "Havenbrook Village",
 		subtitle = "A dry walled village in the sunlit plains.",
-		cf = CFrame.new(-30, 22, 0),
-		halfSize = Vector3.new(65, 48, 70),
+		cf = CFrame.new(-30, 26, 0),
+		halfSize = Vector3.new(65, 56, 70),
 		priority = 30,
 		margin = 5,
 		safeZone = true,
@@ -85,7 +86,7 @@ WorldZones.Zones = {
 		ambientColor = Color3.fromRGB(118, 120, 114),
 		outdoorAmbient = Color3.fromRGB(148, 148, 140),
 		brightness = 2.45,
-		fogEnd = 1800,
+		fogEnd = 2200,
 		clockTime = 10.8,
 		atmoDensity = 0.20,
 		atmoHaze = 0.35,
@@ -98,9 +99,9 @@ WorldZones.Zones = {
 	{
 		id = "sunlit_approach",
 		displayName = "Western Prairie",
-		subtitle = "Sunlit hillsides overlooking Havenbrook.",
-		cf = CFrame.new(-146, 22, 0),
-		halfSize = Vector3.new(54, 48, 92),
+		subtitle = "Sunlit hillsides beneath the Western Mountains.",
+		cf = CFrame.new(-146, 26, 0),
+		halfSize = Vector3.new(54, 56, 136),
 		priority = 22,
 		margin = 5,
 		safeZone = true,
@@ -108,7 +109,7 @@ WorldZones.Zones = {
 		ambientColor = Color3.fromRGB(114, 124, 116),
 		outdoorAmbient = Color3.fromRGB(144, 152, 142),
 		brightness = 2.5,
-		fogEnd = 1800,
+		fogEnd = 2200,
 		clockTime = 11.0,
 		atmoDensity = 0.21,
 		atmoHaze = 0.38,
@@ -121,9 +122,9 @@ WorldZones.Zones = {
 	{
 		id = "bandit_meadows",
 		displayName = "The Prairie",
-		subtitle = "Rolling grasslands & bandit hills (Lv. 1–5)",
-		cf = CFrame.new(158, 24, 0),
-		halfSize = Vector3.new(112, 56, 148),
+		subtitle = "This flat grassland is full of grass.",
+		cf = CFrame.new(182, 30, 0),
+		halfSize = Vector3.new(136, 74, 278),
 		priority = 15,
 		margin = 6,
 		safeZone = false,
@@ -131,10 +132,10 @@ WorldZones.Zones = {
 		ambientColor = Color3.fromRGB(108, 122, 112),
 		outdoorAmbient = Color3.fromRGB(138, 150, 136),
 		brightness = 2.55,
-		fogEnd = 1900,
+		fogEnd = 2400,
 		clockTime = 11.4,
-		atmoDensity = 0.22,
-		atmoHaze = 0.42,
+		atmoDensity = 0.21,
+		atmoHaze = 0.40,
 		atmoColor = Color3.fromRGB(188, 222, 248),
 		atmoDecay = Color3.fromRGB(102, 146, 194),
 		ccSaturation = 0.14,
@@ -146,9 +147,9 @@ WorldZones.Zones = {
 WorldZones.DefaultZone = {
 	id = "havenbrook_coast",
 	displayName = "The Prairie",
-	subtitle = "Windswept hills & coastal cliffs.",
+	subtitle = "This flat grassland is full of grass.",
 	cf = CFrame.identity,
-	halfSize = Vector3.new(2000, 2000, 2000),
+	halfSize = Vector3.new(3000, 3000, 3000),
 	priority = 0,
 	margin = 0,
 	safeZone = false,
@@ -156,10 +157,10 @@ WorldZones.DefaultZone = {
 	ambientColor = Color3.fromRGB(112, 122, 124),
 	outdoorAmbient = Color3.fromRGB(142, 148, 148),
 	brightness = 2.45,
-	fogEnd = 1800,
+	fogEnd = 2400,
 	clockTime = 11.2,
-	atmoDensity = 0.22,
-	atmoHaze = 0.42,
+	atmoDensity = 0.21,
+	atmoHaze = 0.40,
 	atmoColor = Color3.fromRGB(190, 224, 248),
 	atmoDecay = Color3.fromRGB(108, 150, 196),
 	ccSaturation = 0.12,
@@ -177,12 +178,13 @@ WorldZones.VillageGateWaypoint = Vector3.new(-88, 9.0, 0)
 WorldZones.CaveBarrierX = -224
 WorldZones.CaveRoom5FloorY = 29.0
 
+-- Upstairs Floor 2 Bed inside the 2-Story Havenbrook Inn (Floor 2 deck top Y = 20.4)
 WorldZones.Beds = {
 	havenbrook_inn_bed = {
 		id = "havenbrook_inn_bed",
-		displayName = "Havenbrook Inn Bed",
-		interactPos = Vector3.new(-46, 10.2, -43),
-		spawnCFrame = CFrame.new(-38, 11.8, -36) * CFrame.Angles(0, math.rad(-145), 0),
+		displayName = "Havenbrook Inn Bed (2F)",
+		interactPos = Vector3.new(-40, 21.6, -49),
+		spawnCFrame = CFrame.new(-40, 23.8, -41) * CFrame.Angles(0, math.rad(180), 0),
 	},
 } :: { [string]: BedDef }
 
@@ -205,9 +207,13 @@ WorldZones.Mirrors = {
 	},
 } :: { [string]: MirrorDef }
 
+-- Interactive Village Stations:
+--   - Cabinet moved INSIDE Floor 1 of the 2-Story Inn (Floor 1 top Y = 9.0)
+--   - Animated Blacksmith forging at anvil replaces Milo (still sells all gear + buys Wood/Apples!)
+--   - Teller Bank in Lower Village Square
 WorldZones.Stations = {
-	Cabinet = { id = "havenbrook_cabinet", displayName = "Cabinet", position = Vector3.new(-14, 11.2, -34) },
-	Shop = { id = "milo_shop", displayName = "Milo (Gear Shop)", position = Vector3.new(-68, 7.0, 24), yawDeg = -130 },
+	Cabinet = { id = "havenbrook_cabinet", displayName = "Cabinet", position = Vector3.new(-28.5, 12.0, -41) },
+	Shop = { id = "blacksmith_shop", displayName = "Blacksmith (Forge & Shop)", position = Vector3.new(-66, 7.0, 22), yawDeg = -135 },
 	Bank = { id = "teller_bank", displayName = "Teller (Bank)", position = Vector3.new(-38, 7.0, 46), yawDeg = 0 },
 }
 
@@ -221,13 +227,13 @@ WorldZones.TutorNpc = {
 	yawDeg = 180,
 }
 
--- Captain Bram by the East Village Gate watchpost (Lower Square Y = 4.0)
+-- Captain Bram (Quest Giver) stationed INSIDE Floor 1 of the 2-Story Havenbrook Inn (floor Y = 9.0)
 WorldZones.QuestNpc = {
 	id = "captain_bram",
 	displayName = "Captain Bram",
-	roleTitle = "Village Watch",
-	position = Vector3.new(18, 7.0, 10),
-	yawDeg = -115,
+	roleTitle = "Inn Quest Giver",
+	position = Vector3.new(-42, 12.0, -47),
+	yawDeg = 180,
 	banditWaypoint = Vector3.new(112, 7.6, 4),
 }
 
@@ -238,15 +244,15 @@ WorldZones.TrainingDummies = {
 	Vector3.new(10, 7.0, 38),
 }
 
--- Randomized Prairie Bandit spawn bounds (strictly east of Havenbrook Bridge & outside Safe Zone!)
+-- Expanded Wide + Deep Prairie Bandit spawn bounds (strictly east of Havenbrook Bridge & outside Safe Zone!)
 WorldZones.BanditSpawnBounds = {
 	minX = 68,
-	maxX = 210,
-	minZ = -92,
-	maxZ = 78,
+	maxX = 264,
+	minZ = -215,
+	maxZ = 205,
 	groundY = 7.6,
-	maxActiveThieves = 8,
-	minSpacing = 18,
+	maxActiveThieves = 14,
+	minSpacing = 22,
 }
 
 local function insideBox(pos: Vector3, cf: CFrame, half: Vector3, expand: number): boolean

@@ -376,6 +376,7 @@ type Rig = {
 	tracks: { any },
 	written: { [Instance]: CFrame },
 	conns: { RBXScriptConnection },
+	jointConns: { [Instance]: RBXScriptConnection },
 	rate: number,
 	phase: number,
 	important: boolean,
@@ -385,10 +386,20 @@ local rigs: { [Model]: Rig } = {}
 local seqCounter = 0
 local pending: { { any } } = {}
 
+local function watchMotor(r: Rig, d: Instance)
+	if not d:IsA("Motor6D") or r.jointConns[d] then
+		return
+	end
+	r.jointConns[d] = d:GetPropertyChangedSignal("Part1"):Connect(function()
+		r.dirty = true
+	end)
+end
+
 local function scan(r: Rig)
 	table.clear(r.joints)
 	for _, d in r.model:GetDescendants() do
 		if d:IsA("Motor6D") then
+			watchMotor(r, d)
 			local p1 = d.Part1
 			if p1 then
 				r.joints[p1.Name] = d
@@ -418,21 +429,39 @@ local function rigOf(model: Model): Rig
 		tracks = {},
 		written = {},
 		conns = {},
+		jointConns = {},
 		rate = 1,
 		phase = math.random(0, 14),
 		important = false,
 	}
-	local function mark(d: Instance)
-		if d:IsA("Motor6D") or d:IsA("AnimationConstraint") or d:IsA("Bone") then
+	local function markAdded(d: Instance)
+		if d:IsA("Motor6D") then
+			watchMotor(nr, d)
+			nr.dirty = true
+		elseif d:IsA("AnimationConstraint") or d:IsA("Bone") or d:IsA("Tool") then
 			nr.dirty = true
 		end
 	end
-	table.insert(nr.conns, model.DescendantAdded:Connect(mark))
-	table.insert(nr.conns, model.DescendantRemoving:Connect(mark))
+	local function markRemoving(d: Instance)
+		local jc = nr.jointConns[d]
+		if jc then
+			jc:Disconnect()
+			nr.jointConns[d] = nil
+		end
+		if d:IsA("Motor6D") or d:IsA("AnimationConstraint") or d:IsA("Bone") or d:IsA("Tool") then
+			nr.dirty = true
+		end
+	end
+	table.insert(nr.conns, model.DescendantAdded:Connect(markAdded))
+	table.insert(nr.conns, model.DescendantRemoving:Connect(markRemoving))
 	table.insert(nr.conns, model.Destroying:Connect(function()
 		for _, c in nr.conns do
 			c:Disconnect()
 		end
+		for _, jc in nr.jointConns do
+			jc:Disconnect()
+		end
+		table.clear(nr.jointConns)
 		rigs[model] = nil
 	end))
 	rigs[model] = nr
@@ -832,6 +861,13 @@ function KeyframePlayer.SetImportant(model: Model, on: boolean)
 	r.important = on
 	if on then
 		r.rate = 1
+	end
+end
+
+function KeyframePlayer.MarkDirty(model: Model)
+	local r = rigs[model]
+	if r then
+		r.dirty = true
 	end
 end
 

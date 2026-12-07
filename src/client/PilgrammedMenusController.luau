@@ -559,7 +559,7 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 					emptyLbl.TextSize = 14
 					emptyLbl.TextWrapped = true
 					emptyLbl.TextColor3 = Color3.fromRGB(178, 186, 204)
-					emptyLbl.Text = "No equipment owned yet! Visit Milo's Gear Shop in Havenbrook Village or defeat Thieves for rare gear drops."
+					emptyLbl.Text = "No equipment owned yet! Visit the Blacksmith's Forge in Havenbrook Village or defeat Thieves for rare gear drops."
 					emptyLbl.ZIndex = 5
 					emptyLbl.Parent = bodyScroll
 				end
@@ -568,11 +568,65 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 			tabBar.Visible = false
 			bodyScroll.Position = UDim2.fromOffset(16, 52)
 			bodyScroll.Size = UDim2.new(1, -32, 1, -112)
-			headerTitle.Text = "MILO'S GEAR SHOP"
+			headerTitle.Text = "BLACKSMITH'S FORGE & SHOP"
 			headerSub.Text = string.format("Gold: %d G", gold)
 			headerSub.TextColor3 = Color3.fromRGB(255, 224, 92)
 			resetSkillsBtn.Visible = false
-			footerLbl.Text = "Equip purchased Helmets, Armors & Accessories at the Cabinet! Potions appear in your Hotbar."
+			footerLbl.Text = "Equip gear at the Cabinet inside the Inn (1F)! Chop Prairie trees for Wood & Apples (Press G to eat Apple)."
+
+			-- Materials Pouch Row: Sell chopped Wood / Apples for Gold or eat an Apple!
+			local mats = (slotState.materials :: { wood: number?, apple: number? }?) or {}
+			local woodCount = math.floor(mats.wood or 0)
+			local appleCount = math.floor(mats.apple or 0)
+			local matCard = makeBox(bodyScroll, "MaterialsSellBar", Color3.fromRGB(26, 22, 18), Color3.fromRGB(218, 174, 102), 1.4)
+			matCard.LayoutOrder = 0
+			matCard.Size = UDim2.new(1, -6, 0, 56)
+			matCard.ZIndex = 4
+
+			local matLbl = Instance.new("TextLabel")
+			matLbl.Position = UDim2.fromOffset(10, 6)
+			matLbl.Size = UDim2.new(1, -290, 0, 44)
+			matLbl.BackgroundTransparency = 1
+			matLbl.FontFace = FONT_BOLD
+			matLbl.TextSize = 13
+			matLbl.TextWrapped = true
+			matLbl.TextXAlignment = Enum.TextXAlignment.Left
+			matLbl.TextColor3 = Color3.fromRGB(246, 226, 178)
+			matLbl.Text = string.format("Foraged Pouch:\nWood: %d   |   Apples: %d", woodCount, appleCount)
+			matLbl.ZIndex = 5
+			matLbl.Parent = matCard
+
+			local sellWoodBtn = Instance.new("TextButton")
+			sellWoodBtn.AnchorPoint = Vector2.new(1, 0.5)
+			sellWoodBtn.Position = UDim2.new(1, -148, 0.5, 0)
+			sellWoodBtn.Size = UDim2.fromOffset(130, 34)
+			sellWoodBtn.BackgroundColor3 = if woodCount > 0 then Color3.fromRGB(132, 86, 42) else Color3.fromRGB(48, 48, 56)
+			sellWoodBtn.BorderSizePixel = 0
+			sellWoodBtn.FontFace = FONT_BOLD
+			sellWoodBtn.TextSize = 12
+			sellWoodBtn.TextColor3 = Color3.new(1, 1, 1)
+			sellWoodBtn.Text = if woodCount > 0 then string.format("Sell Wood (+%dG)", woodCount * 5) else "Sell Wood (5G)"
+			sellWoodBtn.ZIndex = 5
+			sellWoodBtn.Parent = matCard
+			sellWoodBtn.Activated:Connect(function()
+				shopAction:FireServer("SellMaterial", "wood")
+			end)
+
+			local sellAppleBtn = Instance.new("TextButton")
+			sellAppleBtn.AnchorPoint = Vector2.new(1, 0.5)
+			sellAppleBtn.Position = UDim2.new(1, -10, 0.5, 0)
+			sellAppleBtn.Size = UDim2.fromOffset(130, 34)
+			sellAppleBtn.BackgroundColor3 = if appleCount > 0 then Color3.fromRGB(154, 48, 52) else Color3.fromRGB(48, 48, 56)
+			sellAppleBtn.BorderSizePixel = 0
+			sellAppleBtn.FontFace = FONT_BOLD
+			sellAppleBtn.TextSize = 12
+			sellAppleBtn.TextColor3 = Color3.new(1, 1, 1)
+			sellAppleBtn.Text = if appleCount > 0 then string.format("Sell Apples (+%dG)", appleCount * 4) else "Sell Apples (4G)"
+			sellAppleBtn.ZIndex = 5
+			sellAppleBtn.Parent = matCard
+			sellAppleBtn.Activated:Connect(function()
+				shopAction:FireServer("SellMaterial", "apple")
+			end)
 
 			local ownedGear = (slotState.ownedGear :: { [string]: boolean }?) or {}
 			for idx, offer in ShopCatalog.Offers do
