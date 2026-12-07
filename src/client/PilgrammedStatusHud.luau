@@ -338,6 +338,10 @@ function PilgrammedStatusHud.Start()
 	if oldFlash then
 		oldFlash:Destroy()
 	end
+	local oldDeathFade = playerGui:FindFirstChild("PilgrammedDeathFadeGui")
+	if oldDeathFade then
+		oldDeathFade:Destroy()
+	end
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "PilgrammedStatusGui"
@@ -615,6 +619,94 @@ function PilgrammedStatusHud.Start()
 	hitFlash.ZIndex = 0
 	hitFlash.Parent = flashGui
 
+	-- ================================================================ Death Fade-to-Black Overlay (DisplayOrder 60, below TitleGui 90)
+	local deathFadeGui = Instance.new("ScreenGui")
+	deathFadeGui.Name = "PilgrammedDeathFadeGui"
+	deathFadeGui.ResetOnSpawn = false
+	deathFadeGui.DisplayOrder = 60
+	deathFadeGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	deathFadeGui.ScreenInsets = Enum.ScreenInsets.None
+	deathFadeGui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
+	deathFadeGui.Parent = playerGui
+
+	local deathFade = Instance.new("Frame")
+	deathFade.Name = "DeathFade"
+	deathFade.Size = UDim2.fromScale(1, 1)
+	deathFade.BackgroundColor3 = Color3.new(0, 0, 0)
+	deathFade.BackgroundTransparency = 1
+	deathFade.BorderSizePixel = 0
+	deathFade.Active = false
+	deathFade.Visible = false
+	deathFade.Parent = deathFadeGui
+
+	local deathFadeToken = 0
+	local deathFadeTween: Tween? = nil
+
+	local function clearDeathFade()
+		deathFadeToken += 1
+		if deathFadeTween then
+			deathFadeTween:Cancel()
+			deathFadeTween = nil
+		end
+		deathFade.BackgroundTransparency = 1
+		deathFade.Visible = false
+	end
+
+	local function playDeathFadeOut()
+		if lp:GetAttribute("ActiveSaveSlot") == nil then
+			return
+		end
+		deathFadeToken += 1
+		if deathFadeTween then
+			deathFadeTween:Cancel()
+			deathFadeTween = nil
+		end
+		deathFade.Visible = true
+		local tw = TweenService:Create(
+			deathFade,
+			TweenInfo.new(2.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+			{ BackgroundTransparency = 0 }
+		)
+		deathFadeTween = tw
+		tw:Play()
+	end
+
+	local function playRespawnFadeIn()
+		if not deathFade.Visible and deathFade.BackgroundTransparency >= 0.999 then
+			return
+		end
+		deathFadeToken += 1
+		local myToken = deathFadeToken
+		if deathFadeTween then
+			deathFadeTween:Cancel()
+			deathFadeTween = nil
+		end
+		task.delay(0.15, function()
+			if deathFadeToken ~= myToken then
+				return
+			end
+			local tw = TweenService:Create(
+				deathFade,
+				TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ BackgroundTransparency = 1 }
+			)
+			deathFadeTween = tw
+			tw.Completed:Connect(function()
+				if deathFadeToken == myToken then
+					deathFade.Visible = false
+					deathFadeTween = nil
+				end
+			end)
+			tw:Play()
+		end)
+	end
+
+	lp:GetAttributeChangedSignal("ActiveSaveSlot"):Connect(function()
+		if lp:GetAttribute("ActiveSaveSlot") == nil then
+			clearDeathFade()
+		end
+	end)
+
 	local function updateScale()
 		local cam = workspace.CurrentCamera
 		if cam then
@@ -693,6 +785,9 @@ function PilgrammedStatusHud.Start()
 
 		local hum = char:WaitForChild("Humanoid", 10)
 		if hum and hum:IsA("Humanoid") then
+			if hum.Health > 0 then
+				playRespawnFadeIn()
+			end
 			hpGhost = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
 			syncHealth(hum, false)
 			table.insert(conns, hum.HealthChanged:Connect(function()
@@ -701,6 +796,7 @@ function PilgrammedStatusHud.Start()
 			table.insert(conns, hum:GetPropertyChangedSignal("MaxHealth"):Connect(function()
 				syncHealth(hum, false)
 			end))
+			table.insert(conns, hum.Died:Connect(playDeathFadeOut))
 		end
 
 		local curM, maxM = readMana(char)
