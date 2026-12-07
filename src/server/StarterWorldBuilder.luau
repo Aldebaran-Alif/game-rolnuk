@@ -915,14 +915,17 @@ local function buildHeroStatue(parent: Instance)
 	m.Parent = parent
 end
 
-local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef, groundY: number): ProximityPrompt
+local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef, groundY: number, yawDeg: number?): ProximityPrompt
 	local m = Instance.new("Model")
 	m.Name = "MirrorShrine_" .. def.id
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local cf = CFrame.new(def.interactPos.X, groundY, def.interactPos.Z) * CFrame.Angles(0, math.rad(if def.unlockedByDefault then -35 else -145), 0)
-	makePart(m, "Plinth", Vector3.new(7.4, 0.9, 7.4), cf * CFrame.new(0, 0.45, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
-	makePart(m, "Step", Vector3.new(5.4, 0.6, 5.4), cf * CFrame.new(0, 1.2, 0), COBBLE_DARK, Enum.Material.Slate)
+	local angleDeg = if yawDeg ~= nil then yawDeg else (if def.unlockedByDefault then -35 else -145)
+	local cf = CFrame.new(def.interactPos.X, groundY, def.interactPos.Z) * CFrame.Angles(0, math.rad(angleDeg), 0)
+	local plinthSize = if def.id == "big_bay_mirror" then 5.2 else 7.4
+	local stepSize = if def.id == "big_bay_mirror" then 4.2 else 5.4
+	makePart(m, "Plinth", Vector3.new(plinthSize, 0.9, plinthSize), cf * CFrame.new(0, 0.45, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
+	makePart(m, "Step", Vector3.new(stepSize, 0.6, stepSize), cf * CFrame.new(0, 1.2, 0), COBBLE_DARK, Enum.Material.Slate)
 	makePart(m, "FrameL", Vector3.new(0.65, 6.2, 0.7), cf * CFrame.new(-2.1, 4.5, 0), Color3.fromRGB(54, 58, 70), Enum.Material.Metal)
 	makePart(m, "FrameR", Vector3.new(0.65, 6.2, 0.7), cf * CFrame.new(2.1, 4.5, 0), Color3.fromRGB(54, 58, 70), Enum.Material.Metal)
 	makePart(m, "FrameTop", Vector3.new(5.2, 0.85, 0.8), cf * CFrame.new(0, 7.6, 0), Color3.fromRGB(72, 82, 102), Enum.Material.Metal)
@@ -1021,8 +1024,13 @@ function StarterWorldBuilder.BuildAndBind()
 	worldRoot.Name = "HavenbrookWorld"
 	worldRoot.Parent = workspace -- Parent early so PrairieTerrainBuilder raycasts work immediately!
 
-	-- 1. Vast Multi-Elevation Prairie, Hills, Windmill, Watchtower, King's Den Gate, Waterfall & Coastal Pier
-	PrairieTerrainBuilder.Build(worldRoot)
+	-- 1. Vast Multi-Elevation Prairie, Hills, Windmill, Watchtower, King's Den Gate, Waterfall & Coastal Biomes
+	local terrainBuildRes = PrairieTerrainBuilder.Build(worldRoot)
+	if terrainBuildRes and terrainBuildRes.bedPrompts then
+		for bedId, bedPrompt in terrainBuildRes.bedPrompts do
+			WorldTravelService.BindBedPrompt(bedId, bedPrompt)
+		end
+	end
 
 	-- 2. Elevated 6-Room Echoing Grotto Starter Cave inside the Western Cliff Massif
 	buildMultiRoomStarterCave(worldRoot)
@@ -1137,7 +1145,7 @@ function StarterWorldBuilder.BuildAndBind()
 	local prairieMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.bandit_overlook_mirror, 12.0)
 	WorldTravelService.BindMirrorPrompt("bandit_overlook_mirror", prairieMirrorPrompt)
 
-	local bayMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.big_bay_mirror, 4.0)
+	local bayMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.big_bay_mirror, 2.1, 90)
 	WorldTravelService.BindMirrorPrompt("big_bay_mirror", bayMirrorPrompt)
 
 	local forestMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.forest_trail_mirror, 16.0)

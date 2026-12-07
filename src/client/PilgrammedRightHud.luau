@@ -996,7 +996,8 @@ function PilgrammedRightHud.Start(
 		addRegionPatch("WestPrairie", -198, -94, -180, 180, Color3.fromRGB(78, 124, 68), "Western\nPrairie", false)
 		addRegionPatch("Havenbrook", -92, 34, -72, 72, Color3.fromRGB(142, 134, 108), "Havenbrook", true)
 		addRegionPatch("Prairie", 52, 434, -304, 304, Color3.fromRGB(68, 140, 68), "The Prairie", false)
-		addRegionPatch("BigBay", 44, 368, -495, -310, Color3.fromRGB(62, 168, 198), "Big Bay (Left)", false)
+		addRegionPatch("BigBay", 40, 444, -560, -306, Color3.fromRGB(52, 154, 198), "Big Bay (Left)", false)
+		addRegionPatch("DojoApproach", -40, 44, -536, -484, Color3.fromRGB(58, 92, 102), "Dojo's\nApproach", false)
 		addRegionPatch("TheForest", 44, 368, 310, 505, Color3.fromRGB(36, 98, 46), "The Forest (Right)", false)
 		addRegionPatch("Desert", 436, 665, -215, 215, Color3.fromRGB(204, 162, 92), "Desert\n(Forward)", false)
 

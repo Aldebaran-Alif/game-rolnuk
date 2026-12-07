@@ -14,6 +14,7 @@
 --   Exports SampleWalkableGround(x, z) and GetTreeSites() for varied-size choppable trees & Thieves.
 
 local PrairieTerrainBuilder = {}
+local BigBayBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BigBayBuilder"))
 
 export type TreeSite = {
 	x: number,
@@ -312,11 +313,16 @@ end
 -- Exact terrain height query (raycasts ONLY against 01_Terrain!) for flush trees, boulders, & Thieves
 local NON_WALKABLE_NAMES: { [string]: boolean } = {
 	CoastalSea = true,
+	CoastalSea_Main = true,
+	CoastalSea_FarWest = true,
+	CoastalSea_FarEast = true,
+	CoastalSea_FarNorth = true,
 	RiverWater = true,
 	HighlandPond = true,
 	BayLagoonWater = true,
 	OasisWater = true,
 	SeaFloor = true,
+	BigBaySeaFloor = true,
 }
 
 function PrairieTerrainBuilder.SampleWalkableGround(x: number, z: number): number?
@@ -347,35 +353,9 @@ function PrairieTerrainBuilder.SampleWalkableGround(x: number, z: number): numbe
 end
 
 -- ============================================================================
--- DECORATIVE BIOME FLORA (Palm Trees, Saguaro Cacti, Giant Forest Canopies)
+-- DECORATIVE BIOME FLORA (Saguaro Cacti, Giant Forest Canopies)
+-- (Big Bay Palm Trees live in server/World/BigBayBuilder.luau)
 -- ============================================================================
-local function buildPalmTree(parent: Instance, pos: Vector3, height: number, leanYawDeg: number)
-	local m = Instance.new("Model")
-	m.Name = "BigBayPalm"
-	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-
-	local yaw = math.rad(leanYawDeg)
-	local dir = Vector3.new(math.cos(yaw), 0, math.sin(yaw))
-	local segs = 5
-	local segH = height / segs
-	local cur = pos
-	for s = 1, segs do
-		local lean = (s / segs) * 2.2
-		local nextP = cur + Vector3.new(dir.X * (lean * 0.45), segH, dir.Z * (lean * 0.45))
-		local mid = (cur + nextP) * 0.5
-		local w = 1.65 - s * 0.12
-		makePart(m, "Trunk" .. tostring(s), Vector3.new(w, segH + 0.4, w), CFrame.lookAt(mid, nextP) * CFrame.Angles(math.pi * 0.5, 0, 0), Color3.fromRGB(132, 96, 62), Enum.Material.Wood)
-		cur = nextP
-	end
-	for f = 0, 5 do
-		local a = math.rad(f * 60 + leanYawDeg)
-		local frondCF = CFrame.new(cur) * CFrame.Angles(0, a, 0) * CFrame.Angles(math.rad(-22), 0, 0) * CFrame.new(0, 0, -4.6)
-		makePart(m, "Frond" .. tostring(f), Vector3.new(2.2, 0.45, 9.2), frondCF, Color3.fromRGB(72, 162, 74), Enum.Material.Grass, false)
-	end
-	makePart(m, "Crown", Vector3.new(2.6, 1.4, 2.6), CFrame.new(cur), Color3.fromRGB(84, 174, 78), Enum.Material.Grass, false)
-	m.Parent = parent
-end
-
 local function buildCactus(parent: Instance, pos: Vector3, height: number, yawDeg: number)
 	local m = Instance.new("Model")
 	m.Name = "DesertCactus"
@@ -641,96 +621,8 @@ local function buildWesternMountainRange(terrainFolder: Folder, landmarksFolder:
 end
 
 -- ============================================================================
--- 1. LEFT PATH (-Z): BIG BAY APPROACH & NORTHERN COASTAL HARBOR (Z = -295..-495)
+-- 1. LEFT PATH (-Z): BIG BAY & DOJO'S APPROACH -> Delegated to World/BigBayBuilder.luau
 -- ============================================================================
-local function buildBigBayRegion(terrainFolder: Folder, landmarksFolder: Folder, natureFolder: Folder)
-	-- Coastal cliff gate framing the Big Bay pass (Z = -294..-324, open corridor X = 166..226 at Y = 4.0!)
-	buildSteppedPlateau(terrainFolder, "BigBayCliffGateW", 60, 166, -334, -296, -2, 24.0, GRASS_HIGH, CLIFF_DARK)
-	buildSteppedPlateau(terrainFolder, "BigBayCliffGateW_Top", 72, 154, -330, -302, 24.0, 36.0, GRASS_HIGH, MTN_SLATE)
-	buildSteppedPlateau(terrainFolder, "BigBayCliffGateE", 226, 362, -334, -296, -2, 24.0, GRASS_HIGH, CLIFF_DARK)
-	buildSteppedPlateau(terrainFolder, "BigBayCliffGateE_Top", 238, 348, -330, -302, 24.0, 34.0, GRASS_HIGH, MTN_SLATE)
-
-	-- Overhead weathered timber harbor gateway archway spanning the Big Bay Pass (X = 166..226, Z = -310)
-	local gate = Instance.new("Model")
-	gate.Name = "BigBayGatewayArch"
-	gate.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	makePart(gate, "ArchPillarW", Vector3.new(4.2, 18, 4.2), CFrame.new(168, 13.0, -310), TIMBER_DARK, Enum.Material.Wood)
-	makePart(gate, "ArchPillarE", Vector3.new(4.2, 18, 4.2), CFrame.new(224, 13.0, -310), TIMBER_DARK, Enum.Material.Wood)
-	makePart(gate, "ArchBeam", Vector3.new(62, 3.2, 4.6), CFrame.new(196, 21.8, -310), TIMBER_DARK, Enum.Material.Wood)
-	local sign = makePart(gate, "BigBayGateSign", Vector3.new(0.5, 3.0, 18.0), CFrame.new(196, 21.8, -307.2) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(116, 76, 48), Enum.Material.WoodPlanks, false)
-	attachSignLabel(sign, Enum.NormalId.Left, "BIG BAY  HARBOR", Color3.fromRGB(152, 242, 255))
-	addLantern(gate, Vector3.new(172, 4.0, -306))
-	addLantern(gate, Vector3.new(220, 4.0, -306))
-	gate.Parent = landmarksFolder
-
-	-- Upper Sandy Promenade Terrace (Y = 4.0, X = 120..280, Z = -370..-306) -> hosts Big Bay Mirror at (196, 8.0, -362)!
-	buildSteppedPlateau(terrainFolder, "BigBayUpperPromenade", 120, 280, -370, -306, -2, 4.0, SAND_COVE, CLIFF_EARTH, Enum.Material.Rock, Enum.Material.Sand)
-	makePart(terrainFolder, "BigBayPassRoad", Vector3.new(20, 0.22, 68), CFrame.new(196, 4.08, -334), DIRT_ROAD, Enum.Material.Ground, false)
-
-	-- Smooth Beach Ramp descending from Promenade (Y = 4.0) down onto Sweeping Crescent Golden Beach (Y = 1.6)!
-	buildSlopeRamp(terrainFolder, "BigBayBeachRamp", 156, 236, -386, -370, 1.6, 4.0, "+Z", SAND_COVE, Enum.Material.Sand)
-	makePart(terrainFolder, "BigBayCrescentBeachCenter", Vector3.new(240, 3.6, 48), CFrame.new(196, -0.2, -396), SAND_COVE, Enum.Material.Sand)
-	-- Curved Sandy Headlands embracing the turquoise bay on West & East!
-	buildSteppedPlateau(terrainFolder, "BigBayHeadlandW", 44, 128, -468, -328, -2, 10.0, GRASS_MID, CLIFF_ROCK)
-	buildSlopeRamp(terrainFolder, "BigBayHeadlandRampW", 112, 130, -370, -342, 4.0, 10.0, "-X", SAND_COVE, Enum.Material.Sand)
-	buildSteppedPlateau(terrainFolder, "BigBayHeadlandW_Peak", 50, 106, -456, -356, 10.0, 22.0, GRASS_HIGH, MTN_SLATE)
-
-	buildSteppedPlateau(terrainFolder, "BigBayHeadlandE", 274, 368, -468, -328, -2, 12.0, GRASS_MID, CLIFF_ROCK)
-	buildSlopeRamp(terrainFolder, "BigBayHeadlandRampE", 268, 284, -370, -342, 4.0, 12.0, "+X", SAND_COVE, Enum.Material.Sand)
-	buildSteppedPlateau(terrainFolder, "BigBayHeadlandE_Peak", 296, 360, -452, -352, 12.0, 26.0, GRASS_HIGH, MTN_SLATE)
-
-	-- Shimmering Turquoise Bay Lagoon Water Sheet (slightly elevated translucent accent over CoastalSea)
-	local lagoon = makePart(terrainFolder, "BayLagoonWater", Vector3.new(220, 1.4, 120), CFrame.new(196, -1.2, -454), WATER_BAY, Enum.Material.SmoothPlastic, true, false)
-	lagoon.Transparency = 0.14
-
-	-- Big Bay Wooden Harbor Pier, Moored Sailboat, & Jared's Beach Fishing Hut!
-	local harbor = Instance.new("Model")
-	harbor.Name = "BigBayHarbor"
-	harbor.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-
-	makeWedge(harbor, "HarborPierRamp", Vector3.new(14, 0.9, 5), CFrame.new(196, 2.05, -408), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(harbor, "HarborPierMain", Vector3.new(14, 0.9, 58), CFrame.new(196, 2.05, -439), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(harbor, "HarborPierTee", Vector3.new(44, 0.9, 12), CFrame.new(196, 2.05, -468), TIMBER_MID, Enum.Material.WoodPlanks)
-	for pz = -414, -468, 12 do
-		for _, px in { 189.6, 202.4 } do
-			makePart(harbor, "PierPost", Vector3.new(1.0, 7.0, 1.0), CFrame.new(px, 0.2, pz), TIMBER_DARK, Enum.Material.Wood)
-		end
-	end
-	addLantern(harbor, Vector3.new(176, 2.5, -468))
-	addLantern(harbor, Vector3.new(216, 2.5, -468))
-	addLantern(harbor, Vector3.new(190, 2.5, -430))
-	buildSailboatModel(harbor, "BigBaySailboat", CFrame.new(224, 0.1, -452) * CFrame.Angles(0, math.rad(28), 0))
-
-	-- Jared's Beachside Fishing Shack on the Western Beach Terrace (X = 148, Y = 4.0, Z = -348)
-	local hutCF = CFrame.new(148, 4.0, -348) * CFrame.Angles(0, math.rad(22), 0)
-	makePart(harbor, "HutFloor", Vector3.new(16, 1.2, 13), hutCF * CFrame.new(0, 0.6, 0), TIMBER_DARK, Enum.Material.WoodPlanks)
-	makePart(harbor, "HutWallBack", Vector3.new(15, 8.5, 1.0), hutCF * CFrame.new(0, 5.4, -5.8), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(harbor, "HutWallL", Vector3.new(1.0, 8.5, 12.0), hutCF * CFrame.new(-7.0, 5.4, 0), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(harbor, "HutWallR", Vector3.new(1.0, 8.5, 12.0), hutCF * CFrame.new(7.0, 5.4, 0), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(harbor, "HutRoof", Vector3.new(18.5, 1.4, 15.5), hutCF * CFrame.new(0, 10.2, 0), Color3.fromRGB(168, 136, 74), Enum.Material.Grass)
-	local hutSign = makePart(harbor, "HutSign", Vector3.new(0.45, 2.1, 11.0), hutCF * CFrame.new(0, 9.2, 7.8) * CFrame.Angles(0, math.rad(90), 0), TIMBER_DARK, Enum.Material.Wood, false)
-	attachSignLabel(hutSign, Enum.NormalId.Left, "BIG BAY OUTPOST", Color3.fromRGB(255, 236, 166))
-	addCampfire(harbor, "BigBayCampfire", Vector3.new(168, 1.6, -396))
-
-	-- Iconic Sea-Stack Rock Archway rising dramatically out in the Northern Bay horizon!
-	makePart(harbor, "SeaArchPillarW", Vector3.new(16, 32, 16), CFrame.new(166, 12, -502), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(harbor, "SeaArchPillarE", Vector3.new(16, 36, 16), CFrame.new(228, 14, -502), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(harbor, "SeaArchSpan", Vector3.new(76, 10, 15), CFrame.new(197, 30, -502), CLIFF_DARK, Enum.Material.Rock)
-	makePart(harbor, "SeaArchTopTurf", Vector3.new(78, 2.0, 16), CFrame.new(197, 35.8, -502), GRASS_MID, Enum.Material.Grass)
-	harbor.Parent = landmarksFolder
-
-	-- Scenic Palm Trees ringing the crescent beach & promontories
-	for _, palm in {
-		{ x = 132, y = 4.0, z = -356, h = 15, yaw = 35 },
-		{ x = 152, y = 1.6, z = -392, h = 17, yaw = 140 },
-		{ x = 236, y = 1.6, z = -394, h = 16, yaw = -45 },
-		{ x = 258, y = 4.0, z = -356, h = 18, yaw = -110 },
-		{ x = 286, y = 12.0, z = -384, h = 15, yaw = -150 },
-		{ x = 108, y = 10.0, z = -388, h = 16, yaw = 70 },
-	} do
-		buildPalmTree(natureFolder, Vector3.new(palm.x, palm.y, palm.z), palm.h, palm.yaw)
-	end
-end
 
 -- ============================================================================
 -- 2. RIGHT PATH (+Z): THE FOREST — PHOTO-4 STEPPED STONE STAIRCASE & DEEP WOODLAND (Z = +290..+510)
@@ -919,7 +811,7 @@ local function buildDesertRegion(terrainFolder: Folder, landmarksFolder: Folder,
 		{ x = 548, y = 12.0, z = 32, h = 16, yaw = -120 },
 		{ x = 546, y = 12.0, z = 4, h = 14, yaw = 110 },
 	} do
-		buildPalmTree(natureFolder, Vector3.new(dp.x, dp.y, dp.z), dp.h, dp.yaw)
+		BigBayBuilder.BuildPalmTree(natureFolder, Vector3.new(dp.x, dp.y, dp.z), dp.h, dp.yaw)
 	end
 	for _, cc in {
 		{ x = 488, y = 12.0, z = -42, h = 9.5, yaw = 25 },
@@ -1090,9 +982,16 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	natureFolder.Parent = worldRoot
 
 	-- ---------------------------------------------------------------- 1. Vast Expanded Ocean & River Gorge Water
-	makePart(terrainFolder, "SeaFloor", Vector3.new(3800, 2, 3400), CFrame.new(120, -6.5, 0), Color3.fromRGB(164, 156, 118), Enum.Material.Sand, true, false)
-	local sea = makePart(terrainFolder, "CoastalSea", Vector3.new(3800, 2, 3400), CFrame.new(120, -1.6, 0), WATER_OCEAN, Enum.Material.SmoothPlastic, true, false)
-	sea.Transparency = 0.08
+	-- Overlap 12 studs under Terrain Water basin edges (X = -180..620, Z = -860..-384) so 4-stud voxel seams never show!
+	makePart(terrainFolder, "SeaFloor", Vector3.new(3800, 2, 3400), CFrame.new(120, -13.5, 0), Color3.fromRGB(164, 156, 118), Enum.Material.Sand, true, false)
+	local seaMain = makePart(terrainFolder, "CoastalSea_Main", Vector3.new(3800, 2, 2096), CFrame.new(120, -1.6, 652), WATER_OCEAN, Enum.Material.SmoothPlastic, true, false)
+	seaMain.Transparency = 0.08
+	local seaWest = makePart(terrainFolder, "CoastalSea_FarWest", Vector3.new(1612, 2, 1328), CFrame.new(-974, -1.35, -1036), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
+	seaWest.Transparency = 0.06
+	local seaEast = makePart(terrainFolder, "CoastalSea_FarEast", Vector3.new(1412, 2, 1328), CFrame.new(1314, -1.35, -1036), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
+	seaEast.Transparency = 0.06
+	local seaNorth = makePart(terrainFolder, "CoastalSea_FarNorth", Vector3.new(824, 2, 852), CFrame.new(220, -1.35, -1274), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
+	seaNorth.Transparency = 0.06
 	local river = makePart(terrainFolder, "RiverWater", Vector3.new(26, 2.0, 232), CFrame.new(45, -1.3, 12), WATER_RIVER, Enum.Material.SmoothPlastic, true, false)
 	river.Transparency = 0.06
 
@@ -1233,7 +1132,7 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	buildBanditCamp(landmarksFolder, "SouthEastBanditOutpost", Vector3.new(286, 12.0, 168), false)
 
 	-- ---------------------------------------------------------------- 7. BUILD THE 3 EXPANSION BIOMES (LEFT, RIGHT, FORWARD)!
-	buildBigBayRegion(terrainFolder, landmarksFolder, natureFolder)
+	local bigBayRes = BigBayBuilder.Build(terrainFolder, landmarksFolder, natureFolder)
 	buildForestRegion(terrainFolder, landmarksFolder, natureFolder)
 	buildDesertRegion(terrainFolder, landmarksFolder, natureFolder)
 
@@ -1359,6 +1258,8 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	} do
 		addLantern(natureFolder, lp)
 	end
+
+	return bigBayRes
 end
 
 return PrairieTerrainBuilder
