@@ -464,7 +464,7 @@ function PilgrammedRightHud.Start(
 	hudRoot.Name = "BottomRightCluster"
 	hudRoot.AnchorPoint = Vector2.new(1, 1)
 	hudRoot.Position = UDim2.new(1, -10, 1, -12)
-	hudRoot.Size = UDim2.fromOffset(250, 232)
+	hudRoot.Size = UDim2.fromOffset(344, 248)
 	hudRoot.BackgroundTransparency = 1
 	hudRoot.Visible = LocalPlayer:GetAttribute("ActiveSaveSlot") ~= nil
 	hudRoot.Active = false
@@ -479,7 +479,7 @@ function PilgrammedRightHud.Start(
 	railFrame.Name = "UtilityRail"
 	railFrame.AnchorPoint = Vector2.new(1, 1)
 	railFrame.Position = UDim2.new(1, 0, 1, 0)
-	railFrame.Size = UDim2.fromOffset(42, 224)
+	railFrame.Size = UDim2.fromOffset(46, 244)
 	railFrame.BackgroundTransparency = 1
 	railFrame.Active = false
 	railFrame.Parent = hudRoot
@@ -489,15 +489,15 @@ function PilgrammedRightHud.Start(
 	railLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 	railLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	railLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	railLayout.Padding = UDim.new(0, 6)
+	railLayout.Padding = UDim.new(0, 7)
 	railLayout.Parent = railFrame
 
-	-- 1B. Dynamic Move Keybind Hints (right-aligned serif directly left of the 5-icon rail, 100% transparent bg)
+	-- 1B. Dynamic Move Keybind Hints (right-aligned serif with authentic Pilgrammed right-to-left fading black ribbon)
 	local hintsFrame = Instance.new("Frame")
 	hintsFrame.Name = "MoveHints"
 	hintsFrame.AnchorPoint = Vector2.new(1, 1)
-	hintsFrame.Position = UDim2.new(1, -54, 1, -44)
-	hintsFrame.Size = UDim2.fromOffset(186, 130)
+	hintsFrame.Position = UDim2.new(1, -56, 1, -24)
+	hintsFrame.Size = UDim2.fromOffset(278, 184)
 	hintsFrame.BackgroundTransparency = 1
 	hintsFrame.Active = false
 	hintsFrame.Parent = hudRoot
@@ -507,56 +507,88 @@ function PilgrammedRightHud.Start(
 	hintsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 	hintsLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	hintsLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	hintsLayout.Padding = UDim.new(0, 4)
+	hintsLayout.Padding = UDim.new(0, 6)
 	hintsLayout.Parent = hintsFrame
 
-	-- Pre-allocate 5 crisp move-hint rows (zero per-frame allocations)
+	-- Pre-allocate 5 crisp move-hint rows with Pilgrammed fading black pill backing (zero per-frame allocations)
+	local HINT_FADE_SEQ = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.00, 1.00),
+		NumberSequenceKeypoint.new(0.26, 0.88),
+		NumberSequenceKeypoint.new(0.56, 0.44),
+		NumberSequenceKeypoint.new(0.84, 0.24),
+		NumberSequenceKeypoint.new(1.00, 0.20),
+	})
+
 	type HintRowWidgets = { row: Frame, moveLbl: TextLabel, keyLbl: TextLabel }
 	local hintRows: { HintRowWidgets } = {}
 	for i = 1, 5 do
 		local row = Instance.new("Frame")
 		row.Name = "HintRow_" .. tostring(i)
 		row.LayoutOrder = i
-		row.Size = UDim2.fromOffset(186, 22)
+		row.Size = UDim2.fromOffset(278, 31)
 		row.BackgroundTransparency = 1
 		row.Visible = false
 		row.Active = false
 		row.Parent = hintsFrame
 
+		-- Authentic Pilgrammed dark ribbon: richest black behind right keybind, smoothly fading to transparent leftward
+		local fadeRibbon = Instance.new("Frame")
+		fadeRibbon.Name = "FadeRibbon"
+		fadeRibbon.Size = UDim2.fromScale(1, 1)
+		fadeRibbon.BackgroundColor3 = Color3.new(0, 0, 0)
+		fadeRibbon.BackgroundTransparency = 0
+		fadeRibbon.BorderSizePixel = 0
+		fadeRibbon.Active = false
+		fadeRibbon.ZIndex = 1
+		fadeRibbon.Parent = row
+
+		local ribbonCorner = Instance.new("UICorner")
+		ribbonCorner.CornerRadius = UDim.new(0.5, 0)
+		ribbonCorner.Parent = fadeRibbon
+
+		local ribbonGrad = Instance.new("UIGradient")
+		ribbonGrad.Rotation = 0
+		ribbonGrad.Transparency = HINT_FADE_SEQ
+		ribbonGrad.Parent = fadeRibbon
+
 		local keyLbl = Instance.new("TextLabel")
 		keyLbl.Name = "KeyTag"
 		keyLbl.AnchorPoint = Vector2.new(1, 0.5)
-		keyLbl.Position = UDim2.new(1, 0, 0.5, 0)
-		keyLbl.Size = UDim2.fromOffset(36, 22)
+		keyLbl.Position = UDim2.new(1, -8, 0.5, 0)
+		keyLbl.Size = UDim2.fromOffset(40, 29)
 		keyLbl.BackgroundTransparency = 1
 		keyLbl.FontFace = FONT_SERIF_BOLD
-		keyLbl.TextSize = 15
+		keyLbl.TextSize = 21
 		keyLbl.TextXAlignment = Enum.TextXAlignment.Center
 		keyLbl.TextColor3 = Color3.new(1, 1, 1)
 		keyLbl.Text = ""
 		keyLbl.Active = false
+		keyLbl.ZIndex = 3
 		keyLbl.Parent = row
 		local ks = Instance.new("UIStroke")
 		ks.Color = Color3.new(0, 0, 0)
-		ks.Thickness = 2.0
+		ks.Thickness = 1.6
+		ks.Transparency = 0.25
 		ks.Parent = keyLbl
 
 		local moveLbl = Instance.new("TextLabel")
 		moveLbl.Name = "MoveName"
 		moveLbl.AnchorPoint = Vector2.new(1, 0.5)
-		moveLbl.Position = UDim2.new(1, -38, 0.5, 0)
-		moveLbl.Size = UDim2.fromOffset(148, 22)
+		moveLbl.Position = UDim2.new(1, -50, 0.5, 0)
+		moveLbl.Size = UDim2.fromOffset(212, 29)
 		moveLbl.BackgroundTransparency = 1
 		moveLbl.FontFace = FONT_SERIF_REG
-		moveLbl.TextSize = 14
+		moveLbl.TextSize = 18
 		moveLbl.TextXAlignment = Enum.TextXAlignment.Right
-		moveLbl.TextColor3 = Color3.fromRGB(246, 244, 238)
+		moveLbl.TextColor3 = Color3.fromRGB(250, 248, 244)
 		moveLbl.Text = ""
 		moveLbl.Active = false
+		moveLbl.ZIndex = 3
 		moveLbl.Parent = row
 		local ms = Instance.new("UIStroke")
 		ms.Color = Color3.new(0, 0, 0)
-		ms.Thickness = 1.9
+		ms.Thickness = 1.4
+		ms.Transparency = 0.30
 		ms.Parent = moveLbl
 
 		table.insert(hintRows, { row = row, moveLbl = moveLbl, keyLbl = keyLbl })
@@ -1591,16 +1623,31 @@ function PilgrammedRightHud.Start(
 		local slotHolder = Instance.new("Frame")
 		slotHolder.Name = "RailSlot_" .. spec.id
 		slotHolder.LayoutOrder = idx
-		slotHolder.Size = UDim2.fromOffset(38, 38)
+		slotHolder.Size = UDim2.fromOffset(42, 42)
 		slotHolder.BackgroundTransparency = 1
 		slotHolder.Active = false
 		slotHolder.Parent = railFrame
+
+		local hoverHalo = Instance.new("Frame")
+		hoverHalo.Name = "HoverHalo"
+		hoverHalo.AnchorPoint = Vector2.new(0.5, 0.5)
+		hoverHalo.Position = UDim2.fromScale(0.5, 0.5)
+		hoverHalo.Size = UDim2.fromOffset(46, 46)
+		hoverHalo.BackgroundColor3 = Color3.new(1, 1, 1)
+		hoverHalo.BackgroundTransparency = 1
+		hoverHalo.BorderSizePixel = 0
+		hoverHalo.Active = false
+		hoverHalo.ZIndex = 1
+		hoverHalo.Parent = slotHolder
+		local haloCorner = Instance.new("UICorner")
+		haloCorner.CornerRadius = UDim.new(1, 0)
+		haloCorner.Parent = hoverHalo
 
 		local btn = Instance.new("TextButton")
 		btn.Name = "Btn_" .. spec.id
 		btn.AnchorPoint = Vector2.new(0.5, 0.5)
 		btn.Position = UDim2.fromScale(0.5, 0.5)
-		btn.Size = UDim2.fromOffset(36, 36)
+		btn.Size = UDim2.fromOffset(40, 40)
 		btn.BackgroundTransparency = 1
 		btn.BorderSizePixel = 0
 		btn.AutoButtonColor = false
@@ -1642,14 +1689,20 @@ function PilgrammedRightHud.Start(
 
 		btn.MouseEnter:Connect(function()
 			tip.Visible = true
-			if not GuiService.ReducedMotionEnabled then
-				TweenService:Create(btnScale, POP_IN, { Scale = 1.15 }):Play()
+			if GuiService.ReducedMotionEnabled then
+				hoverHalo.BackgroundTransparency = 0.72
+			else
+				TweenService:Create(btnScale, POP_IN, { Scale = 1.14 }):Play()
+				TweenService:Create(hoverHalo, POP_IN, { BackgroundTransparency = 0.72 }):Play()
 			end
 		end)
 		btn.MouseLeave:Connect(function()
 			tip.Visible = false
-			if not GuiService.ReducedMotionEnabled then
+			if GuiService.ReducedMotionEnabled then
+				hoverHalo.BackgroundTransparency = 1
+			else
 				TweenService:Create(btnScale, POP_OUT, { Scale = 1.0 }):Play()
+				TweenService:Create(hoverHalo, POP_OUT, { BackgroundTransparency = 1 }):Play()
 			end
 		end)
 
@@ -1757,7 +1810,7 @@ function PilgrammedRightHud.Start(
 		end
 		local vp = cam.ViewportSize
 		local userScale = math.clamp((LocalPlayer:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.40)
-		local maxRightH = (vp.Y * 0.56) / 232
+		local maxRightH = (vp.Y * 0.58) / 248
 		hudScale.Scale = math.clamp(math.min((vp.Y / 1080) * userScale, maxRightH), 0.62, 1.45)
 		mainWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 680, (vp.Y * 0.88) / 464), 0.62, 1.12)
 		helpWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 660, (vp.Y * 0.88) / 430), 0.62, 1.12)
