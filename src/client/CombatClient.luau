@@ -41,11 +41,18 @@ type CharCombatTracks = {
 	BranchCast1: any,
 	BranchCast2: any,
 	BranchHeavy: any,
+	ConsumeDrink: any,
+	ConsumeEat: any,
+	ConsumeEatLeft: any,
 }
 
 local CombatClient = {}
 
 local tracksByChar: { [Model]: CharCombatTracks } = {}
+local activeAppleByChar: { [Model]: PilgrammedVFX.EatingAppleHandle? } = {}
+local idleCarryMode: { [Model]: "Idle" | "Carry" } = {}
+local airSinceByChar: { [Model]: number } = {}
+local suppressedAnimators: { [Animator]: boolean } = {}
 local activeSwingTrack: any? = nil
 local blockingLocal = false
 local blockKeyHeld = false
@@ -122,6 +129,67 @@ local function bindSwordTrailMarkers(char: Model, tracks: { any })
 	end
 end
 
+-- Suppress default Roblox Animate toolnone / toolslash / toollunge tracks so they NEVER fight custom weapon idle!
+local TOOL_OVERRIDE_IDS: { [string]: boolean } = {
+	["182393478"] = true, -- R6 default toolnone
+	["129967390"] = true, -- R6 default toolslash
+	["129967478"] = true, -- R6 default toollunge
+}
+
+local function isDefaultToolHoldTrack(track: AnimationTrack): boolean
+	local lowerName = string.lower(track.Name)
+	if string.find(lowerName, "toolnone", 1, true)
+		or string.find(lowerName, "toolslash", 1, true)
+		or string.find(lowerName, "toollunge", 1, true)
+	then
+		return true
+	end
+	local anim = track.Animation
+	if anim then
+		local idNum = string.match(anim.AnimationId, "%d+")
+		if idNum and TOOL_OVERRIDE_IDS[idNum] then
+			return true
+		end
+	end
+	return false
+end
+
+local function suppressDefaultToolAnims(char: Model, hum: Humanoid)
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if not animator then
+		return
+	end
+	local function checkTrack(tr: AnimationTrack)
+		if isDefaultToolHoldTrack(tr) then
+			tr:AdjustWeight(0.001, 0)
+			tr:Stop(0)
+		end
+	end
+	for _, tr in animator:GetPlayingAnimationTracks() do
+		checkTrack(tr)
+	end
+	if not suppressedAnimators[animator] then
+		suppressedAnimators[animator] = true
+		animator.AnimationPlayed:Connect(checkTrack)
+		animator.AncestryChanged:Connect(function(_, parent)
+			if not parent then
+				suppressedAnimators[animator] = nil
+			end
+		end)
+	end
+	-- Also clean up any stray RightGrip weld if a Tool ever created one alongside our animated Handle Motor6D
+	local rightArm = char:FindFirstChild("Right Arm")
+	if rightArm then
+		local hasHandleMotor = rightArm:FindFirstChild("Handle")
+		if hasHandleMotor and hasHandleMotor:IsA("Motor6D") then
+			local grip = rightArm:FindFirstChild("RightGrip")
+			if grip and grip:IsA("JointInstance") then
+				grip:Destroy()
+			end
+		end
+	end
+end
+
 local function getOrLoadTracks(char: Model): CharCombatTracks?
 	local existing = tracksByChar[char]
 	if existing then
@@ -131,6 +199,7 @@ local function getOrLoadTracks(char: Model): CharCombatTracks?
 	if not hum or hum.RigType ~= Enum.HumanoidRigType.R6 then
 		return nil
 	end
+	suppressDefaultToolAnims(char, hum)
 	local loaded: CharCombatTracks = {
 		SwordIdle = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Idle")),
 		SwordCarry = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Carry")),
@@ -148,11 +217,60 @@ local function getOrLoadTracks(char: Model): CharCombatTracks?
 		BranchCast1 = KeyframePlayer.Load(char, R6CombatClips.Get("Branch_Cast1")),
 		BranchCast2 = KeyframePlayer.Load(char, R6CombatClips.Get("Branch_Cast2")),
 		BranchHeavy = KeyframePlayer.Load(char, R6CombatClips.Get("Branch_HeavyCast")),
+		ConsumeDrink = KeyframePlayer.Load(char, R6CombatClips.Get("Consume_Drink")),
+		ConsumeEat = KeyframePlayer.Load(char, R6CombatClips.Get("Consume_Eat")),
+		ConsumeEatLeft = KeyframePlayer.Load(char, R6CombatClips.Get("Consume_EatLeft")),
 	}
 	bindSwordTrailMarkers(char, { loaded.Combo1, loaded.Combo2, loaded.Combo3, loaded.Aerial, loaded.HeavySpin })
+
+	local function clearAppleProp()
+		local h = activeAppleByChar[char]
+		if h then
+			h.Destroy()
+			activeAppleByChar[char] = nil
+		end
+	end
+
+	loaded.ConsumeDrink:GetMarkerReachedSignal("Vfx"):Connect(function(val: string)
+		local isLocal = (char == LocalPlayer.Character)
+		if val == "Drink_Gulp" then
+			PilgrammedVFX.PlayDrinkGulp(char, isLocal)
+		elseif val == "Drink_HealBurst" then
+			PilgrammedVFX.PlayConsumeHealBurst(char, true, isLocal)
+		end
+	end)
+
+	for _, eatTrack in { loaded.ConsumeEat, loaded.ConsumeEatLeft } do
+		eatTrack:GetMarkerReachedSignal("Vfx"):Connect(function(val: string)
+			local isLocal = (char == LocalPlayer.Character)
+			if val == "Eat_Crunch1" then
+				PilgrammedVFX.PlayAppleCrunch(char, isLocal)
+				local h = activeAppleByChar[char]
+				if h then
+					h.SetBiteStage(1)
+				end
+			elseif val == "Eat_Crunch2" then
+				PilgrammedVFX.PlayAppleCrunch(char, isLocal)
+				local h = activeAppleByChar[char]
+				if h then
+					h.SetBiteStage(2)
+					activeAppleByChar[char] = nil
+				end
+			elseif val == "Eat_HealBurst" then
+				PilgrammedVFX.PlayConsumeHealBurst(char, false, isLocal)
+			end
+		end)
+		eatTrack.Stopped:Connect(clearAppleProp)
+		eatTrack.Ended:Connect(clearAppleProp)
+	end
+
 	tracksByChar[char] = loaded
+	idleCarryMode[char] = "Idle"
 	char.Destroying:Once(function()
+		clearAppleProp()
 		tracksByChar[char] = nil
+		idleCarryMode[char] = nil
+		airSinceByChar[char] = nil
 	end)
 	return loaded
 end
@@ -174,6 +292,44 @@ local function getEquippedWeaponId(char: Model?): string
 		end
 	end
 	return ""
+end
+
+local function playConsumeClipForChar(char: Model, clip: unknown): boolean
+	if clip ~= "Consume_Drink" and clip ~= "Consume_Eat" then
+		return false
+	end
+	local trs = getOrLoadTracks(char)
+	if not trs then
+		return false
+	end
+	local prevApple = activeAppleByChar[char]
+	if prevApple then
+		prevApple.Destroy()
+		activeAppleByChar[char] = nil
+	end
+	if trs.ConsumeDrink.IsPlaying then
+		trs.ConsumeDrink:Stop(0.05)
+	end
+	if trs.ConsumeEat.IsPlaying then
+		trs.ConsumeEat:Stop(0.05)
+	end
+	if trs.ConsumeEatLeft.IsPlaying then
+		trs.ConsumeEatLeft:Stop(0.05)
+	end
+
+	if clip == "Consume_Drink" then
+		trs.ConsumeDrink.Looped = false
+		trs.ConsumeDrink:Play(0.08, 1, 1)
+		return true
+	end
+
+	-- Eating an Apple: use Left Arm if player currently holds a weapon/tool in Right Arm so it never clips the face
+	local useLeft = (getEquippedWeaponId(char) ~= "")
+	activeAppleByChar[char] = PilgrammedVFX.AttachEatingApple(char, useLeft, 1.35)
+	local eatTrack = if useLeft then trs.ConsumeEatLeft else trs.ConsumeEat
+	eatTrack.Looped = false
+	eatTrack:Play(0.08, 1, 1)
+	return true
 end
 
 function CombatClient.GetCooldowns(): (number, number)
@@ -222,13 +378,17 @@ local function getLocalMana(char: Model): number
 	return if m ~= nil then m else CombatConfig.DefaultMaxMana
 end
 
--- Drive smooth Weapon Idle (standing still) vs Carry (walking/jumping right-arm only) for Slot 1 & Slot 2
+-- Drive rock-solid Weapon Idle (standing still) vs Carry (walking/jumping) with hysteresis & toolnone suppression
 local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart)
-	local trs = tracksByChar[char]
+	local trs = getOrLoadTracks(char)
 	if not trs then
 		return
 	end
 	local weaponId = getEquippedWeaponId(char)
+	if weaponId ~= "" then
+		suppressDefaultToolAnims(char, hum)
+	end
+
 	local climbOrDive = char:GetAttribute(MovementConfig.AttrWallClimbing) == true
 		or char:GetAttribute(MovementConfig.AttrDiving) == true
 
@@ -244,13 +404,33 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 		end
 	end
 
+	local now = os.clock()
 	local vel = root.AssemblyLinearVelocity
 	local flatSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
 	local grounded = (hum.FloorMaterial ~= Enum.Material.Air)
+	if grounded then
+		airSinceByChar[char] = nil
+	elseif not airSinceByChar[char] then
+		airSinceByChar[char] = now
+	end
+	local airborneSustained = not grounded and (now - (airSinceByChar[char] or now)) >= 0.12
+
+	-- Hysteresis prevents flicker between Idle & Carry on stairs/slopes/small bumps!
+	local curMode: "Idle" | "Carry" = idleCarryMode[char] or "Idle"
+	if curMode == "Idle" then
+		if airborneSustained or flatSpeed >= 2.0 or hum.MoveDirection.Magnitude > 0.15 then
+			curMode = "Carry"
+		end
+	else
+		if grounded and flatSpeed <= 0.75 and hum.MoveDirection.Magnitude < 0.05 then
+			curMode = "Idle"
+		end
+	end
+	idleCarryMode[char] = curMode
 
 	local wantTrack: any? = nil
 	if targetIdle and targetCarry then
-		wantTrack = if (grounded and flatSpeed < 1.25) then targetIdle else targetCarry
+		wantTrack = if curMode == "Idle" then targetIdle else targetCarry
 	end
 
 	local allIdleCarry = { trs.SwordIdle, trs.SwordCarry, trs.BranchIdle, trs.BranchCarry }
@@ -258,10 +438,10 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 		if t == wantTrack then
 			if not t.IsPlaying then
 				t.Looped = true
-				t:Play(0.16, 1, 1)
+				t:Play(0.12, 1, 1)
 			end
 		elseif t.IsPlaying then
-			t:Stop(0.14)
+			t:Stop(0.12)
 		end
 	end
 end
@@ -699,7 +879,9 @@ local function tryBasicAttack(char: Model, hum: Humanoid, root: BasePart, now: n
 	local wid = getEquippedWeaponId(char)
 	if wid == CombatConfig.HealthPotionId then
 		if now >= potionCooldownEnd then
-			potionCooldownEnd = now + CombatConfig.HealthPotionCooldown
+			local pots = (LocalPlayer:GetAttribute("Potions") :: number?) or 0
+			local canHeal = pots > 0 and hum.Health < hum.MaxHealth
+			potionCooldownEnd = now + (if canHeal then CombatConfig.HealthPotionCooldown else 0.5)
 			if combatAction then
 				combatAction:FireServer("UsePotion")
 			end
@@ -747,6 +929,9 @@ local function bindRemoteCharacter(player: Player, char: Model)
 
 	char:GetAttributeChangedSignal(CombatConfig.AttrCombatSeq):Connect(function()
 		local clip = char:GetAttribute(CombatConfig.AttrCombatClip)
+		if playConsumeClipForChar(char, clip) then
+			return
+		end
 		local rSpec = WeaponCatalog.Get(getEquippedWeaponId(char))
 		local rSpd = if rSpec and rSpec.kind == "Melee" then rSpec.speedMult else 1
 		if clip == "Sword_Combo1" then
@@ -843,6 +1028,12 @@ local function bindLocalCharacter(char: Model)
 	attackLockEnd = 0
 	localParryReadyAt = 0
 
+	local humInst = char:WaitForChild("Humanoid", 10)
+	local rootInst = char:WaitForChild("HumanoidRootPart", 10)
+	if not (humInst and humInst:IsA("Humanoid") and rootInst and rootInst:IsA("BasePart")) then
+		return
+	end
+	KeyframePlayer.SetImportant(char, true)
 	getOrLoadTracks(char)
 
 	local function refreshHotbar()
@@ -851,12 +1042,38 @@ local function bindLocalCharacter(char: Model)
 		end
 	end
 	refreshHotbar()
+	updateIdleCarryForChar(char, humInst, rootInst)
+
+	char.ChildAdded:Connect(function(ch: Instance)
+		if ch:IsA("Tool") then
+			KeyframePlayer.MarkDirty(char)
+			suppressDefaultToolAnims(char, humInst)
+			task.defer(function()
+				if char.Parent and humInst.Health > 0 then
+					KeyframePlayer.MarkDirty(char)
+					updateIdleCarryForChar(char, humInst, rootInst)
+				end
+			end)
+		end
+	end)
 
 	char:GetAttributeChangedSignal(CombatConfig.AttrEquippedWeapon):Connect(function()
 		refreshHotbar()
+		KeyframePlayer.MarkDirty(char)
 		if getEquippedWeaponId(char) == "" then
 			stopLocalBlock(false)
 			bufferedM1At = nil
+		end
+		updateIdleCarryForChar(char, humInst, rootInst)
+	end)
+
+	char:GetAttributeChangedSignal(CombatConfig.AttrCombatSeq):Connect(function()
+		local clip = char:GetAttribute(CombatConfig.AttrCombatClip)
+		if clip == "Consume_Drink" or clip == "Consume_Eat" then
+			if blockingLocal then
+				stopLocalBlock(false)
+			end
+			playConsumeClipForChar(char, clip)
 		end
 	end)
 
@@ -1076,7 +1293,7 @@ function CombatClient.Start()
 
 		for _, p in Players:GetPlayers() do
 			local c = p.Character
-			if c and tracksByChar[c] then
+			if c then
 				local h = c:FindFirstChildOfClass("Humanoid")
 				local r = if h then h.RootPart else nil
 				if h and r then

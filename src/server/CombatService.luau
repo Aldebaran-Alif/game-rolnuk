@@ -86,6 +86,23 @@ local ALLOWED_ACTIONS: { [string]: boolean } = {
 }
 
 local CombatService = {}
+
+export type MeleeHitHook = (
+	player: Player,
+	character: Model,
+	originCF: CFrame,
+	dir: Vector3,
+	reach: number,
+	halfAngleDeg: number,
+	heightTol: number,
+	damage: number
+) -> ()
+
+local meleeHitHooks: { MeleeHitHook } = {}
+
+function CombatService.RegisterMeleeHitHook(fn: MeleeHitHook)
+	table.insert(meleeHitHooks, fn)
+end
 local playerStates: { [Player]: PlayerCombatState } = {}
 local activeProjectiles: { ActiveProjectile } = {}
 local nextProjId = 0
@@ -459,7 +476,8 @@ local function grantLungeBudget(player: Player, state: PlayerCombatState, bonus:
 end
 
 local function broadcastCombatClip(character: Model, state: PlayerCombatState, clipName: string)
-	state.combatSeq += 1
+	local attrSeq = (character:GetAttribute(CombatConfig.AttrCombatSeq) :: number?) or 0
+	state.combatSeq = math.max(state.combatSeq, attrSeq) + 1
 	character:SetAttribute(CombatConfig.AttrCombatClip, clipName)
 	character:SetAttribute(CombatConfig.AttrCombatSeq, state.combatSeq)
 end
@@ -728,6 +746,9 @@ local function executeServerHitbox(
 				DamageService.ApplyDamage(enemy, finalDmg, character, kbDir, knockback, isHeavy, cKind)
 			end
 		end
+	end
+	for _, hook in meleeHitHooks do
+		hook(player, character, originCF, dir, reach, halfAngleDeg, heightTol, damage)
 	end
 end
 
@@ -1084,7 +1105,7 @@ function CombatService.Start()
 			end
 			local saveSlot = PlayerDataService.GetActiveSlot(player)
 			if not saveSlot or saveSlot.potions <= 0 then
-				rewardNotify:FireClient(player, "Quest", { text = "No Health Potions left! Buy more at Milo's Shop." })
+				rewardNotify:FireClient(player, "Quest", { text = "No Health Potions left! Buy more at the Blacksmith." })
 				return
 			end
 			if hum.Health >= hum.MaxHealth then
@@ -1095,6 +1116,7 @@ function CombatService.Start()
 			state.potionCooldownUntil = now + CombatConfig.HealthPotionCooldown
 			hum.Health = math.min(hum.MaxHealth, hum.Health + CombatConfig.HealthPotionHeal)
 			player:SetAttribute("Potions", saveSlot.potions)
+			broadcastCombatClip(character, state, "Consume_Drink")
 			PlayerDataService.MarkDirty(player)
 			PlayerDataService.PushProfileState(player)
 			rewardNotify:FireClient(player, "Quest", { text = "+" .. tostring(CombatConfig.HealthPotionHeal) .. " HP restored!" })

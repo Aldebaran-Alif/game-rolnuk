@@ -808,6 +808,108 @@ local function createUnarmedParrySuccess(): KeyframeSequence
 	end)
 end
 
+-- ================================================================ 12. Consume_Drink (58f upper-body R6 Potion Drink — Blender verified, method by fwjelaa)
+local UPPER_CONSUME_JOINTS: { [string]: boolean } = {
+	Torso = true,
+	Head = true,
+	["Right Arm"] = true,
+	["Left Arm"] = true,
+}
+
+local function createConsumeDrink(): KeyframeSequence
+	local TOTAL = 58
+	local xs = { 0, 11, 21, 27, 33, 40, 46, TOTAL }
+	local eases: { EaseName } = { "cubic_out", "sine_inout", "sine_inout", "sine_inout", "cubic_out", "sine_inout", "sine_inout" }
+
+	-- Gentle torso lean/twist so walk/run blends cleanly underneath while head & arm sell the double-gulp
+	local tPitch = { 0, -3, 8, 6, 10, 2, -3, 0 }
+	local tYaw = { 0, 14, 18, 15, 20, 10, 6, 0 }
+	local hPitch = { 0, -6, 24, 17, 28, 4, -6, 0 }
+	local hRoll = { 0, 0, 4, 2, 5, 0, -2, 0 }
+	local rArmX = { 26, 102, 134, 124, 140, 88, 46, 26 }
+	local rArmZ = { 10, -8, -10, -8, -9, 14, 10, 10 }
+	local lArmX = { 6, 76, -12, -8, -16, 2, 12, 6 }
+	local lArmZ = { -10, 24, -24, -20, -26, -18, -14, -10 }
+
+	local ks = buildBaked("Consume_Drink", false, Enum.AnimationPriority.Action3, TOTAL, function(f: number): FramePose
+		local yaw = evalEased(xs, tYaw, eases, f)
+		return {
+			Torso = { evalEased(xs, tPitch, eases, f), yaw, 0, 0, 0, 0 },
+			Head = { evalEased(xs, hPitch, eases, f), -yaw * 0.5, evalEased(xs, hRoll, eases, f) },
+			["Right Arm"] = { evalEased(xs, rArmX, eases, f), 0, evalEased(xs, rArmZ, eases, f) },
+			["Left Arm"] = { evalEased(xs, lArmX, eases, f), 0, evalEased(xs, lArmZ, eases, f) },
+		}
+	end, UPPER_CONSUME_JOINTS, {
+		{ frame = 10, name = "Sfx", value = "Drink_Uncork" },
+		{ frame = 20, name = "Vfx", value = "Drink_Gulp" },
+		{ frame = 20, name = "Sfx", value = "Drink_Gulp" },
+		{ frame = 32, name = "Vfx", value = "Drink_HealBurst" },
+	})
+	ks:SetAttribute("KitUpper", true)
+	return ks
+end
+
+-- ================================================================ 13. Consume_Eat / Consume_EatLeft (60f upper-body R6 Apple/Food Eat — Blender verified)
+local function createConsumeEat(useLeftHand: boolean): KeyframeSequence
+	local TOTAL = 60
+	local xs = { 0, 9, 15, 23, 28, 34, 43, 51, TOTAL }
+	local eases: { EaseName } = {
+		"cubic_out",
+		"cubic_in",
+		"cubic_out",
+		"sine_inout",
+		"cubic_in",
+		"cubic_out",
+		"sine_inout",
+		"cubic_out",
+	}
+
+	-- Bite 1 (f15) -> chew pull-away (f23) -> big Bite 2 (f34) -> happy swallow (f43); mirrored for Left Arm when holding a weapon
+	local s = if useLeftHand then -1 else 1
+	local tPitch = { 0, -3, -7, -2, -4, -8, 3, -2, 0 }
+	local tYaw = { 0, 15, 18, 10, 15, 20, 6, 2, 0 }
+	local hPitch = { 0, 4, -20, 10, -6, -22, 12, -3, 0 }
+	local hRoll = { 0, 0, 7, -5, 3, -8, 2, 0, 0 }
+	local eatArmX = { 14, 108, 122, 68, 98, 126, 46, 24, 14 }
+	local eatArmZ = { 12, -14, -14, 4, -10, -14, 18, 14, 12 }
+	local offArmX = { 6, 12, 16, 6, 10, 18, 4, 6, 6 }
+	local offArmZ = { -10, -20, -22, -14, -18, -24, -14, -12, -10 }
+
+	local clipName = if useLeftHand then "Consume_EatLeft" else "Consume_Eat"
+	-- When eating with Left Arm while holding a weapon in Right Arm, leave Right Arm unkeyed so weapon idle stays intact!
+	local joints: { [string]: boolean } = if useLeftHand
+		then { Torso = true, Head = true, ["Left Arm"] = true }
+		else UPPER_CONSUME_JOINTS
+
+	local ks = buildBaked(clipName, false, Enum.AnimationPriority.Action3, TOTAL, function(f: number): FramePose
+		local yaw = evalEased(xs, tYaw, eases, f) * s
+		local eaX = evalEased(xs, eatArmX, eases, f)
+		local eaZ = evalEased(xs, eatArmZ, eases, f) * s
+		local oaX = evalEased(xs, offArmX, eases, f)
+		local oaZ = evalEased(xs, offArmZ, eases, f) * s
+
+		local pose: FramePose = {
+			Torso = { evalEased(xs, tPitch, eases, f), yaw, 0, 0, 0, 0 },
+			Head = { evalEased(xs, hPitch, eases, f), -yaw * 0.5, evalEased(xs, hRoll, eases, f) * s },
+		}
+		if useLeftHand then
+			pose["Left Arm"] = { eaX, 0, eaZ }
+		else
+			pose["Right Arm"] = { eaX, 0, eaZ }
+			pose["Left Arm"] = { oaX, 0, oaZ }
+		end
+		return pose
+	end, joints, {
+		{ frame = 15, name = "Vfx", value = "Eat_Crunch1" },
+		{ frame = 15, name = "Sfx", value = "Eat_Crunch" },
+		{ frame = 34, name = "Vfx", value = "Eat_Crunch2" },
+		{ frame = 34, name = "Sfx", value = "Eat_Crunch" },
+		{ frame = 34, name = "Vfx", value = "Eat_HealBurst" },
+	})
+	ks:SetAttribute("KitUpper", true)
+	return ks
+end
+
 export type CombatClipName =
 	"Sword_Idle"
 	| "Sword_Carry"
@@ -825,6 +927,9 @@ export type CombatClipName =
 	| "Branch_Cast1"
 	| "Branch_Cast2"
 	| "Branch_HeavyCast"
+	| "Consume_Drink"
+	| "Consume_Eat"
+	| "Consume_EatLeft"
 
 local R6CombatClips = {}
 local cache: { [CombatClipName]: KeyframeSequence } = {}
@@ -876,6 +981,12 @@ function R6CombatClips.Get(name: CombatClipName): KeyframeSequence
 		ks = createBranchCast(false)
 	elseif name == "Branch_Cast2" then
 		ks = createBranchCast(true)
+	elseif name == "Consume_Drink" then
+		ks = createConsumeDrink()
+	elseif name == "Consume_Eat" then
+		ks = createConsumeEat(false)
+	elseif name == "Consume_EatLeft" then
+		ks = createConsumeEat(true)
 	else
 		ks = createBranchHeavyCast()
 	end
@@ -901,6 +1012,19 @@ function R6CombatClips.PreloadAll()
 	R6CombatClips.Get("Branch_Cast1")
 	R6CombatClips.Get("Branch_Cast2")
 	R6CombatClips.Get("Branch_HeavyCast")
+	R6CombatClips.Get("Consume_Drink")
+	R6CombatClips.Get("Consume_Eat")
+	R6CombatClips.Get("Consume_EatLeft")
+end
+
+-- Load-time self-check: confirm upper-body consumable clips carry KitUpper & expected markers
+do
+	local dKs = createConsumeDrink()
+	local eKs = createConsumeEat(false)
+	assert(dKs:GetAttribute("KitUpper") == true and eKs:GetAttribute("KitUpper") == true, "Consume clips must carry KitUpper=true")
+	assert(#dKs:GetKeyframes() == 59 and #eKs:GetKeyframes() == 61, "Unexpected consume clip frame counts")
+	dKs:Destroy()
+	eKs:Destroy()
 end
 
 return R6CombatClips
