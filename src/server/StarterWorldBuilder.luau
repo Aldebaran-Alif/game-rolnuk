@@ -1146,12 +1146,16 @@ function StarterWorldBuilder.BuildAndBind()
 	local desertMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.desert_gate_mirror, 12.0)
 	WorldTravelService.BindMirrorPrompt("desert_gate_mirror", desertMirrorPrompt)
 
-	-- 5. Crisp Sunlit Pilgrammed Initial Atmosphere Baseline
+	-- 5. Authentic Pilgrammed Misty Teal-Aqua Initial Atmosphere Baseline
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmo then
-		atmo.Density = 0.21
-		atmo.Haze = 0.36
-		atmo.Offset = 0.14
+		local base = WorldZones.DefaultZone
+		atmo.Density = base.atmoDensity
+		atmo.Haze = base.atmoHaze
+		atmo.Offset = base.atmoOffset
+		atmo.Glare = base.atmoGlare
+		atmo.Color = base.atmoColor
+		atmo.Decay = base.atmoDecay
 	end
 end
 

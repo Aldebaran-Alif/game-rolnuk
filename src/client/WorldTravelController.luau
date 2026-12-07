@@ -296,13 +296,15 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 		end
 	end)
 
-	-- Single-owner Pilgrammed Lighting + Atmosphere + ColorCorrection crossfade (pilgrammed-world 3.2)
+	-- Single-owner Pilgrammed Lighting + Atmosphere + ColorCorrection + Bloom + SunRays + Clouds stack (pilgrammed-world 3.2)
+	Lighting.GlobalShadows = true
+	Lighting.GeographicLatitude = 24
+	Lighting.ShadowSoftness = 0.35
+
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 	if not atmo then
 		local na = Instance.new("Atmosphere")
 		na.Name = "PilgrammedAtmosphere"
-		na.Offset = 0.14
-		na.Glare = 0.08
 		na.Parent = Lighting
 		atmo = na
 	end
@@ -315,44 +317,101 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 		cc = ncc
 	end
 	local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
-	if bloom then
-		bloom.Intensity = 0.32
-		bloom.Size = 18
-		bloom.Threshold = 1.25
+	if not bloom then
+		local nb = Instance.new("BloomEffect")
+		nb.Name = "PilgrammedBloom"
+		nb.Parent = Lighting
+		bloom = nb
 	end
+	bloom.Enabled = true
+
 	local sunRays = Lighting:FindFirstChildOfClass("SunRaysEffect")
-	if sunRays then
-		sunRays.Intensity = 0.055
-		sunRays.Spread = 0.55
+	if not sunRays then
+		local nsr = Instance.new("SunRaysEffect")
+		nsr.Name = "PilgrammedSunRays"
+		nsr.Parent = Lighting
+		sunRays = nsr
 	end
+	sunRays.Enabled = true
+
 	local dof = Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
 	if dof then
-		dof.Enabled = false -- Keep crisp Pilgrammed distant hills & landmarks sharp!
+		dof.Enabled = false -- Keep crisp Pilgrammed misty cliffs & distant trees sharp!
+	end
+
+	-- Soft pale-aqua Pilgrammed sky clouds drifting gently over the misty hills (vault: Clouds under Terrain)
+	local terrain = workspace:FindFirstChildOfClass("Terrain")
+	if terrain then
+		local clouds = terrain:FindFirstChildOfClass("Clouds")
+		if not clouds then
+			local nc = Instance.new("Clouds")
+			nc.Name = "PilgrammedClouds"
+			nc.Parent = terrain
+			clouds = nc
+		end
+		clouds.Enabled = true
+		clouds.Cover = 0.62
+		clouds.Density = 0.45
+		clouds.Color = Color3.fromRGB(232, 248, 250)
+	end
+
+	local activeLightingTweens: { Tween } = {}
+	local function runLightingTween(inst: Instance, ti: TweenInfo, props: { [string]: any })
+		local tw = TweenService:Create(inst, ti, props)
+		table.insert(activeLightingTweens, tw)
+		tw:Play()
 	end
 
 	local activeZoneId = ""
 	local function applyLightingPreset(zone: WorldZones.ZoneDef, immediate: boolean)
+		for _, oldTw in activeLightingTweens do
+			oldTw:Cancel()
+		end
+		table.clear(activeLightingTweens)
+
 		local tweenTime = if immediate then 0.05 else 0.95
 		local ti = TweenInfo.new(tweenTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-		TweenService:Create(Lighting, ti, {
+		runLightingTween(Lighting, ti, {
 			Ambient = zone.ambientColor,
 			OutdoorAmbient = zone.outdoorAmbient,
+			ColorShift_Top = zone.colorShiftTop,
+			ColorShift_Bottom = zone.colorShiftBottom,
 			Brightness = zone.brightness,
+			ExposureCompensation = zone.exposure,
+			EnvironmentDiffuseScale = zone.envDiffuse,
+			EnvironmentSpecularScale = zone.envSpecular,
 			ClockTime = zone.clockTime,
-		}):Play()
+		})
 		if atmo then
-			TweenService:Create(atmo, ti, {
+			runLightingTween(atmo, ti, {
 				Density = zone.atmoDensity,
+				Offset = zone.atmoOffset,
 				Haze = zone.atmoHaze,
+				Glare = zone.atmoGlare,
 				Color = zone.atmoColor,
 				Decay = zone.atmoDecay,
-			}):Play()
+			})
 		end
 		if cc and cc:IsA("ColorCorrectionEffect") then
-			TweenService:Create(cc, ti, {
+			runLightingTween(cc, ti, {
+				Brightness = zone.ccBrightness,
 				Saturation = zone.ccSaturation,
 				Contrast = zone.ccContrast,
-			}):Play()
+				TintColor = zone.ccTintColor,
+			})
+		end
+		if bloom then
+			runLightingTween(bloom, ti, {
+				Intensity = zone.bloomIntensity,
+				Size = zone.bloomSize,
+				Threshold = zone.bloomThreshold,
+			})
+		end
+		if sunRays then
+			runLightingTween(sunRays, ti, {
+				Intensity = zone.sunRaysIntensity,
+				Spread = zone.sunRaysSpread,
+			})
 		end
 	end
 
