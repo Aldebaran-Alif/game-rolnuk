@@ -40,6 +40,11 @@ export type EnemyDef = {
 	respawnDelay: number,
 	heavyCooldown: number,
 	comboBreakRange: number,
+	hitstunDuration: number, -- brief micro-stun on normal hit (seconds, NOT full stagger)
+	heavyHitstunDuration: number, -- slightly longer micro-stun on heavy hit (seconds)
+	hitstunChainMax: number, -- max consecutive hitstuns before brief anti-stunlock poise grace
+	hitstunChainWindow: number, -- window (s) to count consecutive hitstuns
+	hitstunImmuneDuration: number, -- brief poise grace (s) after hitting chain cap
 	attacks: { AttackDef },
 	patterns: { AttackPattern },
 }
@@ -69,6 +74,11 @@ local EnemyConfig = {
 			respawnDelay = 6.0,
 			heavyCooldown = 2.6,
 			comboBreakRange = 13.5,
+			hitstunDuration = 0.28, -- 280 ms brief stun on normal hit
+			heavyHitstunDuration = 0.42, -- 420 ms brief stun on heavy hit
+			hitstunChainMax = 4, -- allows full 3-hit M1 combo + 1 follow-up before brief hyper-armor break
+			hitstunChainWindow = 2.2,
+			hitstunImmuneDuration = 0.95,
 			attacks = {
 				{
 					id = "Combo1",

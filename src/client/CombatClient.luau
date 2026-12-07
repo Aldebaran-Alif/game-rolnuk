@@ -41,11 +41,15 @@ type CharCombatTracks = {
 	BranchCast1: any,
 	BranchCast2: any,
 	BranchHeavy: any,
+	ConsumeDrink: any,
+	ConsumeEat: any,
+	ConsumeEatLeft: any,
 }
 
 local CombatClient = {}
 
 local tracksByChar: { [Model]: CharCombatTracks } = {}
+local activeAppleByChar: { [Model]: PilgrammedVFX.EatingAppleHandle? } = {}
 local idleCarryMode: { [Model]: "Idle" | "Carry" } = {}
 local airSinceByChar: { [Model]: number } = {}
 local suppressedAnimators: { [Animator]: boolean } = {}
@@ -213,11 +217,57 @@ local function getOrLoadTracks(char: Model): CharCombatTracks?
 		BranchCast1 = KeyframePlayer.Load(char, R6CombatClips.Get("Branch_Cast1")),
 		BranchCast2 = KeyframePlayer.Load(char, R6CombatClips.Get("Branch_Cast2")),
 		BranchHeavy = KeyframePlayer.Load(char, R6CombatClips.Get("Branch_HeavyCast")),
+		ConsumeDrink = KeyframePlayer.Load(char, R6CombatClips.Get("Consume_Drink")),
+		ConsumeEat = KeyframePlayer.Load(char, R6CombatClips.Get("Consume_Eat")),
+		ConsumeEatLeft = KeyframePlayer.Load(char, R6CombatClips.Get("Consume_EatLeft")),
 	}
 	bindSwordTrailMarkers(char, { loaded.Combo1, loaded.Combo2, loaded.Combo3, loaded.Aerial, loaded.HeavySpin })
+
+	local function clearAppleProp()
+		local h = activeAppleByChar[char]
+		if h then
+			h.Destroy()
+			activeAppleByChar[char] = nil
+		end
+	end
+
+	loaded.ConsumeDrink:GetMarkerReachedSignal("Vfx"):Connect(function(val: string)
+		local isLocal = (char == LocalPlayer.Character)
+		if val == "Drink_Gulp" then
+			PilgrammedVFX.PlayDrinkGulp(char, isLocal)
+		elseif val == "Drink_HealBurst" then
+			PilgrammedVFX.PlayConsumeHealBurst(char, true, isLocal)
+		end
+	end)
+
+	for _, eatTrack in { loaded.ConsumeEat, loaded.ConsumeEatLeft } do
+		eatTrack:GetMarkerReachedSignal("Vfx"):Connect(function(val: string)
+			local isLocal = (char == LocalPlayer.Character)
+			if val == "Eat_Crunch1" then
+				PilgrammedVFX.PlayAppleCrunch(char, isLocal)
+				local h = activeAppleByChar[char]
+				if h then
+					h.SetBiteStage(1)
+				end
+			elseif val == "Eat_Crunch2" then
+				PilgrammedVFX.PlayAppleCrunch(char, isLocal)
+				local h = activeAppleByChar[char]
+				if h then
+					h.SetBiteStage(2)
+					activeAppleByChar[char] = nil
+				end
+			elseif val == "Eat_HealBurst" then
+				PilgrammedVFX.PlayConsumeHealBurst(char, false, isLocal)
+			end
+		end)
+		eatTrack.Stopped:Connect(clearAppleProp)
+		eatTrack.Ended:Connect(clearAppleProp)
+	end
+
 	tracksByChar[char] = loaded
 	idleCarryMode[char] = "Idle"
 	char.Destroying:Once(function()
+		clearAppleProp()
 		tracksByChar[char] = nil
 		idleCarryMode[char] = nil
 		airSinceByChar[char] = nil
@@ -242,6 +292,44 @@ local function getEquippedWeaponId(char: Model?): string
 		end
 	end
 	return ""
+end
+
+local function playConsumeClipForChar(char: Model, clip: unknown): boolean
+	if clip ~= "Consume_Drink" and clip ~= "Consume_Eat" then
+		return false
+	end
+	local trs = getOrLoadTracks(char)
+	if not trs then
+		return false
+	end
+	local prevApple = activeAppleByChar[char]
+	if prevApple then
+		prevApple.Destroy()
+		activeAppleByChar[char] = nil
+	end
+	if trs.ConsumeDrink.IsPlaying then
+		trs.ConsumeDrink:Stop(0.05)
+	end
+	if trs.ConsumeEat.IsPlaying then
+		trs.ConsumeEat:Stop(0.05)
+	end
+	if trs.ConsumeEatLeft.IsPlaying then
+		trs.ConsumeEatLeft:Stop(0.05)
+	end
+
+	if clip == "Consume_Drink" then
+		trs.ConsumeDrink.Looped = false
+		trs.ConsumeDrink:Play(0.08, 1, 1)
+		return true
+	end
+
+	-- Eating an Apple: use Left Arm if player currently holds a weapon/tool in Right Arm so it never clips the face
+	local useLeft = (getEquippedWeaponId(char) ~= "")
+	activeAppleByChar[char] = PilgrammedVFX.AttachEatingApple(char, useLeft, 1.35)
+	local eatTrack = if useLeft then trs.ConsumeEatLeft else trs.ConsumeEat
+	eatTrack.Looped = false
+	eatTrack:Play(0.08, 1, 1)
+	return true
 end
 
 function CombatClient.GetCooldowns(): (number, number)
@@ -791,7 +879,9 @@ local function tryBasicAttack(char: Model, hum: Humanoid, root: BasePart, now: n
 	local wid = getEquippedWeaponId(char)
 	if wid == CombatConfig.HealthPotionId then
 		if now >= potionCooldownEnd then
-			potionCooldownEnd = now + CombatConfig.HealthPotionCooldown
+			local pots = (LocalPlayer:GetAttribute("Potions") :: number?) or 0
+			local canHeal = pots > 0 and hum.Health < hum.MaxHealth
+			potionCooldownEnd = now + (if canHeal then CombatConfig.HealthPotionCooldown else 0.5)
 			if combatAction then
 				combatAction:FireServer("UsePotion")
 			end
@@ -839,6 +929,9 @@ local function bindRemoteCharacter(player: Player, char: Model)
 
 	char:GetAttributeChangedSignal(CombatConfig.AttrCombatSeq):Connect(function()
 		local clip = char:GetAttribute(CombatConfig.AttrCombatClip)
+		if playConsumeClipForChar(char, clip) then
+			return
+		end
 		local rSpec = WeaponCatalog.Get(getEquippedWeaponId(char))
 		local rSpd = if rSpec and rSpec.kind == "Melee" then rSpec.speedMult else 1
 		if clip == "Sword_Combo1" then
@@ -972,6 +1065,16 @@ local function bindLocalCharacter(char: Model)
 			bufferedM1At = nil
 		end
 		updateIdleCarryForChar(char, humInst, rootInst)
+	end)
+
+	char:GetAttributeChangedSignal(CombatConfig.AttrCombatSeq):Connect(function()
+		local clip = char:GetAttribute(CombatConfig.AttrCombatClip)
+		if clip == "Consume_Drink" or clip == "Consume_Eat" then
+			if blockingLocal then
+				stopLocalBlock(false)
+			end
+			playConsumeClipForChar(char, clip)
+		end
 	end)
 
 	char:GetAttributeChangedSignal(MovementConfig.AttrActionSeq):Connect(function()

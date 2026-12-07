@@ -1614,4 +1614,298 @@ function PilgrammedVFX.ExplodeMagicOrb(projId: number, pos: Vector3, radius: num
 	emitSparkBurst(pos, Vector3.yAxis, math.max(10, math.floor(18 * q)), MANA_CYAN, NumberRange.new(18, 38), 0.50, NumberRange.new(0.24, 0.46), 180, 0)
 end
 
+-- ================================================================ Consumable VFX (Drink Potion & Eat Apple)
+local POTION_RED = Color3.fromRGB(246, 72, 92)
+local POTION_HOT = Color3.fromRGB(255, 198, 210)
+local APPLE_RED = Color3.fromRGB(218, 38, 42)
+local APPLE_FLESH = Color3.fromRGB(255, 240, 198)
+local APPLE_LEAF = Color3.fromRGB(74, 168, 56)
+local HEAL_GREEN = Color3.fromRGB(110, 246, 146)
+local HEAL_HOT = Color3.fromRGB(224, 255, 232)
+
+export type EatingAppleHandle = {
+	SetBiteStage: (stage: number) -> (),
+	Destroy: () -> (),
+}
+
+-- Spawns chunky Pilgrammed falling cubes (potion droplets or apple crumbs) on the single shared Heartbeat loop
+local function spawnChunkyDebrisBurst(
+	origin: Vector3,
+	forward: Vector3,
+	count: number,
+	colA: Color3,
+	colB: Color3,
+	sizeMin: number,
+	sizeMax: number,
+	speedMin: number,
+	speedMax: number,
+	gravity: number,
+	duration: number
+)
+	if count <= 0 then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "ConsumeCrumbs"
+	model.Parent = getContainer()
+
+	type Crumb = { part: Part, pos: Vector3, vel: Vector3, rot: Vector3, baseSz: number }
+	local items: { Crumb } = table.create(count)
+	for i = 1, count do
+		local sz = sizeMin + math.random() * (sizeMax - sizeMin)
+		local col = if (i % 2 == 0) then colA else colB
+		local p = makeVfxPart("Crumb" .. tostring(i), Vector3.new(sz, sz, sz), col, Enum.Material.SmoothPlastic, 0.05)
+		local spread = Vector3.new((math.random() - 0.5) * 1.4, 0.35 + math.random() * 0.75, (math.random() - 0.5) * 1.4)
+		local dir = (forward * 0.9 + spread)
+		local unitDir = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.yAxis
+		local spd = speedMin + math.random() * (speedMax - speedMin)
+		p.CFrame = CFrame.new(origin) * CFrame.Angles(math.random() * TWO_PI, math.random() * TWO_PI, 0)
+		p.Parent = model
+		items[i] = {
+			part = p,
+			pos = origin,
+			vel = unitDir * spd,
+			rot = Vector3.new((math.random() - 0.5) * 12, (math.random() - 0.5) * 12, (math.random() - 0.5) * 12),
+			baseSz = sz,
+		}
+	end
+
+	addTask(duration, model, function(dt: number, t: number)
+		local scale = math.max(0.15, 1 - t * 0.72)
+		local transp = 0.05 + 0.95 * (t ^ 1.4)
+		for _, c in items do
+			c.vel += Vector3.new(0, -gravity * dt, 0)
+			c.pos += c.vel * dt
+			c.part.Size = Vector3.new(c.baseSz * scale, c.baseSz * scale, c.baseSz * scale)
+			c.part.Transparency = transp
+			c.part.CFrame = CFrame.new(c.pos) * CFrame.Angles(c.rot.X * t, c.rot.Y * t, c.rot.Z * t)
+		end
+		return false
+	end)
+end
+
+-- Crimson potion gulp splash right around the drinker's mouth
+function PilgrammedVFX.PlayDrinkGulp(character: Model, important: boolean?)
+	local head = character:FindFirstChild("Head")
+	if not (head and head:IsA("BasePart")) then
+		return
+	end
+	local origin = head.Position + head.CFrame.LookVector * 0.55 - Vector3.new(0, 0.15, 0)
+	local q = getQualityAt(origin, important == true)
+	if q <= 0 then
+		return
+	end
+	spawnChunkyDebrisBurst(
+		origin,
+		head.CFrame.LookVector,
+		math.max(4, math.floor(7 * q)),
+		POTION_RED,
+		POTION_HOT,
+		0.14,
+		0.24,
+		4.5,
+		9.5,
+		22,
+		0.36
+	)
+end
+
+-- Crisp blocky red + cream apple crumbs bursting out on each crunch frame
+function PilgrammedVFX.PlayAppleCrunch(character: Model, important: boolean?)
+	local head = character:FindFirstChild("Head")
+	if not (head and head:IsA("BasePart")) then
+		return
+	end
+	local origin = head.Position + head.CFrame.LookVector * 0.65 - Vector3.new(0, 0.16, 0)
+	local q = getQualityAt(origin, important == true)
+	if q <= 0 then
+		return
+	end
+	spawnChunkyDebrisBurst(
+		origin,
+		head.CFrame.LookVector,
+		math.max(5, math.floor(8 * q)),
+		APPLE_RED,
+		APPLE_FLESH,
+		0.14,
+		0.24,
+		5.5,
+		11.5,
+		26,
+		0.40
+	)
+end
+
+-- Pilgrammed green healing pulse ring + rising chunky square heal sparkles
+function PilgrammedVFX.PlayConsumeHealBurst(character: Model, isPotion: boolean, important: boolean?)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not (root and root:IsA("BasePart")) then
+		return
+	end
+	local pos = root.Position
+	local q = getQualityAt(pos, important == true)
+	if q <= 0 then
+		return
+	end
+
+	local ringEnd = if isPotion then 5.2 else 3.8
+	spawnHollowRing(
+		CFrame.new(pos - Vector3.new(0, 1.8, 0)),
+		1.2,
+		ringEnd,
+		0.18,
+		0.03,
+		0.36,
+		HEAL_GREEN,
+		Enum.Material.Neon,
+		0.14
+	)
+
+	-- Rising emerald & bright-mint Pilgrammed healing squares swirling around the torso
+	local count = math.max(5, math.floor((if isPotion then 11 else 7) * q))
+	local model = Instance.new("Model")
+	model.Name = "ConsumeHealSparkles"
+	model.Parent = getContainer()
+
+	type Spark = { part: Part, angle: number, rad: number, yOff: number, rise: number, baseSz: number }
+	local sparks: { Spark } = table.create(count)
+	for i = 1, count do
+		local sz = (if isPotion then 0.24 else 0.20) + math.random() * 0.14
+		local col = if (i % 3 == 0) then HEAL_HOT else HEAL_GREEN
+		local p = makeVfxPart("HealSq" .. tostring(i), Vector3.new(sz, sz, sz), col, Enum.Material.Neon, 0.06)
+		p.Parent = model
+		sparks[i] = {
+			part = p,
+			angle = (i / count) * TWO_PI + math.random() * 0.5,
+			rad = 1.1 + math.random() * (if isPotion then 1.3 else 0.9),
+			yOff = -1.6 + math.random() * 2.2,
+			rise = 2.6 + math.random() * 2.0,
+			baseSz = sz,
+		}
+	end
+
+	addTask(0.62, model, function(_dt: number, t: number)
+		if not root.Parent then
+			return true
+		end
+		local center = root.Position
+		local scale = math.max(0.1, 1 - t * 0.78)
+		local transp = 0.08 + 0.92 * (t ^ 1.35)
+		for _, sp in sparks do
+			local ang = sp.angle + t * 2.6
+			local r = sp.rad * (1 + t * 0.25)
+			local y = sp.yOff + sp.rise * (1 - (1 - t) ^ 2)
+			local s = sp.baseSz * scale
+			sp.part.Size = Vector3.new(s, s, s)
+			sp.part.Transparency = transp
+			sp.part.CFrame = CFrame.new(center + Vector3.new(math.cos(ang) * r, y, math.sin(ang) * r))
+				* CFrame.Angles(t * 4, ang, t * 3)
+		end
+		return false
+	end)
+end
+
+-- Client-only visual Apple prop held in hand during Consume_Eat, shrinks cleanly per bite and auto-cleans
+function PilgrammedVFX.AttachEatingApple(character: Model, useLeftHand: boolean, maxLifetime: number): EatingAppleHandle?
+	local armName = if useLeftHand then "Left Arm" else "Right Arm"
+	local arm = character:FindFirstChild(armName)
+	if not (arm and arm:IsA("BasePart")) then
+		return nil
+	end
+
+	-- Clear any previous temporary apple prop on this rig
+	local old = character:FindFirstChild("_EatingAppleProp")
+	if old then
+		old:Destroy()
+	end
+
+	local prop = Instance.new("Model")
+	prop.Name = "_EatingAppleProp"
+
+	local body = Instance.new("Part")
+	body.Name = "AppleBody"
+	body.Size = Vector3.new(0.76, 0.74, 0.76)
+	body.Color = APPLE_RED
+	body.Material = Enum.Material.SmoothPlastic
+	body.CanCollide = false
+	body.CanQuery = false
+	body.CanTouch = false
+	body.Massless = true
+	body.CastShadow = false
+	body.TopSurface = Enum.SurfaceType.Smooth
+	body.BottomSurface = Enum.SurfaceType.Smooth
+	body.CFrame = arm.CFrame * CFrame.new(0, -1.06, -0.18)
+	body.Parent = prop
+
+	local wBody = Instance.new("WeldConstraint")
+	wBody.Part0 = arm
+	wBody.Part1 = body
+	wBody.Parent = body
+
+	local stem = Instance.new("Part")
+	stem.Name = "AppleStem"
+	stem.Size = Vector3.new(0.12, 0.24, 0.12)
+	stem.Color = Color3.fromRGB(98, 62, 34)
+	stem.Material = Enum.Material.Wood
+	stem.CanCollide = false
+	stem.CanQuery = false
+	stem.CanTouch = false
+	stem.Massless = true
+	stem.CastShadow = false
+	stem.CFrame = body.CFrame * CFrame.new(0, 0.44, 0)
+	stem.Parent = prop
+
+	local wStem = Instance.new("WeldConstraint")
+	wStem.Part0 = body
+	wStem.Part1 = stem
+	wStem.Parent = stem
+
+	local leaf = Instance.new("Part")
+	leaf.Name = "AppleLeaf"
+	leaf.Size = Vector3.new(0.32, 0.14, 0.22)
+	leaf.Color = APPLE_LEAF
+	leaf.Material = Enum.Material.Grass
+	leaf.CanCollide = false
+	leaf.CanQuery = false
+	leaf.CanTouch = false
+	leaf.Massless = true
+	leaf.CastShadow = false
+	leaf.CFrame = body.CFrame * CFrame.new(0.14, 0.46, 0) * CFrame.Angles(0, 0, math.rad(-25))
+	leaf.Parent = prop
+
+	local wLeaf = Instance.new("WeldConstraint")
+	wLeaf.Part0 = body
+	wLeaf.Part1 = leaf
+	wLeaf.Parent = leaf
+
+	prop.Parent = character
+	Debris:AddItem(prop, math.max(0.5, maxLifetime))
+
+	local alive = true
+	return {
+		SetBiteStage = function(stage: number)
+			if not alive or not prop.Parent then
+				return
+			end
+			if stage == 1 then
+				-- Noticeable bite taken: slightly smaller + lighter flesh peek
+				body.Size = Vector3.new(0.60, 0.58, 0.56)
+				body.Color = APPLE_RED:Lerp(APPLE_FLESH, 0.14)
+			elseif stage >= 2 then
+				-- Finishing crunch: apple eaten!
+				alive = false
+				prop:Destroy()
+			end
+		end,
+		Destroy = function()
+			if alive then
+				alive = false
+				if prop.Parent then
+					prop:Destroy()
+				end
+			end
+		end,
+	}
+end
+
 return PilgrammedVFX
