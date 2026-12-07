@@ -38,6 +38,10 @@ export type SaveSlotData = {
 	bankGold: number,
 	potions: number,
 	kills: number,
+	materials: {
+		wood: number,
+		apple: number,
+	},
 	ownedWeapons: { string },
 	ownedGear: { [string]: boolean },
 	equipped: {
@@ -62,6 +66,7 @@ export type PlayerSettings = {
 	damageNumbers: boolean,
 	guideBeam: boolean,
 	showDps: boolean,
+	hudScale: number,
 }
 
 export type PlayerDoc = {
@@ -115,6 +120,7 @@ local function newDefaultSettings(): PlayerSettings
 		damageNumbers = true,
 		guideBeam = true,
 		showDps = true,
+		hudScale = 1.0,
 	}
 end
 
@@ -129,6 +135,10 @@ local function newEmptySlot(nowUnix: number): SaveSlotData
 		bankGold = 0,
 		potions = 2,
 		kills = 0,
+		materials = {
+			wood = 0,
+			apple = 0,
+		},
 		ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" },
 		ownedGear = {},
 		equipped = {
@@ -173,6 +183,12 @@ local function reconcileSlot(raw: any): SaveSlotData
 	s.bankGold = if type(s.bankGold) == "number" then math.max(0, math.floor(s.bankGold)) else 0
 	s.potions = if type(s.potions) == "number" then math.max(0, math.floor(s.potions)) else 0
 	s.kills = if type(s.kills) == "number" then math.max(0, math.floor(s.kills)) else 0
+	if type(s.materials) ~= "table" then
+		s.materials = { wood = 0, apple = 0 }
+	else
+		s.materials.wood = if type(s.materials.wood) == "number" then math.max(0, math.floor(s.materials.wood)) else 0
+		s.materials.apple = if type(s.materials.apple) == "number" then math.max(0, math.floor(s.materials.apple)) else 0
+	end
 	if type(s.ownedWeapons) ~= "table" or #s.ownedWeapons == 0 then
 		s.ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" }
 	end
@@ -226,6 +242,11 @@ local function reconcileDoc(raw: any): PlayerDoc
 		if type(st.damageNumbers) ~= "boolean" then st.damageNumbers = true end
 		if type(st.guideBeam) ~= "boolean" then st.guideBeam = true end
 		if type(st.showDps) ~= "boolean" then st.showDps = true end
+		if type(st.hudScale) ~= "number" or st.hudScale ~= st.hudScale or math.abs(st.hudScale) == math.huge then
+			st.hudScale = 1.0
+		else
+			st.hudScale = math.clamp(math.floor(st.hudScale * 20 + 0.5) / 20, 0.75, 1.40)
+		end
 	end
 	if type(raw.Slots) ~= "table" then
 		raw.Slots = {}
@@ -508,10 +529,13 @@ local function activateSlot(player: Player, sess: LoadedSession, slotId: string)
 
 	player:SetAttribute("ActiveSaveSlot", slotId)
 	player:SetAttribute("TutorialState", slot.tutorialState)
+	player:SetAttribute("Mat_Wood", slot.materials.wood)
+	player:SetAttribute("Mat_Apple", slot.materials.apple)
 	player:SetAttribute("SettingDamageNumbers", sess.doc.Settings.damageNumbers)
 	player:SetAttribute("SettingGuideBeam", sess.doc.Settings.guideBeam)
 	player:SetAttribute("SettingShowDps", sess.doc.Settings.showDps)
 	player:SetAttribute("SettingReducedMotion", sess.doc.Settings.reducedMotion)
+	player:SetAttribute("SettingHudScale", sess.doc.Settings.hudScale)
 
 	for _, fn in slotActivatedHandlers do
 		fn(player, slot, slotId)
@@ -629,11 +653,25 @@ function PlayerDataService.Start()
 	end)
 
 	settingsAction.OnServerEvent:Connect(function(player: Player, key: unknown, value: unknown, ...: unknown)
-		if select("#", ...) > 0 or typeof(key) ~= "string" or typeof(value) ~= "boolean" then
+		if select("#", ...) > 0 or typeof(key) ~= "string" then
 			return
 		end
 		local sess = sessions[player]
 		if not sess or sess.lost then
+			return
+		end
+		if key == "hudScale" then
+			if typeof(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
+				return
+			end
+			local snapped = math.clamp(math.floor(value * 20 + 0.5) / 20, 0.75, 1.40)
+			sess.doc.Settings.hudScale = snapped
+			player:SetAttribute("SettingHudScale", snapped)
+			sess.dirty = true
+			PlayerDataService.PushProfileState(player)
+			return
+		end
+		if typeof(value) ~= "boolean" then
 			return
 		end
 		if key == "reducedMotion" then

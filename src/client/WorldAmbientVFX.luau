@@ -1,0 +1,387 @@
+--!strict
+-- Client-Only World Ambient Animation & Gathering VFX Controller (pilgrammed-animation-vfx-sfx):
+--   - Animates every Blacksmith NPC tagged "AnimatedBlacksmith" rhythmically hammering his anvil
+--     with glowing Pilgrammed chunky anvil spark cubes on every strike!
+--   - Renders chunky wood-chip & falling-leaf VFX + compact floating Tree HP bars on TreeHit / TreeFell!
+--   - Binds [G] quick-eat Apple hotkey anywhere in the world (+20 HP)!
+
+local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared:WaitForChild("Net"))
+
+local LocalPlayer = Players.LocalPlayer
+local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Merriweather).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+
+type BlacksmithRig = {
+	model: Model,
+	root: BasePart,
+	rootJoint: Motor6D?,
+	rightShoulder: Motor6D?,
+	leftShoulder: Motor6D?,
+	anvilPos: Vector3,
+	lastCycleIndex: number,
+}
+
+type ActiveParticle = {
+	part: Part,
+	vel: Vector3,
+	grav: number,
+	born: number,
+	life: number,
+	spin: Vector3,
+}
+
+local WorldAmbientVFX = {}
+
+local smiths: { [Model]: BlacksmithRig } = {}
+local particles: { ActiveParticle } = {}
+local treeBars: { [Model]: { gui: BillboardGui, fill: Frame, lbl: TextLabel, hideAt: number } } = {}
+local rng = Random.new()
+
+local MAX_PARTICLES = 60
+local SMITH_CYCLE = 1.15 -- seconds per anvil hammer strike
+
+local function spawnChunkyBurst(origin: Vector3, count: number, cols: { Color3 }, sizeRange: { number }, speed: number, grav: number, life: number, neon: boolean)
+	if GuiService.ReducedMotionEnabled or LocalPlayer:GetAttribute("SettingReducedMotion") == true then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if cam and (cam.CFrame.Position - origin).Magnitude > 165 then
+		return
+	end
+	local now = os.clock()
+	for _ = 1, count do
+		if #particles >= MAX_PARTICLES then
+			break
+		end
+		local sz = rng:NextNumber(sizeRange[1], sizeRange[2])
+		local p = Instance.new("Part")
+		p.Name = "WorldVfxChunk"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Size = Vector3.new(sz, sz, sz)
+		p.Color = cols[rng:NextInteger(1, #cols)]
+		p.Material = if neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		p.CFrame = CFrame.new(origin) * CFrame.Angles(rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28))
+		p.Parent = workspace
+
+		local dir = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(0.35, 1.25), rng:NextNumber(-1, 1))
+		local vel = (if dir.Magnitude > 1e-4 then dir.Unit else Vector3.new(0, 1, 0)) * rng:NextNumber(speed * 0.55, speed * 1.15)
+		table.insert(particles, {
+			part = p,
+			vel = vel,
+			grav = grav,
+			born = now,
+			life = rng:NextNumber(life * 0.75, life * 1.15),
+			spin = Vector3.new(rng:NextNumber(-8, 8), rng:NextNumber(-8, 8), rng:NextNumber(-8, 8)),
+		})
+	end
+end
+
+local function spawnTreeDmgNumber(pos: Vector3, amount: number)
+	if LocalPlayer:GetAttribute("SettingDamageNumbers") == false then
+		return
+	end
+	local anchor = Instance.new("Part")
+	anchor.Name = "TreeDmgAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.Position = pos + Vector3.new(rng:NextNumber(-0.8, 0.8), 0.6, rng:NextNumber(-0.8, 0.8))
+	anchor.Parent = workspace
+
+	local bb = Instance.new("BillboardGui")
+	bb.Adornee = anchor
+	bb.Size = UDim2.fromOffset(72, 28)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 90
+	bb.Parent = anchor
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.FontFace = SERIF_FONT
+	lbl.TextSize = 18
+	lbl.TextColor3 = Color3.fromRGB(246, 212, 138)
+	lbl.Text = "-" .. tostring(amount)
+	lbl.Parent = bb
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.new(0, 0, 0)
+	st.Thickness = 2
+	st.Parent = lbl
+
+	TweenService:Create(anchor, TweenInfo.new(0.62, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = anchor.Position + Vector3.new(0, 2.6, 0),
+	}):Play()
+	TweenService:Create(lbl, TweenInfo.new(0.62, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		TextTransparency = 1,
+	}):Play()
+	Debris:AddItem(anchor, 0.68)
+end
+
+local function showOrUpdateTreeBar(treeModel: Model)
+	local stump = treeModel.PrimaryPart or treeModel:FindFirstChild("StumpTrunk")
+	if not (stump and stump:IsA("BasePart")) then
+		return
+	end
+	local hp = (treeModel:GetAttribute("TreeHp") :: number?) or 0
+	local maxHp = math.max(1, (treeModel:GetAttribute("TreeMaxHp") :: number?) or 50)
+	local label = tostring(treeModel:GetAttribute("TreeLabel") or "Tree")
+
+	local entry = treeBars[treeModel]
+	if not entry or not entry.gui.Parent then
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "TreeHpBar"
+		bb.Adornee = stump
+		bb.Size = UDim2.fromOffset(144, 34)
+		bb.StudsOffset = Vector3.new(0, 5.4, 0)
+		bb.MaxDistance = 75
+		bb.AlwaysOnTop = false
+		bb.Parent = stump
+
+		local bg = Instance.new("Frame")
+		bg.Position = UDim2.fromOffset(4, 18)
+		bg.Size = UDim2.new(1, -8, 0, 10)
+		bg.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+		bg.BorderSizePixel = 0
+		bg.Parent = bb
+		local rim = Instance.new("UIStroke")
+		rim.Color = Color3.fromRGB(232, 232, 238)
+		rim.Thickness = 1.4
+		rim.Parent = bg
+
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.fromScale(1, 1)
+		fill.BackgroundColor3 = Color3.fromRGB(108, 198, 84)
+		fill.BorderSizePixel = 0
+		fill.Parent = bg
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, 0, 0, 16)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = SERIF_FONT
+		lbl.TextSize = 12
+		lbl.TextColor3 = Color3.fromRGB(246, 240, 220)
+		lbl.Text = label
+		lbl.Parent = bb
+		local st = Instance.new("UIStroke")
+		st.Color = Color3.new(0, 0, 0)
+		st.Thickness = 1.6
+		st.Parent = lbl
+
+		entry = { gui = bb, fill = fill, lbl = lbl, hideAt = os.clock() + 4.0 }
+		treeBars[treeModel] = entry
+	end
+
+	local frac = math.clamp(hp / maxHp, 0, 1)
+	entry.fill.Size = UDim2.fromScale(frac, 1)
+	entry.lbl.Text = string.format("%s (%d/%d)", label, math.floor(hp + 0.5), math.floor(maxHp + 0.5))
+	entry.gui.Enabled = hp > 0
+	entry.hideAt = os.clock() + 4.0
+end
+
+local function registerBlacksmith(inst: Instance)
+	if not inst:IsA("Model") or smiths[inst] then
+		return
+	end
+	local hrp = inst:WaitForChild("HumanoidRootPart", 5)
+	local torso = inst:WaitForChild("Torso", 5)
+	if not (hrp and hrp:IsA("BasePart") and torso and torso:IsA("BasePart")) then
+		return
+	end
+	local rootJoint = hrp:FindFirstChild("RootJoint")
+	local rightShoulder = torso:FindFirstChild("Right Shoulder")
+	local leftShoulder = torso:FindFirstChild("Left Shoulder")
+	local anvilPos = inst:GetAttribute("AnvilPos")
+	smiths[inst] = {
+		model = inst,
+		root = hrp,
+		rootJoint = if rootJoint and rootJoint:IsA("Motor6D") then rootJoint else nil,
+		rightShoulder = if rightShoulder and rightShoulder:IsA("Motor6D") then rightShoulder else nil,
+		leftShoulder = if leftShoulder and leftShoulder:IsA("Motor6D") then leftShoulder else nil,
+		anvilPos = if typeof(anvilPos) == "Vector3" then anvilPos else (hrp.Position + hrp.CFrame.LookVector * 2.2),
+		lastCycleIndex = -1,
+	}
+end
+
+local started = false
+
+function WorldAmbientVFX.Start()
+	if started then
+		return
+	end
+	started = true
+
+	for _, inst in CollectionService:GetTagged("AnimatedBlacksmith") do
+		task.spawn(registerBlacksmith, inst)
+	end
+	CollectionService:GetInstanceAddedSignal("AnimatedBlacksmith"):Connect(function(inst: Instance)
+		task.spawn(registerBlacksmith, inst)
+	end)
+	CollectionService:GetInstanceRemovedSignal("AnimatedBlacksmith"):Connect(function(inst: Instance)
+		if inst:IsA("Model") then
+			smiths[inst] = nil
+		end
+	end)
+
+	-- Tree chopping VFX & damage feedback
+	local combatFeedback = Net.WaitForCombatFeedbackEvent()
+	combatFeedback.OnClientEvent:Connect(function(kind: unknown, model: unknown, pos: unknown, aux: unknown)
+		if kind == "TreeHit" and typeof(model) == "Instance" and model:IsA("Model") and typeof(pos) == "Vector3" then
+			showOrUpdateTreeBar(model)
+			if typeof(aux) == "number" then
+				spawnTreeDmgNumber(pos, math.floor(aux + 0.5))
+			end
+			spawnChunkyBurst(
+				pos,
+				6,
+				{ Color3.fromRGB(168, 128, 78), Color3.fromRGB(112, 74, 42), Color3.fromRGB(84, 152, 62) },
+				{ 0.24, 0.44 },
+				12,
+				36,
+				0.55,
+				false
+			)
+		elseif kind == "TreeFell" and typeof(model) == "Instance" and model:IsA("Model") and typeof(pos) == "Vector3" then
+			local bar = treeBars[model]
+			if bar then
+				bar.gui.Enabled = false
+			end
+			local scale = if typeof(aux) == "number" then aux else 1.0
+			spawnChunkyBurst(
+				pos,
+				math.clamp(math.floor(14 * scale), 10, 22),
+				{ Color3.fromRGB(68, 146, 56), Color3.fromRGB(92, 168, 72), Color3.fromRGB(142, 96, 54) },
+				{ 0.38, 0.72 },
+				16 * math.sqrt(scale),
+				32,
+				0.85,
+				false
+			)
+		end
+	end)
+
+	-- Quick-Eat Apple Hotkey [G] anywhere in the world!
+	local shopAction = Net.WaitForShopActionEvent()
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or UserInputService:GetFocusedTextBox() then
+			return
+		end
+		if LocalPlayer:GetAttribute("ActiveSaveSlot") == nil or LocalPlayer:GetAttribute("MenuModalOpen") == true then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.G then
+			shopAction:FireServer("EatApple", "apple")
+		end
+	end)
+
+	-- Single shared Heartbeat: animate Blacksmith hammering + step chunky VFX particles + hide stale Tree HP bars!
+	RunService.Heartbeat:Connect(function(dt: number)
+		local now = os.clock()
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else Vector3.zero
+
+		-- 1. Rhythmic Blacksmith Anvil Hammering Animation + Sparks on every strike!
+		local phase = (now % SMITH_CYCLE) / SMITH_CYCLE
+		local cycleIdx = math.floor(now / SMITH_CYCLE)
+		-- Raise hammer smoothly (0..0.52), snap strike downward onto hot ingot (0.52..0.68), rebound settle (0.68..1.0)
+		local armAngleDeg: number
+		local torsoLeanDeg: number
+		if phase < 0.52 then
+			local u = phase / 0.52
+			local ease = 0.5 - 0.5 * math.cos(math.pi * u)
+			armAngleDeg = 46 + 86 * ease -- lift from 46° up to 132° overhead!
+			torsoLeanDeg = 6 - 14 * ease
+		elseif phase < 0.68 then
+			local u = (phase - 0.52) / 0.16
+			local ease = u * u
+			armAngleDeg = 132 - 104 * ease -- fast forceful hammer strike down to 28°!
+			torsoLeanDeg = -8 + 20 * ease
+		else
+			local u = (phase - 0.68) / 0.32
+			local ease = 1 - (1 - u) * (1 - u)
+			armAngleDeg = 28 + 18 * ease -- quick recoil back to ready 46°!
+			torsoLeanDeg = 12 - 6 * ease
+		end
+
+		for model, rig in smiths do
+			if not model.Parent then
+				smiths[model] = nil
+				continue
+			end
+			if (rig.root.Position - camPos).Magnitude > 175 then
+				continue
+			end
+			if rig.rightShoulder then
+				-- Right Shoulder C0 has local Z forward-up rotation
+				rig.rightShoulder.Transform = CFrame.Angles(0, 0, math.rad(armAngleDeg))
+			end
+			if rig.leftShoulder then
+				-- Left arm steadying tongs gently in front of anvil
+				rig.leftShoulder.Transform = CFrame.Angles(0, 0, math.rad(-42 - torsoLeanDeg * 0.35))
+			end
+			if rig.rootJoint then
+				rig.rootJoint.Transform = CFrame.Angles(math.rad(-torsoLeanDeg), 0, 0)
+			end
+			-- Emit bright forging sparks right at hammer impact (phase ~ 0.67)!
+			if phase >= 0.67 and rig.lastCycleIndex ~= cycleIdx then
+				rig.lastCycleIndex = cycleIdx
+				spawnChunkyBurst(
+					rig.anvilPos + Vector3.new(0, 0.25, 0),
+					5,
+					{ Color3.fromRGB(255, 224, 92), Color3.fromRGB(255, 146, 38), Color3.fromRGB(255, 248, 196) },
+					{ 0.14, 0.24 },
+					11,
+					34,
+					0.42,
+					true
+				)
+			end
+		end
+
+		-- 2. Step chunky world VFX particles
+		local i = 1
+		while i <= #particles do
+			local pt = particles[i]
+			local age = now - pt.born
+			if age >= pt.life or not pt.part.Parent then
+				if pt.part.Parent then
+					pt.part:Destroy()
+				end
+				table.remove(particles, i)
+			else
+				pt.vel += Vector3.new(0, -pt.grav * dt, 0)
+				local cf = pt.part.CFrame + pt.vel * dt
+				pt.part.CFrame = cf * CFrame.Angles(pt.spin.X * dt, pt.spin.Y * dt, pt.spin.Z * dt)
+				local fade = age / pt.life
+				pt.part.Transparency = fade * fade
+				i += 1
+			end
+		end
+
+		-- 3. Auto-hide stale Tree HP bars
+		for model, bar in treeBars do
+			if not model.Parent or not bar.gui.Parent then
+				treeBars[model] = nil
+			elseif bar.gui.Enabled and now >= bar.hideAt then
+				bar.gui.Enabled = false
+			end
+		end
+	end)
+end
+
+return WorldAmbientVFX

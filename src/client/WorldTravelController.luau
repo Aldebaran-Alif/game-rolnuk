@@ -292,16 +292,64 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 		end
 	end)
 
-	-- Zone Lighting crossfade & zone banner updates (data-driven, zero Touched)
+	-- Single-owner Pilgrammed Lighting + Atmosphere + ColorCorrection crossfade (pilgrammed-world 3.2)
+	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+	if not atmo then
+		local na = Instance.new("Atmosphere")
+		na.Name = "PilgrammedAtmosphere"
+		na.Offset = 0.14
+		na.Glare = 0.08
+		na.Parent = Lighting
+		atmo = na
+	end
+	local cc = Lighting:FindFirstChild("PilgrammedColorGrade")
+	if not (cc and cc:IsA("ColorCorrectionEffect")) then
+		local ncc = Instance.new("ColorCorrectionEffect")
+		ncc.Name = "PilgrammedColorGrade"
+		ncc.Enabled = true
+		ncc.Parent = Lighting
+		cc = ncc
+	end
+	local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
+	if bloom then
+		bloom.Intensity = 0.32
+		bloom.Size = 18
+		bloom.Threshold = 1.25
+	end
+	local sunRays = Lighting:FindFirstChildOfClass("SunRaysEffect")
+	if sunRays then
+		sunRays.Intensity = 0.055
+		sunRays.Spread = 0.55
+	end
+	local dof = Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
+	if dof then
+		dof.Enabled = false -- Keep crisp Pilgrammed distant hills & landmarks sharp!
+	end
+
 	local activeZoneId = ""
 	local function applyLightingPreset(zone: WorldZones.ZoneDef, immediate: boolean)
-		local tweenTime = if immediate then 0.05 else 0.85
-		TweenService:Create(Lighting, TweenInfo.new(tweenTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+		local tweenTime = if immediate then 0.05 else 0.95
+		local ti = TweenInfo.new(tweenTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+		TweenService:Create(Lighting, ti, {
 			Ambient = zone.ambientColor,
 			OutdoorAmbient = zone.outdoorAmbient,
-			FogEnd = zone.fogEnd,
+			Brightness = zone.brightness,
 			ClockTime = zone.clockTime,
 		}):Play()
+		if atmo then
+			TweenService:Create(atmo, ti, {
+				Density = zone.atmoDensity,
+				Haze = zone.atmoHaze,
+				Color = zone.atmoColor,
+				Decay = zone.atmoDecay,
+			}):Play()
+		end
+		if cc and cc:IsA("ColorCorrectionEffect") then
+			TweenService:Create(cc, ti, {
+				Saturation = zone.ccSaturation,
+				Contrast = zone.ccContrast,
+			}):Play()
+		end
 	end
 
 	local acc = 0

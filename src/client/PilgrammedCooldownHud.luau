@@ -4,6 +4,7 @@
 -- auto-hides when all 4 abilities are ready, and pops cleanly on ready!
 
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local ICON_GRID = 20
@@ -301,7 +302,7 @@ function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?
 	local container = Instance.new("Frame")
 	container.Name = "CooldownIcons"
 	container.AnchorPoint = Vector2.new(0.5, 1)
-	container.Position = UDim2.new(0.5, 0, 1, -128)
+	container.Position = UDim2.new(0.5, 0, 1, -126)
 	container.Size = UDim2.fromOffset(152, 32)
 	container.BackgroundTransparency = 1
 	container.Visible = false
@@ -330,13 +331,23 @@ function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?
 	parrySlot.button.LayoutOrder = 4
 
 	local camConn: RBXScriptConnection? = nil
+	local scaleAttrConn: RBXScriptConnection? = nil
+	local lp = Players.LocalPlayer
 	local function updateScale()
 		local cam = workspace.CurrentCamera
 		if cam then
-			deviceScale.Scale = math.clamp(cam.ViewportSize.Y / 1080, 0.82, 1.15)
+			local userScale = if lp
+				then math.clamp((lp:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.40)
+				else 1.0
+			local sc = math.clamp((cam.ViewportSize.Y / 1080) * userScale, 0.62, 1.48)
+			deviceScale.Scale = sc
+			container.Position = UDim2.new(0.5, 0, 1, -math.floor(132 * sc + 8))
 		end
 	end
 	updateScale()
+	if lp then
+		scaleAttrConn = lp:GetAttributeChangedSignal("SettingHudScale"):Connect(updateScale)
+	end
 	local cam = workspace.CurrentCamera
 	if cam then
 		camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
@@ -394,6 +405,10 @@ function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?
 			if camConn then
 				camConn:Disconnect()
 				camConn = nil
+			end
+			if scaleAttrConn then
+				scaleAttrConn:Disconnect()
+				scaleAttrConn = nil
 			end
 			if gui.Parent then
 				gui:Destroy()

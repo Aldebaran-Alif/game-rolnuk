@@ -1,18 +1,13 @@
 --!strict
--- Builds the Pilgrammed-inspired starter world journey in Workspace:
---   1. Multi-Room Echoing Grotto (Starter Cave, X = -352..-194):
---      Room 1: Warm Awakening Alcove (table, bowl, chair, wall torch)
---      Room 2: Sprint ('CTRL') & Roll ('Q') sign corridors + Low Roll-Under Gap
---      Room 3: Cool Blue-Grey Stone Chasm ('Q' mid-air Dive across 14-stud gap + safety recovery stairs)
---      Room 4: Climbable 9-stud Sandstone Ledge ('Space / W' Wall Climb & Mantle)
---      Room 5: Circular Warm Campfire Chamber with seated Elder-ton + Crimson Exit Barrier
---      Room 6: Descending Torch-Lit Exit Tunnel opening out of the cliff face!
---   2. Sunlit Prairie (X = -194..-94): scenic grassy hillside overlooking Walled Havenbrook Village,
---      wooden fences, watch shack, road signpost, box-canopy trees, leading straight to West Village Gate.
---   3. Walled Havenbrook Village (Safe Zone, X = -94..+28): West & East Gates, THE INN (Beds),
---      Cabinet, Hero Statue, 3 Test Dummies Yard, Milo's Gear Shop, Teller's Bank, Mirrors.
---   4. Havenbrook Bridge -> Bandit Meadows (Combat Zone, X = +48..+184).
+-- Master Starter World Builder (Pilgrammed-style Multi-Elevation Prairie + Vermeil-Inspired Village + 6-Room Cave):
+--   - Delegates vast stepped Prairie terrain, hills, Windmill, Ruined Watchtower, King's Den Gate, Waterfall & Pier
+--     to PrairieTerrainBuilder (01_Terrain, 04_Landmarks, 05_Nature).
+--   - Builds elevated 6-room Echoing Grotto Starter Cave inside Western Cliff Massif (02_Cave, Y=20..29 -> exits at Y=14).
+--   - Builds 2-Tier Walled Havenbrook Village (03_Village: Lower Square Y=4.0, Upper Inn Terrace Y=8.0,
+--     4 Corner Watchtowers, 3 Arched Gates, 2-Story THE INN + Beds, Cabinet, Hero Statue, Milo's Gear Shop,
+--     Havenbrook Bank, Blacksmith Forge Shed, Training Dummy Yard, & 2 Fast-Travel Mirrors).
 
+local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -20,15 +15,17 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
+local PrairieTerrainBuilder = require(script.Parent:WaitForChild("PrairieTerrainBuilder"))
 local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
 local WorldTravelService = require(script.Parent:WaitForChild("WorldTravelService"))
 
 local StarterWorldBuilder = {}
+StarterWorldBuilder.SampleWalkableGround = PrairieTerrainBuilder.SampleWalkableGround
 
--- Stylised Pilgrammed palette
-local GRASS_VILLAGE = Color3.fromRGB(98, 158, 78)
-local GRASS_MEADOW = Color3.fromRGB(88, 146, 72)
-local DIRT_PATH = Color3.fromRGB(164, 136, 98)
+-- Palette harmonized with PrairieTerrainBuilder
+local GRASS_HIGH = Color3.fromRGB(110, 170, 86)
+local GRASS_MID = Color3.fromRGB(98, 160, 78)
+local DIRT_PATH = Color3.fromRGB(168, 138, 98)
 local COBBLE_MAIN = Color3.fromRGB(142, 144, 148)
 local COBBLE_DARK = Color3.fromRGB(96, 100, 108)
 local WALL_STONE = Color3.fromRGB(128, 130, 136)
@@ -37,16 +34,13 @@ local CAVE_SAND_FLOOR = Color3.fromRGB(146, 106, 74)
 local CAVE_SAND_DARK = Color3.fromRGB(122, 88, 62)
 local CAVE_CHASM = Color3.fromRGB(92, 106, 122)
 local CAVE_CHASM_DARK = Color3.fromRGB(66, 78, 92)
-local CLIFF_ROCK = Color3.fromRGB(118, 122, 128)
+local CLIFF_ROCK = Color3.fromRGB(112, 114, 120)
 local TIMBER_DARK = Color3.fromRGB(84, 52, 34)
 local TIMBER_MID = Color3.fromRGB(128, 86, 52)
 local TIMBER_LIGHT = Color3.fromRGB(164, 118, 74)
 local SIGN_WOOD = Color3.fromRGB(128, 76, 46)
 local ROOF_TERRACOTTA = Color3.fromRGB(166, 78, 56)
 local ROOF_SLATE = Color3.fromRGB(64, 76, 96)
-local WATER_BLUE = Color3.fromRGB(64, 154, 206)
-local LEAF_BOX_A = Color3.fromRGB(72, 134, 62)
-local LEAF_BOX_B = Color3.fromRGB(58, 116, 52)
 local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Merriweather).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
 local function makePart(
@@ -94,7 +88,7 @@ local function makeWedge(
 	return w
 end
 
-local function attachSignLabel(parent: BasePart, face: Enum.NormalId, text: string, textCol: Color3, textSize: number?)
+local function attachSignLabel(parent: BasePart, face: Enum.NormalId, text: string, textCol: Color3)
 	local sg = Instance.new("SurfaceGui")
 	sg.Name = "SignText"
 	sg.Face = face
@@ -108,12 +102,7 @@ local function attachSignLabel(parent: BasePart, face: Enum.NormalId, text: stri
 	lbl.BackgroundTransparency = 1
 	lbl.FontFace = SERIF_FONT
 	lbl.TextWrapped = true
-	if textSize then
-		lbl.TextSize = textSize
-		lbl.TextScaled = false
-	else
-		lbl.TextScaled = true
-	end
+	lbl.TextScaled = true
 	lbl.TextColor3 = textCol
 	lbl.Text = text
 	lbl.Parent = sg
@@ -176,11 +165,11 @@ end
 
 local function addLantern(parent: Instance, pos: Vector3)
 	local post = makePart(parent, "LanternPost", Vector3.new(0.45, 5.4, 0.45), CFrame.new(pos + Vector3.new(0, 2.7, 0)), TIMBER_DARK, Enum.Material.Wood)
-	local arm = makePart(post, "Arm", Vector3.new(0.32, 0.32, 1.3), CFrame.new(pos + Vector3.new(0, 5.1, 0.5)), TIMBER_DARK, Enum.Material.Wood)
+	local arm = makePart(post, "Arm", Vector3.new(0.32, 0.32, 1.3), CFrame.new(pos + Vector3.new(0, 5.1, 0.5)), TIMBER_DARK, Enum.Material.Wood, false)
 	local lamp = makePart(arm, "Lamp", Vector3.new(0.65, 0.8, 0.65), CFrame.new(pos + Vector3.new(0, 4.5, 1.0)), Color3.fromRGB(255, 224, 136), Enum.Material.Neon, false)
 	local pl = Instance.new("PointLight")
 	pl.Color = Color3.fromRGB(255, 210, 128)
-	pl.Brightness = 1.1
+	pl.Brightness = 1.05
 	pl.Range = 22
 	pl.Shadows = false
 	pl.Parent = lamp
@@ -191,31 +180,10 @@ local function addWallTorch(parent: Instance, pos: Vector3, lightRange: number?,
 	local flame = makePart(bracket, "Flame", Vector3.new(0.55, 0.65, 0.55), CFrame.new(pos + Vector3.new(0, 0.95, 0)), Color3.fromRGB(255, 186, 72), Enum.Material.Neon, false)
 	local pl = Instance.new("PointLight")
 	pl.Color = Color3.fromRGB(255, 198, 118)
-	pl.Brightness = brightness or 1.2
+	pl.Brightness = brightness or 1.15
 	pl.Range = lightRange or 28
 	pl.Shadows = false
 	pl.Parent = flame
-end
-
-local function buildPilgrammedTree(parent: Instance, pos: Vector3, height: number, wideVariant: boolean)
-	local model = Instance.new("Model")
-	model.Name = "PilgrammedTree"
-	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-
-	local trunkH = height * 0.62
-	makePart(model, "Trunk", Vector3.new(2.0, trunkH, 2.0), CFrame.new(pos + Vector3.new(0, trunkH * 0.5, 0)), TIMBER_DARK, Enum.Material.Wood)
-	makePart(model, "RootFlare", Vector3.new(3.2, 1.0, 3.2), CFrame.new(pos + Vector3.new(0, 0.5, 0)), TIMBER_DARK, Enum.Material.Wood)
-
-	local topY = trunkH + 1.4
-	if wideVariant then
-		makePart(model, "CanopyMain", Vector3.new(11.0, 4.2, 10.6), CFrame.new(pos + Vector3.new(0, topY, 0)), LEAF_BOX_A, Enum.Material.Grass)
-		makePart(model, "CanopyTop", Vector3.new(7.4, 3.2, 7.2), CFrame.new(pos + Vector3.new(-0.8, topY + 2.8, 0.5)), LEAF_BOX_B, Enum.Material.Grass)
-	else
-		makePart(model, "CanopyLow", Vector3.new(9.2, 3.6, 9.2), CFrame.new(pos + Vector3.new(0, topY - 0.3, 0)), LEAF_BOX_B, Enum.Material.Grass)
-		makePart(model, "CanopyMid", Vector3.new(7.0, 3.0, 7.0), CFrame.new(pos + Vector3.new(0.4, topY + 2.4, -0.4)), LEAF_BOX_A, Enum.Material.Grass)
-		makePart(model, "CanopyCap", Vector3.new(4.2, 2.2, 4.2), CFrame.new(pos + Vector3.new(0, topY + 4.5, 0)), LEAF_BOX_B, Enum.Material.Grass)
-	end
-	model.Parent = parent
 end
 
 local function buildWoodenFenceRun(parent: Instance, fromPos: Vector3, toPos: Vector3)
@@ -226,14 +194,11 @@ local function buildWoodenFenceRun(parent: Instance, fromPos: Vector3, toPos: Ve
 	end
 	local mid = (fromPos + toPos) * 0.5
 	local cf = CFrame.lookAt(mid, toPos)
-
 	makePart(parent, "FenceRailTop", Vector3.new(0.28, 0.32, length), cf * CFrame.new(0, 2.4, 0), TIMBER_MID, Enum.Material.Wood)
 	makePart(parent, "FenceRailLow", Vector3.new(0.28, 0.30, length), cf * CFrame.new(0, 1.2, 0), TIMBER_MID, Enum.Material.Wood)
-
 	local posts = math.max(2, math.floor(length / 6) + 1)
 	for i = 0, posts - 1 do
-		local alpha = i / (posts - 1)
-		local p = fromPos:Lerp(toPos, alpha)
+		local p = fromPos:Lerp(toPos, i / (posts - 1))
 		makePart(parent, "FencePost", Vector3.new(0.55, 3.1, 0.55), CFrame.new(p + Vector3.new(0, 1.55, 0)), TIMBER_DARK, Enum.Material.Wood)
 	end
 end
@@ -243,18 +208,14 @@ local function buildStoneWallSegment(parent: Instance, name: string, center: Vec
 	wall:SetAttribute("NoParkour", false)
 	local topY = center.Y + size.Y * 0.5
 	if merlonAxis == "X" then
-		local xStart = center.X - size.X * 0.5 + 2
-		local xEnd = center.X + size.X * 0.5 - 2
-		local x = xStart
-		while x <= xEnd do
+		local x = center.X - size.X * 0.5 + 2
+		while x <= center.X + size.X * 0.5 - 2 do
 			makePart(parent, "Merlon", Vector3.new(2.6, 1.6, size.Z + 0.3), CFrame.new(x, topY + 0.8, center.Z), COBBLE_DARK, Enum.Material.Slate)
 			x += 6.0
 		end
 	else
-		local zStart = center.Z - size.Z * 0.5 + 2
-		local zEnd = center.Z + size.Z * 0.5 - 2
-		local z = zStart
-		while z <= zEnd do
+		local z = center.Z - size.Z * 0.5 + 2
+		while z <= center.Z + size.Z * 0.5 - 2 do
 			makePart(parent, "Merlon", Vector3.new(size.X + 0.3, 1.6, 2.6), CFrame.new(center.X, topY + 0.8, z), COBBLE_DARK, Enum.Material.Slate)
 			z += 6.0
 		end
@@ -262,163 +223,115 @@ local function buildStoneWallSegment(parent: Instance, name: string, center: Vec
 end
 
 -- ============================================================================
--- MULTI-ROOM ECHOING GROTTO (PILGRAMMED-STYLE CAVE JOURNEY: 00:00 - 00:44)
+-- ELEVATED 6-ROOM ECHOING GROTTO STARTER CAVE (Y = 20..29 -> exits onto Y = 14 Overlook!)
 -- ============================================================================
 local function buildMultiRoomStarterCave(worldRoot: Folder)
+	local caveFolder = Instance.new("Folder")
+	caveFolder.Name = "02_Cave"
+	caveFolder.Parent = worldRoot
+
 	local cave = Instance.new("Model")
 	cave.Name = "EchoingGrottoCave"
 	cave.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	-- Helper for axis-aligned box by min/max bounds (zero alignment math bugs!)
+	-- Vertical offset (+10 studs vs flat map) so the cave sits high inside the Western Cliff Massif!
+	local YO = 10.0
 	local function box(name: string, x1: number, x2: number, y1: number, y2: number, z1: number, z2: number, col: Color3, mat: Enum.Material, collide: boolean?): Part
 		local size = Vector3.new(math.abs(x2 - x1), math.abs(y2 - y1), math.abs(z2 - z1))
-		local center = Vector3.new((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5)
+		local center = Vector3.new((x1 + x2) * 0.5, (y1 + y2) * 0.5 + YO, (z1 + z2) * 0.5)
 		return makePart(cave, name, size, CFrame.new(center), col, mat, collide)
 	end
 
-	-- ---------------------------------------------------------------- Room 1: Cozy Awakening Alcove (X=-348..-328, Z=-40..-24, Floor Y=10)
+	-- Room 1: Cozy Awakening Alcove (floor Y = 20)
 	box("R1_Floor", -350, -326, 6, 10, -42, -22, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
 	box("R1_Ceiling", -350, -326, 22, 26, -42, -22, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	box("R1_WallWest", -350, -348, 10, 22, -42, -22, CAVE_SAND, Enum.Material.Sandstone)
 	box("R1_WallNorth", -350, -326, 10, 22, -42, -40, CAVE_SAND, Enum.Material.Sandstone)
 	box("R1_WallSouth", -350, -326, 10, 22, -24, -22, CAVE_SAND, Enum.Material.Sandstone)
-	-- East doorway into Corridor A (open Z = -36..-28, Y = 10..20)
 	box("R1_DoorN", -328, -326, 10, 22, -42, -36, CAVE_SAND, Enum.Material.Sandstone)
 	box("R1_DoorS", -328, -326, 10, 22, -28, -22, CAVE_SAND, Enum.Material.Sandstone)
 	box("R1_DoorTop", -328, -326, 20, 22, -36, -28, CAVE_SAND, Enum.Material.Sandstone)
 
-	-- Cozy wooden table, bowl, mug & chair behind player spawn (matching video 00:00)
-	makePart(cave, "R1_TableTop", Vector3.new(4.6, 0.4, 2.8), CFrame.new(-342, 12.6, -34), TIMBER_DARK, Enum.Material.Wood)
+	makePart(cave, "R1_TableTop", Vector3.new(4.6, 0.4, 2.8), CFrame.new(-342, 12.6 + YO, -34), TIMBER_DARK, Enum.Material.Wood)
 	for _, tx in { -344, -340 } do
 		for _, tz in { -35.1, -32.9 } do
-			makePart(cave, "R1_TableLeg", Vector3.new(0.4, 2.4, 0.4), CFrame.new(tx, 11.2, tz), TIMBER_DARK, Enum.Material.Wood)
+			makePart(cave, "R1_TableLeg", Vector3.new(0.4, 2.4, 0.4), CFrame.new(tx, 11.2 + YO, tz), TIMBER_DARK, Enum.Material.Wood)
 		end
 	end
-	makePart(cave, "R1_Bowl", Vector3.new(1.1, 0.45, 1.1), CFrame.new(-341.2, 13.0, -34.2), Color3.fromRGB(218, 208, 194), Enum.Material.SmoothPlastic, false)
-	makePart(cave, "R1_Cup", Vector3.new(0.55, 0.65, 0.55), CFrame.new(-343.0, 13.1, -33.7), Color3.fromRGB(142, 92, 54), Enum.Material.Wood, false)
-	-- Small chair beside table (grounded cleanly with 4 legs)
-	makePart(cave, "R1_ChairSeat", Vector3.new(1.8, 0.35, 1.8), CFrame.new(-342, 11.5, -31.2), TIMBER_MID, Enum.Material.Wood)
-	makePart(cave, "R1_ChairBack", Vector3.new(1.8, 2.2, 0.35), CFrame.new(-342, 12.6, -30.4), TIMBER_MID, Enum.Material.Wood)
+	makePart(cave, "R1_Bowl", Vector3.new(1.1, 0.45, 1.1), CFrame.new(-341.2, 13.0 + YO, -34.2), Color3.fromRGB(218, 208, 194), Enum.Material.SmoothPlastic, false)
+	makePart(cave, "R1_Cup", Vector3.new(0.55, 0.65, 0.55), CFrame.new(-343.0, 13.1 + YO, -33.7), Color3.fromRGB(142, 92, 54), Enum.Material.Wood, false)
+	makePart(cave, "R1_ChairSeat", Vector3.new(1.8, 0.35, 1.8), CFrame.new(-342, 11.5 + YO, -31.2), TIMBER_MID, Enum.Material.Wood)
+	makePart(cave, "R1_ChairBack", Vector3.new(1.8, 2.2, 0.35), CFrame.new(-342, 12.6 + YO, -30.4), TIMBER_MID, Enum.Material.Wood)
 	for _, cx in { -342.7, -341.3 } do
 		for _, cz in { -31.9, -30.5 } do
-			makePart(cave, "R1_ChairLeg", Vector3.new(0.28, 1.4, 0.28), CFrame.new(cx, 10.7, cz), TIMBER_DARK, Enum.Material.Wood)
+			makePart(cave, "R1_ChairLeg", Vector3.new(0.28, 1.4, 0.28), CFrame.new(cx, 10.7 + YO, cz), TIMBER_DARK, Enum.Material.Wood)
 		end
 	end
-	addWallTorch(cave, Vector3.new(-338, 15.2, -39.5), 32, 1.3)
+	addWallTorch(cave, Vector3.new(-338, 15.2 + YO, -39.5), 32, 1.25)
 
-	-- ---------------------------------------------------------------- Room 2A: Sprint Sign Hall (X=-328..-306, Z=-37..-27, Floor Y=10)
+	-- Room 2A: Sprint Sign Hall
 	box("R2A_Floor", -328, -304, 6, 10, -39, -25, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
 	box("R2A_Ceiling", -328, -304, 22, 26, -39, -25, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	box("R2A_WallN", -328, -304, 10, 22, -39, -37, CAVE_SAND, Enum.Material.Sandstone)
 	box("R2A_WallE", -306, -304, 10, 22, -39, -25, CAVE_SAND, Enum.Material.Sandstone)
 	box("R2A_WallS", -328, -316, 10, 22, -27, -25, CAVE_SAND, Enum.Material.Sandstone)
+	addCaveTutorialSign(cave, "Sign_Sprint", Vector3.new(0.35, 3.6, 6.8), CFrame.new(-306.2, 15.2 + YO, -32), Enum.NormalId.Left, "Press 'CTRL' to\ntoggle sprinting.")
+	addWallTorch(cave, Vector3.new(-306.8, 15.4 + YO, -36.0), 28, 1.15)
 
-	addCaveTutorialSign(
-		cave,
-		"Sign_Sprint",
-		Vector3.new(0.35, 3.6, 6.8),
-		CFrame.new(-306.2, 15.2, -32),
-		Enum.NormalId.Left,
-		"Press 'CTRL' to\ntoggle sprinting."
-	)
-	addWallTorch(cave, Vector3.new(-306.8, 15.4, -36.0), 28, 1.2)
-
-	-- ---------------------------------------------------------------- Room 2B: Roll Sign Hall (X=-316..-306, Z=-27..-6, Floor Y=10)
+	-- Room 2B: Roll Sign Hall
 	box("R2B_Floor", -318, -304, 6, 10, -27, -4, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
 	box("R2B_Ceiling", -318, -304, 22, 26, -27, -4, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	box("R2B_WallW", -318, -316, 10, 22, -27, -4, CAVE_SAND, Enum.Material.Sandstone)
 	box("R2B_WallE", -306, -304, 10, 22, -27, -16, CAVE_SAND, Enum.Material.Sandstone)
 	box("R2B_WallS", -318, -304, 10, 22, -6, -4, CAVE_SAND, Enum.Material.Sandstone)
+	addCaveTutorialSign(cave, "Sign_Roll", Vector3.new(6.8, 3.6, 0.35), CFrame.new(-311, 15.2 + YO, -6.2), Enum.NormalId.Front, "Press 'Q' to roll\nforward and go a\nlittle faster.")
+	makePart(cave, "R2B_Crate", Vector3.new(2.2, 2.2, 2.2), CFrame.new(-314.4, 11.1 + YO, -7.8), TIMBER_MID, Enum.Material.WoodPlanks)
+	addWallTorch(cave, Vector3.new(-307.2, 15.2 + YO, -6.8), 28, 1.15)
 
-	addCaveTutorialSign(
-		cave,
-		"Sign_Roll",
-		Vector3.new(6.8, 3.6, 0.35),
-		CFrame.new(-311, 15.2, -6.2),
-		Enum.NormalId.Front,
-		"Press 'Q' to roll\nforward and go a\nlittle faster."
-	)
-	makePart(cave, "R2B_Crate", Vector3.new(2.2, 2.2, 2.2), CFrame.new(-314.4, 11.1, -7.8), TIMBER_MID, Enum.Material.WoodPlanks)
-	addWallTorch(cave, Vector3.new(-307.2, 15.2, -6.8), 28, 1.2)
-
-	-- ---------------------------------------------------------------- Room 2C: Long Sprint Hall + Low Roll-Under Gap (X=-306..-276, Z=-16..-6)
+	-- Room 2C + 2D: Long Sprint Hall + Low Roll-Under Gap
 	box("R2C_Floor", -306, -274, 6, 10, -18, -4, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
 	box("R2C_Ceiling", -306, -274, 22, 26, -18, -4, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	box("R2C_WallN", -306, -274, 10, 22, -18, -16, CAVE_SAND, Enum.Material.Sandstone)
 	box("R2C_WallE", -276, -274, 10, 22, -18, 6, CAVE_SAND, Enum.Material.Sandstone)
 	box("R2C_WallS", -306, -286, 10, 22, -6, -4, CAVE_SAND, Enum.Material.Sandstone)
+	addCaveTutorialSign(cave, "Sign_SprintFree", Vector3.new(0.35, 3.6, 6.8), CFrame.new(-276.2, 15.2 + YO, -11), Enum.NormalId.Left, "You'll want to be\nsprinting all the\ntime. It's free!")
+	addWallTorch(cave, Vector3.new(-292, 15.2 + YO, -15.5), 28, 1.1)
 
-	addCaveTutorialSign(
-		cave,
-		"Sign_SprintFree",
-		Vector3.new(0.35, 3.6, 6.8),
-		CFrame.new(-276.2, 15.2, -11),
-		Enum.NormalId.Left,
-		"You'll want to be\nsprinting all the\ntime. It's free!"
-	)
-	addWallTorch(cave, Vector3.new(-292, 15.2, -15.5), 28, 1.1)
-
-	-- Low Roll-Under Gap Corridor (X=-286..-276, Z=-6..+4)
 	box("R2D_Floor", -288, -274, 6, 10, -6, 6, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
 	box("R2D_Ceiling", -288, -274, 22, 26, -6, 6, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	box("R2D_WallW", -288, -286, 10, 22, -6, 6, CAVE_SAND, Enum.Material.Sandstone)
-	-- Dramatic low sandstone beam (bottom at Y = 15.35 -> crisp 5.35-stud clearance so Q-Roll glides cleanly under!)
 	local lowBeam = box("R2D_LowBeam", -286, -276, 15.35, 22, -3.5, 1.5, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	lowBeam:SetAttribute("NoParkour", true)
-	addCaveTutorialSign(
-		cave,
-		"Sign_RollGap",
-		Vector3.new(6.0, 2.6, 0.35),
-		CFrame.new(-281, 17.5, -3.7),
-		Enum.NormalId.Front,
-		"Press 'Q' to roll\nunder this gap."
-	)
-	addWallTorch(cave, Vector3.new(-285.5, 14.2, -4.2), 26, 1.1)
+	addCaveTutorialSign(cave, "Sign_RollGap", Vector3.new(6.0, 2.6, 0.35), CFrame.new(-281, 17.5 + YO, -3.7), Enum.NormalId.Front, "Press 'Q' to roll\nunder this gap.")
+	addWallTorch(cave, Vector3.new(-285.5, 14.2 + YO, -4.2), 26, 1.1)
 
-	-- ---------------------------------------------------------------- Room 3: Cool Blue-Grey Stone Chasm Air-Dive Chamber (X=-298..-264, Z=+4..+40)
-	-- Outer chasm box shell
+	-- Room 3: Cool Blue-Grey Stone Chasm Air-Dive Chamber
 	box("R3_Ceiling", -300, -262, 28, 32, 4, 42, CAVE_CHASM_DARK, Enum.Material.Rock)
 	box("R3_WallW", -300, -298, 0, 28, 4, 42, CAVE_CHASM, Enum.Material.Rock)
 	box("R3_WallS", -300, -262, 0, 28, 40, 42, CAVE_CHASM, Enum.Material.Rock)
 	box("R3_WallN_W", -300, -286, 10, 28, 4, 6, CAVE_CHASM, Enum.Material.Rock)
 	box("R3_WallN_E", -276, -262, 10, 28, 4, 6, CAVE_CHASM, Enum.Material.Rock)
 	box("R3_WallN_Top", -286, -276, 22, 28, 4, 6, CAVE_CHASM, Enum.Material.Rock)
-	-- East wall with tall archway at Z = +30..+38 into Room 4
 	box("R3_WallE_N", -264, -262, 0, 28, 4, 30, CAVE_CHASM, Enum.Material.Rock)
 	box("R3_WallE_S", -264, -262, 0, 28, 38, 42, CAVE_CHASM, Enum.Material.Rock)
 	box("R3_WallE_Top", -264, -262, 21, 28, 30, 38, CAVE_CHASM, Enum.Material.Rock)
-
-	-- North Takeoff Ledge (Z = 4..15, top Y = 10) + raised takeoff rock block!
 	box("R3_LedgeNorth", -298, -264, 0, 10, 4, 15, CAVE_CHASM, Enum.Material.Slate)
 	box("R3_JumpBlock", -284, -278, 10, 11.2, 12.2, 15.0, CAVE_CHASM_DARK, Enum.Material.Rock)
-	-- Deep Chasm Pit Floor (Z = 15..29, top Y = 2)
 	box("R3_PitFloor", -298, -264, -2, 2, 15, 29, CAVE_CHASM_DARK, Enum.Material.Rock)
-	-- Kid-friendly Safety Recovery Ramp along the West pit wall (climb back up to North Ledge if anyone misses Dive!)
-	makeWedge(cave, "R3_RecoveryRamp", Vector3.new(6.0, 8.0, 13.5), CFrame.new(-294.5, 6.0, 21.75), CAVE_CHASM, Enum.Material.Slate)
-	-- South Landing Ledge (Z = 29..40, top Y = 10)
+	makeWedge(cave, "R3_RecoveryRamp", Vector3.new(6.0, 8.0, 13.5), CFrame.new(-294.5, 6.0 + YO, 21.75), CAVE_CHASM, Enum.Material.Slate)
 	box("R3_LedgeSouth", -298, -264, 0, 10, 29, 40, CAVE_CHASM, Enum.Material.Slate)
-
-	addCaveTutorialSign(
-		cave,
-		"Sign_DiveGap",
-		Vector3.new(0.35, 3.6, 6.8),
-		CFrame.new(-264.3, 15.2, 11.4),
-		Enum.NormalId.Left,
-		"Press 'Q' in\nmid-air to dive\nacross the gap."
-	)
-	-- Cool atmospheric lights illuminating the stone chasm
-	addWallTorch(cave, Vector3.new(-274, 14.5, 14.2), 34, 1.3)
-	addWallTorch(cave, Vector3.new(-274, 14.5, 30.0), 34, 1.3)
-	local chasmSkyLight = makePart(cave, "ChasmLight", Vector3.new(6, 0.6, 6), CFrame.new(-281, 27.6, 22), Color3.fromRGB(168, 214, 246), Enum.Material.Neon, false)
+	addCaveTutorialSign(cave, "Sign_DiveGap", Vector3.new(0.35, 3.6, 6.8), CFrame.new(-264.3, 15.2 + YO, 11.4), Enum.NormalId.Left, "Press 'Q' in\nmid-air to dive\nacross the gap.")
+	addWallTorch(cave, Vector3.new(-274, 14.5 + YO, 14.2), 34, 1.25)
+	addWallTorch(cave, Vector3.new(-274, 14.5 + YO, 30.0), 34, 1.25)
+	local chasmLight = makePart(cave, "ChasmLight", Vector3.new(6, 0.6, 6), CFrame.new(-281, 27.6 + YO, 22), Color3.fromRGB(168, 214, 246), Enum.Material.Neon, false)
 	local cpl = Instance.new("PointLight")
 	cpl.Color = Color3.fromRGB(168, 214, 246)
-	cpl.Brightness = 1.4
+	cpl.Brightness = 1.35
 	cpl.Range = 40
 	cpl.Shadows = false
-	cpl.Parent = chasmSkyLight
+	cpl.Parent = chasmLight
 
-	-- ---------------------------------------------------------------- Room 4: Ledge Wall-Climb / Mantle Chamber (X=-264..-234, Z=+28..+40)
-	-- Lower area (X=-264..-248, floor Y=10) + 9-stud Climbable Cliff Ledge (X=-248..-234, top Y=19)
+	-- Room 4: Ledge Wall-Climb Chamber
 	box("R4_LowFloor", -264, -248, 6, 10, 28, 42, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
 	local climbLedge = box("R4_ClimbLedge", -248, -234, 6, 19, 28, 42, CAVE_SAND, Enum.Material.Sandstone)
 	climbLedge:SetAttribute("NoParkour", false)
@@ -426,52 +339,37 @@ local function buildMultiRoomStarterCave(worldRoot: Folder)
 	box("R4_WallS", -264, -232, 10, 31, 40, 42, CAVE_SAND, Enum.Material.Sandstone)
 	box("R4_WallE", -234, -232, 10, 31, 26, 42, CAVE_SAND, Enum.Material.Sandstone)
 	box("R4_WallN_W", -262, -248, 10, 31, 26, 28, CAVE_SAND, Enum.Material.Sandstone)
-	-- North opening from upper ledge (X=-248..-236, Y=19..31) connecting into Room 5 Campfire Chamber!
 	box("R4_ConnFloor", -248, -234, 15, 19, 20, 28, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
 	box("R4_ConnCeil", -248, -234, 31, 35, 20, 28, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	box("R4_ConnWallW", -250, -248, 19, 31, 20, 28, CAVE_SAND, Enum.Material.Sandstone)
 	box("R4_ConnWallE", -236, -234, 19, 31, 20, 28, CAVE_SAND, Enum.Material.Sandstone)
+	addCaveTutorialSign(cave, "Sign_Climb", Vector3.new(0.35, 3.6, 6.2), CFrame.new(-248.2, 14.8 + YO, 31.8), Enum.NormalId.Left, "Jump & hold 'W'\nnear a ledge to\nclimb up!")
+	addWallTorch(cave, Vector3.new(-248.6, 15.0 + YO, 38.2), 30, 1.15)
+	addWallTorch(cave, Vector3.new(-236.5, 24.0 + YO, 24.0), 28, 1.1)
 
-	addCaveTutorialSign(
-		cave,
-		"Sign_Climb",
-		Vector3.new(0.35, 3.6, 6.2),
-		CFrame.new(-248.2, 14.8, 31.8),
-		Enum.NormalId.Left,
-		"Jump & hold 'W'\nnear a ledge to\nclimb up!"
-	)
-	addWallTorch(cave, Vector3.new(-248.6, 15.0, 38.2), 30, 1.2)
-	addWallTorch(cave, Vector3.new(-236.5, 24.0, 24.0), 28, 1.1)
-
-	-- ---------------------------------------------------------------- Room 5: Elder-ton's Campfire Chamber (X=-260..-224, Z=-14..+20, Floor Y=19)
+	-- Room 5: Elder-ton's Campfire Chamber (floor Y = 29.0)
 	box("R5_Floor", -262, -222, 15, 19, -16, 22, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
 	box("R5_Ceiling", -262, -222, 33, 37, -16, 22, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	box("R5_WallW", -262, -260, 19, 33, -16, 22, CAVE_SAND, Enum.Material.Sandstone)
 	box("R5_WallN", -262, -222, 19, 33, -16, -14, CAVE_SAND, Enum.Material.Sandstone)
-	-- South wall with wide entry from Room 4 upper tunnel (X = -248..-236)
 	box("R5_WallS_W", -262, -248, 19, 33, 20, 22, CAVE_SAND, Enum.Material.Sandstone)
 	box("R5_WallS_E", -236, -222, 19, 33, 20, 22, CAVE_SAND, Enum.Material.Sandstone)
-	-- East wall with Exit Archway (Z = -2..+8, Y = 19..30) leading into Room 6 Descending Tunnel!
 	box("R5_WallE_N", -224, -222, 19, 33, -16, -2, CAVE_SAND, Enum.Material.Sandstone)
 	box("R5_WallE_S", -224, -222, 19, 33, 8, 22, CAVE_SAND, Enum.Material.Sandstone)
 	box("R5_WallE_Top", -224, -222, 30, 33, -2, 8, CAVE_SAND, Enum.Material.Sandstone)
 
-	-- Organic angled rock corner pillars giving Room 5 its cozy circular cavern silhouette
 	for _, corner in {
-		CFrame.new(-258, 26, -12) * CFrame.Angles(0, math.rad(45), 0),
-		CFrame.new(-258, 26, 18) * CFrame.Angles(0, math.rad(-45), 0),
-		CFrame.new(-226, 26, -12) * CFrame.Angles(0, math.rad(-45), 0),
-		CFrame.new(-226, 26, 18) * CFrame.Angles(0, math.rad(45), 0),
+		CFrame.new(-258, 26 + YO, -12) * CFrame.Angles(0, math.rad(45), 0),
+		CFrame.new(-258, 26 + YO, 18) * CFrame.Angles(0, math.rad(-45), 0),
+		CFrame.new(-226, 26 + YO, -12) * CFrame.Angles(0, math.rad(-45), 0),
+		CFrame.new(-226, 26 + YO, 18) * CFrame.Angles(0, math.rad(45), 0),
 	} do
 		makePart(cave, "R5_CornerRock", Vector3.new(7.5, 14.2, 4.0), corner, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	end
+	makePart(cave, "R5_Crate1", Vector3.new(2.8, 2.8, 2.8), CFrame.new(-254, 20.4 + YO, -7), TIMBER_MID, Enum.Material.WoodPlanks)
+	makePart(cave, "R5_Crate2", Vector3.new(2.6, 2.6, 2.6), CFrame.new(-251, 20.3 + YO, -9.5), TIMBER_DARK, Enum.Material.WoodPlanks)
+	makePart(cave, "R5_Crate3", Vector3.new(2.2, 2.2, 2.2), CFrame.new(-253.6, 22.9 + YO, -7.4) * CFrame.Angles(0, 0.3, 0), TIMBER_MID, Enum.Material.WoodPlanks)
 
-	-- Stacked wooden crates in northwest corner (matching video 00:24)
-	makePart(cave, "R5_Crate1", Vector3.new(2.8, 2.8, 2.8), CFrame.new(-254, 20.4, -7), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(cave, "R5_Crate2", Vector3.new(2.6, 2.6, 2.6), CFrame.new(-251, 20.3, -9.5), TIMBER_DARK, Enum.Material.WoodPlanks)
-	makePart(cave, "R5_Crate3", Vector3.new(2.2, 2.2, 2.2), CFrame.new(-253.6, 22.9, -7.4) * CFrame.Angles(0, 0.3, 0), TIMBER_MID, Enum.Material.WoodPlanks)
-
-	-- Crackling Campfire right in the middle of Room 5 (Elder-ton sits right beside it!)
 	local firePos = WorldZones.TutorNpc.campfirePos
 	for i = 0, 5 do
 		local ang = math.rad(i * 60)
@@ -488,192 +386,210 @@ local function buildMultiRoomStarterCave(worldRoot: Folder)
 	fireFx.Parent = ember
 	local fireLight = Instance.new("PointLight")
 	fireLight.Color = Color3.fromRGB(255, 178, 86)
-	fireLight.Brightness = 1.9
+	fireLight.Brightness = 1.85
 	fireLight.Range = 36
 	fireLight.Shadows = false
 	fireLight.Parent = ember
 
-	addWallTorch(cave, Vector3.new(-225.2, 24.5, -4.5), 28, 1.0)
-	addWallTorch(cave, Vector3.new(-225.2, 24.5, 10.5), 28, 1.0)
+	addWallTorch(cave, Vector3.new(-225.2, 24.5 + YO, -4.5), 28, 1.0)
+	addWallTorch(cave, Vector3.new(-225.2, 24.5 + YO, 10.5), 28, 1.0)
 
-	-- Crimson Energy Barrier sealing Exit Archway until player talks to Elder-ton (toggled per-player on client!)
-	local barrier = makePart(
-		cave,
-		"CaveExitBarrier",
-		Vector3.new(1.0, 11.0, 10.0),
-		CFrame.new(-223.2, 24.5, 3.0),
-		Color3.fromRGB(224, 42, 42),
-		Enum.Material.ForceField,
-		true
-	)
+	local barrier = makePart(cave, "CaveExitBarrier", Vector3.new(1.0, 11.0, 10.0), CFrame.new(-223.2, 24.5 + YO, 3.0), Color3.fromRGB(224, 42, 42), Enum.Material.ForceField, true)
 	barrier.Transparency = 0.52
 	attachSignLabel(barrier, Enum.NormalId.Left, "Speak with\nElder-ton first!", Color3.fromRGB(255, 232, 224))
 
-	-- ---------------------------------------------------------------- Room 6: Descending Stone Exit Tunnel (X=-224..-194, Z=-3..+9, Y=19 -> 3.6)
-	-- Smooth walkable ramp sloping cleanly from (-224, 19.0) down to (-194, 3.6) (drop = 15.4, run = 30)
+	-- Room 6: Descending Stone Exit Tunnel sloping smoothly from (-224, Y=29.0) down to (-194, Y=14.0)!
 	local runLen = 30.0
-	local dropH = 15.4
+	local dropH = 15.0
 	local slopeLen = math.sqrt(runLen * runLen + dropH * dropH)
 	local slopeAng = math.atan2(dropH, runLen)
 	local rampMidX = -209.0
-	local rampMidY = (19.0 + 3.6) * 0.5 - 0.5
+	local rampMidY = (29.0 + 14.0) * 0.5 - 0.5
 
-	makePart(
-		cave,
-		"R6_ExitRamp",
-		Vector3.new(slopeLen + 1.5, 1.2, 12.0),
-		CFrame.new(rampMidX, rampMidY, 3.0) * CFrame.Angles(0, 0, -slopeAng),
-		CAVE_CHASM_DARK,
-		Enum.Material.Slate,
-		true
-	)
-	-- Cosmetic stone stair ridges along ramp (CanCollide = false so sprinting/rolling never snags!)
+	makePart(cave, "R6_ExitRamp", Vector3.new(slopeLen + 1.5, 1.2, 12.0), CFrame.new(rampMidX, rampMidY, 3.0) * CFrame.Angles(0, 0, -slopeAng), CAVE_CHASM_DARK, Enum.Material.Slate, true)
 	for step = 1, 14 do
 		local t = step / 15
 		local sx = -224 + runLen * t
-		local sy = 19.0 - dropH * t
+		local sy = 29.0 - dropH * t
 		makePart(cave, "R6_Step" .. tostring(step), Vector3.new(2.2, 0.35, 11.4), CFrame.new(sx, sy - 0.1, 3.0), COBBLE_MAIN, Enum.Material.Cobblestone, false)
 	end
-	-- Solid tunnel side walls & sloping ceiling framing the bright sunlit exit ahead!
 	box("R6_WallN", -224, -193, 2, 34, -5, -3, CAVE_SAND_DARK, Enum.Material.Rock)
 	box("R6_WallS", -224, -193, 2, 34, 9, 11, CAVE_SAND_DARK, Enum.Material.Rock)
-	makePart(
-		cave,
-		"R6_Ceiling",
-		Vector3.new(slopeLen + 4, 4.0, 16.0),
-		CFrame.new(rampMidX, rampMidY + 12.5, 3.0) * CFrame.Angles(0, 0, -slopeAng),
-		CAVE_SAND_DARK,
-		Enum.Material.Rock,
-		true
-	)
-	addWallTorch(cave, Vector3.new(-214, 19.5, -2.5), 28, 1.2)
-	addWallTorch(cave, Vector3.new(-203, 13.5, 8.5), 28, 1.2)
+	makePart(cave, "R6_Ceiling", Vector3.new(slopeLen + 4, 4.0, 16.0), CFrame.new(rampMidX, rampMidY + 12.5, 3.0) * CFrame.Angles(0, 0, -slopeAng), CAVE_SAND_DARK, Enum.Material.Rock, true)
+	addWallTorch(cave, Vector3.new(-214, 19.5 + YO, -2.5), 28, 1.15)
+	addWallTorch(cave, Vector3.new(-203, 13.5 + YO, 8.5), 28, 1.15)
 
-	-- ---------------------------------------------------------------- Exterior Cliff Mountain Shell (visible when looking back from Sunlit Prairie!)
-	-- Tall Pilgrammed blocky cliff surrounding the Cave Mouth at X = -194 (open doorway Z = -3..+9, Y = 3.6..15.5)
-	box("CliffFaceN", -204, -192, 0, 38, -56, -3, CLIFF_ROCK, Enum.Material.Rock)
-	box("CliffFaceS", -204, -192, 0, 38, 9, 56, CLIFF_ROCK, Enum.Material.Rock)
-	box("CliffArchTop", -204, -192, 16, 38, -3, 9, CLIFF_ROCK, Enum.Material.Rock)
-	-- Grassy mountain cap over the entire cave massif (no exposed sandstone roofs from outside!)
-	box("CliffGrassCap", -356, -191, 37, 41, -58, 58, GRASS_VILLAGE, Enum.Material.Grass)
-	box("CliffOuterN", -356, -192, 0, 38, -58, -54, CLIFF_ROCK, Enum.Material.Rock)
-	box("CliffOuterS", -356, -192, 0, 38, 54, 58, CLIFF_ROCK, Enum.Material.Rock)
-	box("CliffOuterW", -358, -354, 0, 38, -58, 58, CLIFF_ROCK, Enum.Material.Rock)
+	-- Towering Western Cliff Massif enclosing the entire 6-room Cave seamlessly (open cave mouth Z=-3..+9, Y=14..26!)
+	makePart(cave, "CliffFaceN", Vector3.new(12, 50, 62), CFrame.new(-198, 24, -34), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffFaceS", Vector3.new(12, 50, 56), CFrame.new(-198, 24, 37), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffArchTop", Vector3.new(12, 23, 12), CFrame.new(-198, 37.5, 3), CLIFF_ROCK, Enum.Material.Rock)
+	-- Sculpted stepped Pilgrammed rock buttresses & grassy ledges breaking up the Western Cliff silhouette!
+	makePart(cave, "CliffButtressS1", Vector3.new(14, 20, 34), CFrame.new(-191, 24, 34), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffButtressS1Grass", Vector3.new(16, 1.8, 36), CFrame.new(-191, 34.4, 34), GRASS_HIGH, Enum.Material.Grass)
+	makePart(cave, "CliffButtressS2", Vector3.new(10, 12, 20), CFrame.new(-188, 20, 48), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffButtressS2Grass", Vector3.new(12, 1.6, 22), CFrame.new(-188, 26.4, 48), GRASS_MID, Enum.Material.Grass)
+	makePart(cave, "CliffButtressN1", Vector3.new(12, 26, 36), CFrame.new(-192, 27, -42), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffButtressN1Grass", Vector3.new(14, 1.8, 38), CFrame.new(-192, 40.4, -42), GRASS_HIGH, Enum.Material.Grass)
+	makePart(cave, "CliffCaveBrow", Vector3.new(8, 4.5, 22), CFrame.new(-192, 29.0, 3), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffCaveBrowGrass", Vector3.new(9.5, 1.5, 23.5), CFrame.new(-192, 31.6, 3), GRASS_HIGH, Enum.Material.Grass)
+	-- Multi-tiered grassy mountain cap over the cave massif (stepped blocky Pilgrammed peak!)
+	makePart(cave, "CliffGrassMain", Vector3.new(166, 3.0, 128), CFrame.new(-274, 49.5, 0), GRASS_HIGH, Enum.Material.Grass)
+	makePart(cave, "CliffPeakTop", Vector3.new(92, 12, 74), CFrame.new(-294, 56.5, -8), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffPeakGrass", Vector3.new(94, 2.0, 76), CFrame.new(-294, 63.0, -8), GRASS_HIGH, Enum.Material.Grass)
+	makePart(cave, "CliffOuterN", Vector3.new(164, 50, 6), CFrame.new(-274, 24, -62), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffOuterS", Vector3.new(164, 50, 6), CFrame.new(-274, 24, 62), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffOuterW", Vector3.new(6, 50, 128), CFrame.new(-356, 24, 0), CLIFF_ROCK, Enum.Material.Rock)
 
-	cave.Parent = worldRoot
+	cave.Parent = caveFolder
 end
 
 -- ============================================================================
--- SUNLIT PRAIRIE APPROACH (CAVE MOUTH -> HAVENBROOK WEST GATE: 00:44 - 00:50)
+-- 2-TIER VERMEIL-INSPIRED WALLED HAVENBROOK VILLAGE (Lower Y=4.0, Upper Inn Terrace Y=8.0)
 -- ============================================================================
-local function buildSunlitPrairie(worldRoot: Folder)
-	local prairie = Instance.new("Model")
-	prairie.Name = "SunlitPrairie"
-	prairie.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+local function buildCornerWatchtower(parent: Instance, name: string, pos: Vector3)
+	local m = Instance.new("Model")
+	m.Name = name
+	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	-- Base green grassland connecting cliff (-198) straight to Havenbrook Village (-94), top Y = 0.6
-	makePart(prairie, "PrairieLawn", Vector3.new(108, 4, 124), CFrame.new(-146, -1.4, 0), GRASS_VILLAGE, Enum.Material.Grass)
-	makePart(prairie, "PrairieCliffTrim", Vector3.new(110, 2.4, 126), CFrame.new(-146, -2.5, 0), COBBLE_DARK, Enum.Material.Slate)
-
-	-- Elevated grassy hillside terrace directly outside the Cave Mouth (X = -196..-174, top Y = 3.6)
-	makePart(prairie, "CaveMouthTerrace", Vector3.new(24, 3.0, 56), CFrame.new(-184, 2.1, 2), GRASS_VILLAGE, Enum.Material.Grass)
-	-- Wide smooth grassy ramp sloping down toward Havenbrook Village (X = -172..-158, Y = 3.6 -> 0.6)
-	makeWedge(prairie, "PrairieSlope", Vector3.new(56, 3.0, 14), CFrame.new(-165, 2.1, 2) * CFrame.Angles(0, math.rad(-90), 0), GRASS_VILLAGE, Enum.Material.Grass)
-
-	-- Dirt trail from the ramp foot straight into Havenbrook West Village Gate!
-	makePart(prairie, "PrairieDirtRoad", Vector3.new(72, 0.20, 14), CFrame.new(-128, 0.62, 0), DIRT_PATH, Enum.Material.Ground)
-
-	-- Charming wooden fences along the hillside & trail (matching video 00:45-00:48!)
-	buildWoodenFenceRun(prairie, Vector3.new(-174, 3.6, -14), Vector3.new(-174, 3.6, -4))
-	buildWoodenFenceRun(prairie, Vector3.new(-174, 3.6, 10), Vector3.new(-174, 3.6, 22))
-	buildWoodenFenceRun(prairie, Vector3.new(-156, 0.6, -10), Vector3.new(-106, 0.6, -10))
-	buildWoodenFenceRun(prairie, Vector3.new(-156, 0.6, 10), Vector3.new(-106, 0.6, 10))
-
-	-- Small rustic cave-watch wooden shack beside the cliff exit (matching video 00:46!)
-	local shackCF = CFrame.new(-182, 3.6, -18)
-	makePart(prairie, "ShackBody", Vector3.new(9, 6.4, 8), shackCF * CFrame.new(0, 3.2, 0), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(prairie, "ShackRoof", Vector3.new(10.5, 1.2, 9.5), shackCF * CFrame.new(0, 7.0, 0), TIMBER_DARK, Enum.Material.Slate)
-	makePart(prairie, "ShackWindow", Vector3.new(0.3, 1.8, 1.8), shackCF * CFrame.new(4.55, 3.6, 0), Color3.fromRGB(255, 194, 96), Enum.Material.Neon, false)
-
-	-- Wooden road signpost pointing straight to Havenbrook Village
-	makePart(prairie, "SignPost", Vector3.new(0.5, 5.4, 0.5), CFrame.new(-154, 3.3, -8.5), TIMBER_DARK, Enum.Material.Wood)
-	local signBoard = makePart(prairie, "SignBoard", Vector3.new(5.2, 1.4, 0.3), CFrame.new(-154, 5.2, -8.5) * CFrame.Angles(0, math.rad(-25), 0), SIGN_WOOD, Enum.Material.WoodPlanks, false)
-	attachSignLabel(signBoard, Enum.NormalId.Front, "HAVENBROOK ->", Color3.fromRGB(255, 238, 186))
-
-	-- Pilgrammed box-canopy trees & boulders framing the vista toward Havenbrook Village
-	local prairieTrees: { { pos: Vector3, h: number, wide: boolean } } = {
-		{ pos = Vector3.new(-178, 3.6, 20), h = 13, wide = true },
-		{ pos = Vector3.new(-144, 0.6, -34), h = 14, wide = false },
-		{ pos = Vector3.new(-140, 0.6, 36), h = 13, wide = true },
-		{ pos = Vector3.new(-116, 0.6, -36), h = 12, wide = true },
-		{ pos = Vector3.new(-118, 0.6, 34), h = 14, wide = false },
-	}
-	for _, t in prairieTrees do
-		buildPilgrammedTree(prairie, t.pos, t.h, t.wide)
-	end
-
-	addLantern(prairie, Vector3.new(-158, 0.6, -8.5))
-	addLantern(prairie, Vector3.new(-126, 0.6, 8.5))
-	addLantern(prairie, Vector3.new(-102, 0.6, -8.5))
-
-	prairie.Parent = worldRoot
+	local cf = CFrame.new(pos)
+	makePart(m, "TowerBody", Vector3.new(9.5, 16, 9.5), cf * CFrame.new(0, 8.0, 0), WALL_STONE, Enum.Material.Cobblestone)
+	makePart(m, "TowerTrim", Vector3.new(10.6, 1.4, 10.6), cf * CFrame.new(0, 16.4, 0), TIMBER_DARK, Enum.Material.Wood)
+	makePart(m, "TowerRoofA", Vector3.new(11.4, 2.2, 11.4), cf * CFrame.new(0, 18.2, 0), ROOF_SLATE, Enum.Material.Slate)
+	makePart(m, "TowerRoofB", Vector3.new(7.4, 2.2, 7.4), cf * CFrame.new(0, 20.4, 0), ROOF_SLATE, Enum.Material.Slate)
+	makePart(m, "TowerWin", Vector3.new(2.0, 2.8, 9.8), cf * CFrame.new(0, 12.0, 0), Color3.fromRGB(255, 224, 144), Enum.Material.Neon, false)
+	m.Parent = parent
 end
 
--- Cozy Wooden-Plank THE INN (with 3 red-quilt beds inside!)
-local function buildVillageInn(worldRoot: Folder): ProximityPrompt
+-- True 2-Story Walkable Pilgrammed Inn (inspired by Photo 12):
+--   Floor 1 (Y = 9.0): Spacious lobby, Inn Counter with Captain Bram (Quest Giver), Cabinet, Tavern Table, & Interior Wooden Stairs
+--   Floor 2 (Y = 20.4): Bright upstairs loft with protective stair balustrade & 3 Red Beds (Set Spawn!)
+local function buildVillageInn(parent: Instance): ProximityPrompt
 	local m = Instance.new("Model")
 	m.Name = "HavenbrookInn"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local centerCF = CFrame.new(-42, 0.6, -35) * CFrame.Angles(0, math.rad(180), 0)
-	local w, h, d = 28, 11, 20
+	-- Unrotated world-aligned CFrame: +Z = South (front door), -Z = North (back wall), -X = West (stairs), +X = East (Cabinet)
+	local basePos = Vector3.new(-42, 8.0, -42)
+	local cf = CFrame.new(basePos)
+	local w, d = 36, 26
+	local f1H = 11.4 -- Floor 1 ceiling bottom at +11.6 (10.6 stud headroom above wood floor!)
+	local f2H = 10.6 -- Total wall height = 22.0 studs (+0.8 .. +22.8 above Y=8.0)
+	local totalH = f1H + f2H
+	local wallMidY = 0.8 + totalH * 0.5
+	local roofTopY = 0.8 + totalH
 
-	makePart(m, "Foundation", Vector3.new(w + 1.6, 0.8, d + 1.6), centerCF * CFrame.new(0, 0.4, 0), COBBLE_DARK, Enum.Material.Cobblestone)
-	makePart(m, "InnWoodFloor", Vector3.new(w - 0.6, 0.25, d - 0.6), centerCF * CFrame.new(0, 0.88, 0), TIMBER_LIGHT, Enum.Material.WoodPlanks)
+	-- Stone foundation & Floor 1 warm wood floor (top Y = 9.0)
+	makePart(m, "Foundation", Vector3.new(w + 2.0, 0.8, d + 2.0), cf * CFrame.new(0, 0.4, 0), COBBLE_DARK, Enum.Material.Cobblestone)
+	makePart(m, "Floor1Wood", Vector3.new(w - 0.8, 0.25, d - 0.8), cf * CFrame.new(0, 0.88, 0), TIMBER_LIGHT, Enum.Material.WoodPlanks)
 
-	local wallY = 0.8 + h * 0.5
-	makePart(m, "WallBack", Vector3.new(w, h, 1.0), centerCF * CFrame.new(0, wallY, d * 0.5 - 0.5), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(m, "WallLeft", Vector3.new(1.0, h, d), centerCF * CFrame.new(-w * 0.5 + 0.5, wallY, 0), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(m, "WallRight", Vector3.new(1.0, h, d), centerCF * CFrame.new(w * 0.5 - 0.5, wallY, 0), TIMBER_MID, Enum.Material.WoodPlanks)
+	-- Exterior Perimeter Walls (Back -Z, West -X, East +X)
+	makePart(m, "WallBack", Vector3.new(w, totalH, 1.0), cf * CFrame.new(0, wallMidY, -d * 0.5 + 0.5), TIMBER_MID, Enum.Material.WoodPlanks)
+	makePart(m, "WallWest", Vector3.new(1.0, totalH, d), cf * CFrame.new(-w * 0.5 + 0.5, wallMidY, 0), TIMBER_MID, Enum.Material.WoodPlanks)
+	makePart(m, "WallEast", Vector3.new(1.0, totalH, d), cf * CFrame.new(w * 0.5 - 0.5, wallMidY, 0), TIMBER_MID, Enum.Material.WoodPlanks)
 
-	local doorW = 8.0
+	-- South Front Wall (+Z = -29.0) with wide 9-stud open entrance doorway (height 8.6 studs!)
+	local doorW = 9.0
+	local doorH = 8.6
 	local sideW = (w - doorW) * 0.5
-	makePart(m, "WallFrontL", Vector3.new(sideW, h, 1.0), centerCF * CFrame.new(-(w * 0.5 - sideW * 0.5), wallY, -d * 0.5 + 0.5), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(m, "WallFrontR", Vector3.new(sideW, h, 1.0), centerCF * CFrame.new(w * 0.5 - sideW * 0.5, wallY, -d * 0.5 + 0.5), TIMBER_MID, Enum.Material.WoodPlanks)
-	makePart(m, "DoorHeader", Vector3.new(doorW + 0.6, 2.4, 1.1), centerCF * CFrame.new(0, 0.8 + h - 1.2, -d * 0.5 + 0.5), TIMBER_DARK, Enum.Material.Wood)
+	makePart(m, "WallFrontL", Vector3.new(sideW, totalH, 1.0), cf * CFrame.new(-(w * 0.5 - sideW * 0.5), wallMidY, d * 0.5 - 0.5), TIMBER_MID, Enum.Material.WoodPlanks)
+	makePart(m, "WallFrontR", Vector3.new(sideW, totalH, 1.0), cf * CFrame.new(w * 0.5 - sideW * 0.5, wallMidY, d * 0.5 - 0.5), TIMBER_MID, Enum.Material.WoodPlanks)
+	local upperFrontH = totalH - doorH
+	makePart(m, "WallFrontAboveDoor", Vector3.new(doorW + 0.4, upperFrontH, 1.0), cf * CFrame.new(0, 0.8 + doorH + upperFrontH * 0.5, d * 0.5 - 0.5), TIMBER_MID, Enum.Material.WoodPlanks)
+	makePart(m, "DoorFrameTop", Vector3.new(doorW + 1.4, 0.9, 1.4), cf * CFrame.new(0, 0.8 + doorH + 0.35, d * 0.5 - 0.5), TIMBER_DARK, Enum.Material.Wood)
 
-	local sign = makePart(m, "InnSign", Vector3.new(9.0, 2.0, 0.4), centerCF * CFrame.new(0, 0.8 + h - 0.8, -d * 0.5 - 0.25), TIMBER_DARK, Enum.Material.Wood, false)
-	attachSignLabel(sign, Enum.NormalId.Front, "THE INN", Color3.fromRGB(255, 232, 168))
+	-- Authentic Pilgrammed 2-Story exterior trim beams, stone-framed warm windows & crisp "THE INN" plaque (Photo 12!)
+	makePart(m, "StoryDividerBeam", Vector3.new(w + 1.4, 0.95, d + 1.4), cf * CFrame.new(0, 12.0, 0), TIMBER_DARK, Enum.Material.Wood, false)
+	makePart(m, "RoofEaveTrim", Vector3.new(w + 1.4, 0.8, d + 1.4), cf * CFrame.new(0, roofTopY, 0), TIMBER_DARK, Enum.Material.Wood, false)
+	local sign = makePart(m, "InnSign", Vector3.new(10.8, 2.3, 0.45), cf * CFrame.new(0, 10.6, d * 0.5 + 0.45), TIMBER_DARK, Enum.Material.Wood, false)
+	attachSignLabel(sign, Enum.NormalId.Back, "THE INN", Color3.fromRGB(255, 232, 168))
 
 	for _, cx in { -w * 0.5 + 0.3, w * 0.5 - 0.3 } do
 		for _, cz in { -d * 0.5 + 0.3, d * 0.5 - 0.3 } do
-			makePart(m, "Beam", Vector3.new(0.95, h + 0.4, 0.95), centerCF * CFrame.new(cx, wallY, cz), TIMBER_DARK, Enum.Material.Wood)
+			makePart(m, "CornerBeam", Vector3.new(1.05, totalH + 0.4, 1.05), cf * CFrame.new(cx, wallMidY, cz), TIMBER_DARK, Enum.Material.Wood)
 		end
-		local win = makePart(m, "Window", Vector3.new(0.3, 3.0, 3.6), centerCF * CFrame.new(cx, wallY + 0.5, 0), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, false)
-		win.Transparency = 0.15
+	end
+	-- Warm glowing front & side windows on BOTH Floor 1 and Floor 2
+	for _, wx in { -11.5, 11.5 } do
+		for _, wy in { 5.6, 17.2 } do
+			makePart(m, "WinFrameF", Vector3.new(4.2, 3.6, 0.55), cf * CFrame.new(wx, wy, d * 0.5 + 0.12), TIMBER_DARK, Enum.Material.Wood, false)
+			local glow = makePart(m, "WinGlowF", Vector3.new(3.2, 2.6, 0.35), cf * CFrame.new(wx, wy, d * 0.5 + 0.25), Color3.fromRGB(255, 214, 132), Enum.Material.Neon, false)
+			glow.Transparency = 0.12
+		end
+	end
+	for _, sideX in { -w * 0.5 - 0.15, w * 0.5 + 0.15 } do
+		for _, wy in { 5.8, 17.2 } do
+			local sw = makePart(m, "SideWin", Vector3.new(0.35, 3.0, 4.4), cf * CFrame.new(sideX, wy, 0), Color3.fromRGB(255, 214, 132), Enum.Material.Neon, false)
+			sw.Transparency = 0.14
+		end
 	end
 
-	local roofTopY = 0.8 + h
-	makeWedge(m, "RoofL", Vector3.new(d + 2.6, 4.8, w * 0.5 + 1.5), centerCF * CFrame.new(-w * 0.25 - 0.3, roofTopY + 2.3, 0) * CFrame.Angles(0, math.rad(90), 0), ROOF_TERRACOTTA, Enum.Material.Slate)
-	makeWedge(m, "RoofR", Vector3.new(d + 2.6, 4.8, w * 0.5 + 1.5), centerCF * CFrame.new(w * 0.25 + 0.3, roofTopY + 2.3, 0) * CFrame.Angles(0, math.rad(-90), 0), ROOF_TERRACOTTA, Enum.Material.Slate)
-	makePart(m, "RoofRidge", Vector3.new(0.8, 0.8, d + 2.8), centerCF * CFrame.new(0, roofTopY + 4.7, 0), TIMBER_DARK, Enum.Material.Wood)
+	-- Floor 2 Walkable Wood Deck (top Y = 20.4 -> local +12.4) with open West Stairwell!
+	-- East main deck: local X = -10.5 .. +17.5 (w = 28.0, cx = +3.5), full Z = -12.5 .. +12.5 (d = 25.0)
+	makePart(m, "Floor2DeckMain", Vector3.new(28.0, 0.8, 25.0), cf * CFrame.new(3.5, 12.0, 0), TIMBER_LIGHT, Enum.Material.WoodPlanks)
+	-- West top stair landing: local X = -17.5 .. -10.5 (w = 7.0, cx = -14.0), North Z = -12.5 .. -6.5 (d = 6.0, cz = -9.5)
+	makePart(m, "Floor2Landing", Vector3.new(7.0, 0.8, 6.0), cf * CFrame.new(-14.0, 12.0, -9.5), TIMBER_LIGHT, Enum.Material.WoodPlanks)
 
-	local ceilLamp = makePart(m, "InnLamp", Vector3.new(1.2, 1.0, 1.2), centerCF * CFrame.new(0, roofTopY - 1.2, 0), Color3.fromRGB(255, 226, 152), Enum.Material.Neon, false)
-	local pl = Instance.new("PointLight")
-	pl.Color = Color3.fromRGB(255, 214, 140)
-	pl.Brightness = 1.6
-	pl.Range = 28
-	pl.Shadows = false
-	pl.Parent = ceilLamp
+	-- Smooth Walkable Interior Wooden Staircase (West wall, climbing North from Floor 1 Y=9.0 up to Floor 2 Y=20.4!)
+	-- Local X = -14.0 (width 6.4), Z = +10.5 (low Y=1.0) -> Z = -6.5 (high Y=12.4), run = 17.0, rise = 11.4!
+	makeWedge(m, "InteriorStairRamp", Vector3.new(6.4, 11.4, 17.0), cf * CFrame.new(-14.0, 6.7, 2.0) * CFrame.Angles(0, math.rad(180), 0), TIMBER_MID, Enum.Material.WoodPlanks)
+	for s = 1, 11 do
+		local t = s / 12
+		makePart(m, "StairTread" .. tostring(s), Vector3.new(6.6, 0.35, 1.4), cf * CFrame.new(-14.0, 1.0 + 11.4 * t, 10.5 - 17.0 * t), TIMBER_DARK, Enum.Material.Wood, false)
+	end
+	-- Protective wooden balustrade railing guarding the Floor 2 stairwell opening
+	makePart(m, "StairRailTop", Vector3.new(0.45, 0.4, 18.8), cf * CFrame.new(-10.5, 15.2, 3.0), TIMBER_DARK, Enum.Material.Wood)
+	for rz = -6.0, 11.5, 3.5 do
+		makePart(m, "StairBaluster", Vector3.new(0.4, 3.0, 0.4), cf * CFrame.new(-10.5, 13.7, rz), TIMBER_MID, Enum.Material.Wood)
+	end
+	local stairSign = makePart(m, "StairsSign", Vector3.new(0.3, 1.5, 6.0), cf * CFrame.new(-10.4, 7.2, 9.2), TIMBER_DARK, Enum.Material.Wood, false)
+	attachSignLabel(stairSign, Enum.NormalId.Right, "2F: BEDS (SPAWN) ->", Color3.fromRGB(255, 228, 146))
 
-	local function makeBed(name: string, pos: Vector3, withPrompt: boolean, bedDisplayName: string): ProximityPrompt?
-		local cf = CFrame.new(pos.X, 1.0, pos.Z)
-		makePart(m, name .. "_Frame", Vector3.new(4.2, 1.0, 7.0), cf * CFrame.new(0, 0.5, 0), TIMBER_DARK, Enum.Material.Wood)
-		makePart(m, name .. "_Headboard", Vector3.new(4.4, 2.5, 0.45), cf * CFrame.new(0, 1.5, -3.3), TIMBER_MID, Enum.Material.Wood)
-		makePart(m, name .. "_Mattress", Vector3.new(3.8, 0.75, 6.2), cf * CFrame.new(0, 1.25, 0.1), Color3.fromRGB(240, 236, 228), Enum.Material.Fabric)
-		local blanket = makePart(m, name .. "_Blanket", Vector3.new(3.9, 0.82, 4.2), cf * CFrame.new(0, 1.32, 1.1), Color3.fromRGB(178, 48, 48), Enum.Material.Fabric)
-		makePart(m, name .. "_Pillow", Vector3.new(2.8, 0.55, 1.4), cf * CFrame.new(0, 1.85, -2.0), Color3.fromRGB(248, 248, 252), Enum.Material.Fabric)
+	-- Floor 1 Interior Tavern Furnishings: Quest Counter (in front of Captain Bram at -42, 12, -47) + Cozy Table + Lamp
+	makePart(m, "QuestCounterTop", Vector3.new(13.0, 0.55, 2.6), cf * CFrame.new(0, 4.15, -2.0), TIMBER_DARK, Enum.Material.Wood)
+	makePart(m, "QuestCounterBase", Vector3.new(12.2, 3.1, 2.0), cf * CFrame.new(0, 2.5, -2.0), TIMBER_MID, Enum.Material.WoodPlanks)
+	makePart(m, "TavernTableTop", Vector3.new(5.4, 0.4, 4.0), cf * CFrame.new(7.5, 3.6, 5.5), TIMBER_DARK, Enum.Material.Wood)
+	makePart(m, "TavernTableLeg", Vector3.new(1.0, 2.6, 1.0), cf * CFrame.new(7.5, 2.2, 5.5), TIMBER_DARK, Enum.Material.Wood)
+	for _, ox in { 4.2, 10.8 } do
+		makePart(m, "TavernStool", Vector3.new(1.4, 1.8, 1.4), cf * CFrame.new(ox, 1.9, 5.5), TIMBER_MID, Enum.Material.Wood)
+	end
+	-- Warm Floor 1 ceiling lantern
+	local lamp1 = makePart(m, "InnLamp1F", Vector3.new(1.3, 1.0, 1.3), cf * CFrame.new(1.5, 10.9, 1.5), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, false)
+	local pl1 = Instance.new("PointLight")
+	pl1.Color = Color3.fromRGB(255, 214, 140)
+	pl1.Brightness = 1.65
+	pl1.Range = 34
+	pl1.Shadows = false
+	pl1.Parent = lamp1
+
+	-- Pitched terracotta gabled roof + airtight triangular gable walls + tall cobblestone chimney
+	makeWedge(m, "RoofL", Vector3.new(d + 3.0, 6.2, w * 0.5 + 1.8), cf * CFrame.new(-w * 0.25 - 0.3, roofTopY + 3.0, 0) * CFrame.Angles(0, math.rad(90), 0), ROOF_TERRACOTTA, Enum.Material.Slate)
+	makeWedge(m, "RoofR", Vector3.new(d + 3.0, 6.2, w * 0.5 + 1.8), cf * CFrame.new(w * 0.25 + 0.3, roofTopY + 3.0, 0) * CFrame.Angles(0, math.rad(-90), 0), ROOF_TERRACOTTA, Enum.Material.Slate)
+	for _, gz in { -d * 0.5 + 0.5, d * 0.5 - 0.5 } do
+		makeWedge(m, "GableL", Vector3.new(1.0, 5.9, w * 0.5), cf * CFrame.new(-w * 0.25, roofTopY + 2.85, gz) * CFrame.Angles(0, math.rad(90), 0), TIMBER_MID, Enum.Material.WoodPlanks)
+		makeWedge(m, "GableR", Vector3.new(1.0, 5.9, w * 0.5), cf * CFrame.new(w * 0.25, roofTopY + 2.85, gz) * CFrame.Angles(0, math.rad(-90), 0), TIMBER_MID, Enum.Material.WoodPlanks)
+	end
+	makePart(m, "RoofRidge", Vector3.new(0.95, 0.95, d + 3.2), cf * CFrame.new(0, roofTopY + 6.1, 0), TIMBER_DARK, Enum.Material.Wood)
+	makePart(m, "InnChimney", Vector3.new(3.4, 29.0, 3.4), cf * CFrame.new(w * 0.5 + 0.6, 14.8, -5.0), COBBLE_DARK, Enum.Material.Cobblestone)
+
+	-- Floor 2 Cozy Rug, Warm Lantern & 3 Upstairs Red Beds (top of Floor 2 deck = Y = 20.4!)
+	makePart(m, "Floor2Rug", Vector3.new(18.0, 0.14, 10.0), cf * CFrame.new(2.0, 12.48, 2.0), Color3.fromRGB(132, 46, 48), Enum.Material.Fabric, false)
+	local lamp2 = makePart(m, "InnLamp2F", Vector3.new(1.3, 1.0, 1.3), cf * CFrame.new(2.0, 21.6, 0), Color3.fromRGB(255, 224, 146), Enum.Material.Neon, false)
+	local pl2 = Instance.new("PointLight")
+	pl2.Color = Color3.fromRGB(255, 214, 140)
+	pl2.Brightness = 1.65
+	pl2.Range = 36
+	pl2.Shadows = false
+	pl2.Parent = lamp2
+
+	local function makeBed(name: string, worldPos: Vector3, withPrompt: boolean, bedDisplayName: string): ProximityPrompt?
+		local bcf = CFrame.new(worldPos.X, 20.4, worldPos.Z)
+		makePart(m, name .. "_Frame", Vector3.new(4.2, 1.0, 7.0), bcf * CFrame.new(0, 0.5, 0), TIMBER_DARK, Enum.Material.Wood)
+		makePart(m, name .. "_Headboard", Vector3.new(4.4, 2.5, 0.45), bcf * CFrame.new(0, 1.5, -3.3), TIMBER_MID, Enum.Material.Wood)
+		makePart(m, name .. "_Mattress", Vector3.new(3.8, 0.75, 6.2), bcf * CFrame.new(0, 1.25, 0.1), Color3.fromRGB(240, 236, 228), Enum.Material.Fabric)
+		local blanket = makePart(m, name .. "_Blanket", Vector3.new(3.96, 0.84, 4.15), bcf * CFrame.new(0, 1.36, 1.12), Color3.fromRGB(178, 48, 48), Enum.Material.Fabric)
+		makePart(m, name .. "_Pillow", Vector3.new(2.8, 0.55, 1.4), bcf * CFrame.new(0, 1.85, -2.0), Color3.fromRGB(248, 248, 252), Enum.Material.Fabric)
 		if withPrompt then
+			attachStationBillboard(blanket, "Inn Bed (2F)", "Set Respawn Point [E]", Color3.fromRGB(255, 186, 178), 3.4)
 			local pr = Instance.new("ProximityPrompt")
 			pr.Name = "BedPrompt"
 			pr.ActionText = "Set Spawn"
@@ -691,29 +607,29 @@ local function buildVillageInn(worldRoot: Folder): ProximityPrompt
 
 	local bedDef = WorldZones.Beds.havenbrook_inn_bed
 	local primaryPrompt = makeBed("PrimaryBed", bedDef.interactPos, true, bedDef.displayName)
-	makeBed("GuestBedA", Vector3.new(-35, 1.0, -39), false, "")
-	makeBed("GuestBedB", Vector3.new(-52, 1.0, -39), false, "")
+	makeBed("GuestBedW", Vector3.new(-48, 20.4, -49), false, "")
+	makeBed("GuestBedE", Vector3.new(-31, 20.4, -49), false, "")
 
-	m.Parent = worldRoot
+	m.Parent = parent
 	return primaryPrompt :: ProximityPrompt
 end
 
-local function buildCabinetStation(worldRoot: Folder): ProximityPrompt
+local function buildCabinetStation(parent: Instance): ProximityPrompt
 	local spec = WorldZones.Stations.Cabinet
 	local m = Instance.new("Model")
 	m.Name = "HavenbrookCabinet"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local cf = CFrame.new(spec.position.X, 0.6, spec.position.Z)
-	makePart(m, "Base", Vector3.new(5.6, 0.5, 3.0), cf * CFrame.new(0, 0.25, 0), TIMBER_DARK, Enum.Material.Wood)
+	-- Moved INSIDE Floor 1 of the 2-Story Inn (Floor 1 wood floor Y = 9.0, facing -X inward toward Inn lobby!)
+	local cf = CFrame.new(spec.position.X, 9.0, spec.position.Z) * CFrame.Angles(0, math.rad(-90), 0)
+	makePart(m, "Base", Vector3.new(5.8, 0.5, 3.2), cf * CFrame.new(0, 0.25, 0), TIMBER_DARK, Enum.Material.Wood)
 	local body = makePart(m, "Body", Vector3.new(5.0, 6.8, 2.4), cf * CFrame.new(0, 3.9, 0), Color3.fromRGB(72, 46, 30), Enum.Material.WoodPlanks)
 	makePart(m, "Crown", Vector3.new(5.6, 0.65, 2.9), cf * CFrame.new(0, 7.55, 0), TIMBER_DARK, Enum.Material.Wood)
 	makePart(m, "DoorL", Vector3.new(2.1, 5.6, 0.2), cf * CFrame.new(-1.15, 3.9, 1.25), TIMBER_MID, Enum.Material.Wood, false)
 	makePart(m, "DoorR", Vector3.new(2.1, 5.6, 0.2), cf * CFrame.new(1.15, 3.9, 1.25), TIMBER_MID, Enum.Material.Wood, false)
 	makePart(m, "HandleL", Vector3.new(0.24, 0.7, 0.28), cf * CFrame.new(-0.32, 3.9, 1.42), Color3.fromRGB(236, 198, 92), Enum.Material.Metal, false)
 	makePart(m, "HandleR", Vector3.new(0.24, 0.7, 0.28), cf * CFrame.new(0.32, 3.9, 1.42), Color3.fromRGB(236, 198, 92), Enum.Material.Metal, false)
-
-	attachStationBillboard(body, "Cabinet", "Skills & Equipment [E]", Color3.fromRGB(255, 226, 128), 4.8)
+	attachStationBillboard(body, "Cabinet", "Skills & Equipment [E]", Color3.fromRGB(255, 226, 128), 4.6)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "CabinetPrompt"
@@ -726,7 +642,7 @@ local function buildCabinetStation(worldRoot: Folder): ProximityPrompt
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = body
 
-	m.Parent = worldRoot
+	m.Parent = parent
 	return prompt
 end
 
@@ -752,70 +668,171 @@ local function buildStationNpc(
 	return torso
 end
 
-local function buildShopStall(worldRoot: Folder): ProximityPrompt
+-- Authentic Pilgrammed Open-Air Blacksmith Forging Station (Photo 10!) — replaces Milo & sells all gear + buys Wood/Apples!
+local function buildShopStall(parent: Instance): ProximityPrompt
 	local spec = WorldZones.Stations.Shop
 	local m = Instance.new("Model")
-	m.Name = "MiloGearShop"
+	m.Name = "BlacksmithForgeShop"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local cf = CFrame.new(spec.position.X, 0.6, spec.position.Z) * CFrame.Angles(0, math.rad(spec.yawDeg or 0), 0)
-	makePart(m, "FloorDeck", Vector3.new(14, 0.5, 9), cf * CFrame.new(0, 0.25, 0), TIMBER_MID, Enum.Material.WoodPlanks)
-	local counter = makePart(m, "Counter", Vector3.new(12, 3.0, 2.2), cf * CFrame.new(0, 2.0, -2.4), TIMBER_DARK, Enum.Material.Wood)
-	for _, px in { -6.0, 6.0 } do
-		for _, pz in { -3.6, 3.6 } do
-			makePart(m, "Post", Vector3.new(0.65, 9.2, 0.65), cf * CFrame.new(px, 5.0, pz), TIMBER_DARK, Enum.Material.Wood)
+	-- Oriented cleanly toward Village Central Square
+	local basePos = Vector3.new(spec.position.X, 4.0, spec.position.Z)
+	local cf = CFrame.lookAt(basePos, Vector3.new(-28, 4.0, 8))
+
+	-- Dirt path surround + crisp pale stone forge courtyard slab (Photo 10!)
+	makePart(m, "ForgeDirtPad", Vector3.new(19, 0.18, 17), cf * CFrame.new(0, 0.05, 0), Color3.fromRGB(134, 98, 66), Enum.Material.Ground, false)
+	makePart(m, "ForgeStonePad", Vector3.new(14.5, 0.38, 12.5), cf * CFrame.new(0, 0.19, 0), Color3.fromRGB(194, 190, 184), Enum.Material.Cobblestone)
+
+	-- Heavy Iron Anvil in center-front + glowing orange-hot billet on top!
+	local anvilCF = cf * CFrame.new(0.4, 0.38, -1.6)
+	makePart(m, "AnvilBase", Vector3.new(2.2, 1.3, 1.5), anvilCF * CFrame.new(0, 0.65, 0), Color3.fromRGB(54, 58, 66), Enum.Material.Metal)
+	makePart(m, "AnvilWaist", Vector3.new(1.5, 0.7, 1.1), anvilCF * CFrame.new(0, 1.55, 0), Color3.fromRGB(48, 52, 60), Enum.Material.Metal)
+	local anvilTop = makePart(m, "AnvilTop", Vector3.new(3.6, 0.75, 1.55), anvilCF * CFrame.new(0, 2.25, 0), Color3.fromRGB(76, 80, 90), Enum.Material.Metal)
+	local hotIngot = makePart(m, "HotIngot", Vector3.new(1.5, 0.28, 0.55), anvilCF * CFrame.new(0.1, 2.74, 0), Color3.fromRGB(255, 126, 32), Enum.Material.Neon, false)
+	local hotGlow = Instance.new("PointLight")
+	hotGlow.Color = Color3.fromRGB(255, 148, 52)
+	hotGlow.Brightness = 1.1
+	hotGlow.Range = 14
+	hotGlow.Shadows = false
+	hotGlow.Parent = hotIngot
+
+	-- Stone Coal Forge Basin with glowing embers, Fire & diagonal tongs (Photo 10 center-left!)
+	local hearthCF = cf * CFrame.new(-3.2, 0.38, -2.0)
+	makePart(m, "ForgeBasin", Vector3.new(3.2, 2.6, 3.2), hearthCF * CFrame.new(0, 1.3, 0), Color3.fromRGB(132, 124, 118), Enum.Material.Cobblestone)
+	local coals = makePart(m, "ForgeCoals", Vector3.new(2.4, 0.45, 2.4), hearthCF * CFrame.new(0, 2.55, 0), Color3.fromRGB(255, 114, 28), Enum.Material.Neon, false)
+	local fire = Instance.new("Fire")
+	fire.Size = 3.2
+	fire.Heat = 4
+	fire.Color = Color3.fromRGB(255, 152, 42)
+	fire.SecondaryColor = Color3.fromRGB(255, 224, 96)
+	fire.Parent = coals
+	local fl = Instance.new("PointLight")
+	fl.Color = Color3.fromRGB(255, 164, 72)
+	fl.Brightness = 1.6
+	fl.Range = 24
+	fl.Shadows = false
+	fl.Parent = coals
+	-- Iron tongs resting diagonally out of the glowing coal basin
+	makePart(m, "ForgeTongs", Vector3.new(0.22, 3.2, 0.22), hearthCF * CFrame.new(0.9, 3.1, 0.2) * CFrame.Angles(0, 0, math.rad(-32)), Color3.fromRGB(122, 76, 48), Enum.Material.Metal, false)
+
+	-- Wooden Water Quench Bucket with bright blue water gleaming cleanly on top (Photo 10 far-left!)
+	local bucketCF = cf * CFrame.new(-6.0, 0.38, -0.4)
+	makePart(m, "QuenchTub", Vector3.new(2.5, 2.0, 2.5), bucketCF * CFrame.new(0, 1.0, 0), TIMBER_MID, Enum.Material.WoodPlanks)
+	makePart(m, "QuenchRim", Vector3.new(2.7, 0.32, 2.7), bucketCF * CFrame.new(0, 1.92, 0), TIMBER_DARK, Enum.Material.Wood)
+	makePart(m, "QuenchWater", Vector3.new(2.15, 0.22, 2.15), bucketCF * CFrame.new(0, 2.10, 0), Color3.fromRGB(32, 162, 238), Enum.Material.SmoothPlastic, false)
+
+	-- Wooden Smith Workbench Table behind forge with glowing ingots & display Copper Blade (Photo 10 back!)
+	local benchCF = cf * CFrame.new(-1.8, 0.38, 3.4)
+	makePart(m, "BenchTop", Vector3.new(6.8, 0.45, 3.0), benchCF * CFrame.new(0, 2.6, 0), TIMBER_MID, Enum.Material.WoodPlanks)
+	for _, lx in { -2.9, 2.9 } do
+		for _, lz in { -1.1, 1.1 } do
+			makePart(m, "BenchLeg", Vector3.new(0.45, 2.4, 0.45), benchCF * CFrame.new(lx, 1.2, lz), TIMBER_DARK, Enum.Material.Wood)
 		end
 	end
-	for i = -2, 2 do
-		local col = if (i % 2 == 0) then Color3.fromRGB(178, 56, 52) else Color3.fromRGB(238, 228, 206)
-		makePart(m, "Awning" .. tostring(i), Vector3.new(2.6, 0.5, 9.8), cf * CFrame.new(i * 2.6, 9.6, 0) * CFrame.Angles(math.rad(8), 0, 0), col, Enum.Material.Fabric)
-	end
-	local sign = makePart(m, "ShopSign", Vector3.new(8.5, 1.8, 0.35), cf * CFrame.new(0, 8.2, -3.9), TIMBER_DARK, Enum.Material.Wood, false)
-	attachSignLabel(sign, Enum.NormalId.Front, "GEAR SHOP", Color3.fromRGB(255, 224, 118))
+	makePart(m, "IngotStack", Vector3.new(1.5, 0.55, 0.9), benchCF * CFrame.new(-1.6, 3.1, 0.2), Color3.fromRGB(238, 128, 48), Enum.Material.Metal, false)
+	makePart(m, "DisplaySword", Vector3.new(3.2, 0.24, 0.6), benchCF * CFrame.new(1.4, 2.95, -0.2) * CFrame.Angles(0, math.rad(16), 0), Color3.fromRGB(224, 132, 72), Enum.Material.Metal, false)
 
-	for px = -3.4, -1.6, 0.9 do
-		makePart(m, "DisplayPotion", Vector3.new(0.45, 0.85, 0.45), cf * CFrame.new(px, 3.9, -2.4), Color3.fromRGB(238, 54, 68), Enum.Material.Neon, false)
-	end
-	makePart(m, "DisplayCopperBlade", Vector3.new(2.8, 0.25, 0.55), cf * CFrame.new(2.6, 3.65, -2.4), Color3.fromRGB(224, 128, 68), Enum.Material.Metal, false)
+	-- Armored R6 Blacksmith NPC rigged with live Hammering Motor6D (animated smoothly on Client!)
+	local smith = Instance.new("Model")
+	smith.Name = "BlacksmithNpc"
+	smith.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local miloTorso = buildStationNpc(
-		m,
-		"Milo",
-		cf * CFrame.new(0, 3.2, 0.4),
-		Color3.fromRGB(54, 108, 72),
-		Color3.fromRGB(54, 48, 42),
-		Color3.fromRGB(236, 202, 168),
-		Color3.fromRGB(132, 82, 42)
-	)
-	attachStationBillboard(miloTorso, "Milo", "Early-Game Shop [E]", Color3.fromRGB(144, 242, 168), 3.6)
+	local smithCF = cf * CFrame.new(0.4, 3.38, 0.65)
+	local armorCol = Color3.fromRGB(76, 82, 92)
+	local darkIron = Color3.fromRGB(46, 50, 58)
+	local apronCol = Color3.fromRGB(92, 58, 38)
+
+	local hrp = makePart(smith, "HumanoidRootPart", Vector3.new(2, 2, 1), smithCF, armorCol, Enum.Material.SmoothPlastic, false)
+	hrp.Transparency = 1
+
+	local function makeUnanchoredPart(pname: string, sz: Vector3, cfr: CFrame, col: Color3, mat: Enum.Material, collide: boolean): Part
+		local p = makePart(smith, pname, sz, cfr, col, mat, collide)
+		p.Anchored = false
+		p.Massless = true
+		return p
+	end
+
+	local torso = makeUnanchoredPart("Torso", Vector3.new(2.0, 2.0, 1.0), smithCF, armorCol, Enum.Material.Metal, true)
+	local head = makeUnanchoredPart("Head", Vector3.new(1.25, 1.25, 1.25), smithCF * CFrame.new(0, 1.62, 0), Color3.fromRGB(118, 124, 134), Enum.Material.Metal, true)
+	local armR = makeUnanchoredPart("Right Arm", Vector3.new(1.0, 2.0, 1.0), smithCF * CFrame.new(1.5, 0, 0), darkIron, Enum.Material.Metal, false)
+	local armL = makeUnanchoredPart("Left Arm", Vector3.new(1.0, 2.0, 1.0), smithCF * CFrame.new(-1.5, 0, 0), darkIron, Enum.Material.Metal, false)
+	local legR = makeUnanchoredPart("Right Leg", Vector3.new(1.0, 2.0, 1.0), smithCF * CFrame.new(0.5, -2.0, 0), darkIron, Enum.Material.Fabric, true)
+	local legL = makeUnanchoredPart("Left Leg", Vector3.new(1.0, 2.0, 1.0), smithCF * CFrame.new(-0.5, -2.0, 0), darkIron, Enum.Material.Fabric, true)
+
+	-- Knight Visor Helmet crest & leather smithing apron welded cleanly
+	local function weldDetail(p0: BasePart, p1: BasePart, rel: CFrame)
+		p1.CFrame = p0.CFrame * rel
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = p0
+		w.Part1 = p1
+		w.Parent = p1
+	end
+	local visor = makeUnanchoredPart("HelmetVisor", Vector3.new(1.05, 0.26, 0.25), head.CFrame, Color3.fromRGB(24, 24, 30), Enum.Material.Metal, false)
+	weldDetail(head, visor, CFrame.new(0, 0.04, -0.58))
+	local crest = makeUnanchoredPart("HelmetCrest", Vector3.new(0.28, 0.55, 1.1), head.CFrame, Color3.fromRGB(168, 174, 184), Enum.Material.Metal, false)
+	weldDetail(head, crest, CFrame.new(0, 0.72, 0.05))
+	local apron = makeUnanchoredPart("LeatherApron", Vector3.new(1.85, 1.65, 0.16), torso.CFrame, apronCol, Enum.Material.Leather, false)
+	weldDetail(torso, apron, CFrame.new(0, -0.25, -0.54))
+
+	-- Forging Hammer welded into Blacksmith's Right Hand!
+	local hammerHandle = makeUnanchoredPart("HammerHandle", Vector3.new(0.26, 2.2, 0.26), armR.CFrame, TIMBER_DARK, Enum.Material.Wood, false)
+	weldDetail(armR, hammerHandle, CFrame.new(0, -0.95, -0.85) * CFrame.Angles(math.rad(82), 0, 0))
+	local hammerHead = makeUnanchoredPart("HammerHead", Vector3.new(0.75, 0.75, 1.45), hammerHandle.CFrame, Color3.fromRGB(84, 88, 98), Enum.Material.Metal, false)
+	weldDetail(hammerHandle, hammerHead, CFrame.new(0, 1.05, 0))
+
+	local R6_ROOT = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0)
+	local R6_R = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0)
+	local R6_L = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+	local function addMotor(mName: string, p0: BasePart, p1: BasePart, c0: CFrame, c1: CFrame)
+		local mot = Instance.new("Motor6D")
+		mot.Name = mName
+		mot.Part0 = p0
+		mot.Part1 = p1
+		mot.C0 = c0
+		mot.C1 = c1
+		mot.Parent = p0
+	end
+	addMotor("RootJoint", hrp, torso, R6_ROOT, R6_ROOT)
+	addMotor("Neck", torso, head, CFrame.new(0, 1, 0) * R6_ROOT, CFrame.new(0, -0.5, 0) * R6_ROOT)
+	addMotor("Right Shoulder", torso, armR, CFrame.new(1, 0.5, 0) * R6_R, CFrame.new(-0.5, 0.5, 0) * R6_R)
+	addMotor("Left Shoulder", torso, armL, CFrame.new(-1, 0.5, 0) * R6_L, CFrame.new(0.5, 0.5, 0) * R6_L)
+	addMotor("Right Hip", torso, legR, CFrame.new(1, -1, 0) * R6_R, CFrame.new(0.5, 1, 0) * R6_R)
+	addMotor("Left Hip", torso, legL, CFrame.new(-1, -1, 0) * R6_L, CFrame.new(-0.5, 1, 0) * R6_L)
+
+	smith.PrimaryPart = hrp
+	smith:SetAttribute("AnvilPos", hotIngot.Position)
+	smith.Parent = m
+	CollectionService:AddTag(smith, "AnimatedBlacksmith")
+
+	attachStationBillboard(head, "Blacksmith", "Forge & Gear Shop [E]", Color3.fromRGB(255, 198, 118), 2.8)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "ShopPrompt"
-	prompt.ActionText = "Browse Shop"
-	prompt.ObjectText = "Milo's Gear Shop"
+	prompt.ActionText = "Browse Forge Shop"
+	prompt.ObjectText = "Blacksmith's Forge"
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 13
+	prompt.MaxActivationDistance = 14
 	prompt.RequiresLineOfSight = false
-	prompt.Parent = counter
+	prompt.Parent = anvilTop
 
-	m.Parent = worldRoot
+	m.Parent = parent
 	return prompt
 end
 
-local function buildBankStation(worldRoot: Folder): ProximityPrompt
+local function buildBankStation(parent: Instance): ProximityPrompt
 	local spec = WorldZones.Stations.Bank
 	local m = Instance.new("Model")
 	m.Name = "HavenbrookBank"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local cf = CFrame.new(spec.position.X, 0.6, spec.position.Z) * CFrame.Angles(0, math.rad(spec.yawDeg or 0), 0)
+	local cf = CFrame.new(spec.position.X, 4.0, spec.position.Z) * CFrame.Angles(0, math.rad(spec.yawDeg or 0), 0)
 	makePart(m, "Foundation", Vector3.new(18, 0.8, 12), cf * CFrame.new(0, 0.4, 0), COBBLE_DARK, Enum.Material.Cobblestone)
 	makePart(m, "WallBack", Vector3.new(17, 10, 1.0), cf * CFrame.new(0, 5.8, 5.2), WALL_STONE, Enum.Material.Cobblestone)
 	makePart(m, "WallL", Vector3.new(1.0, 10, 11), cf * CFrame.new(-8.0, 5.8, 0), WALL_STONE, Enum.Material.Cobblestone)
 	makePart(m, "WallR", Vector3.new(1.0, 10, 11), cf * CFrame.new(8.0, 5.8, 0), WALL_STONE, Enum.Material.Cobblestone)
-	makePart(m, "Roof", Vector3.new(19, 1.4, 13), cf * CFrame.new(0, 11.4, 0), ROOF_SLATE, Enum.Material.Slate)
+	makePart(m, "Roof", Vector3.new(19.6, 1.4, 13.4), cf * CFrame.new(0, 11.4, 0), ROOF_SLATE, Enum.Material.Slate)
 
 	local counter = makePart(m, "BankCounter", Vector3.new(14.8, 3.2, 2.2), cf * CFrame.new(0, 2.4, -3.4), TIMBER_DARK, Enum.Material.Wood)
 	for _, bx in { -6.0, -4.6, 4.6, 6.0 } do
@@ -848,19 +865,44 @@ local function buildBankStation(worldRoot: Folder): ProximityPrompt
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = counter
 
-	m.Parent = worldRoot
+	m.Parent = parent
 	return prompt
 end
 
-local function buildHeroStatue(worldRoot: Folder)
+-- Authentic Pilgrammed Fenced Village Crop Garden (Photo 11!) on lower-west village grass
+local function buildForgeShed(parent: Instance)
+	local m = Instance.new("Model")
+	m.Name = "VillageCropGarden"
+	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+
+	local center = Vector3.new(-68, 4.0, -14)
+	buildWoodenFenceRun(m, center + Vector3.new(-12, 0, -7), center + Vector3.new(12, 0, -7))
+	buildWoodenFenceRun(m, center + Vector3.new(-12, 0, -7), center + Vector3.new(-12, 0, 7))
+	buildWoodenFenceRun(m, center + Vector3.new(12, 0, -7), center + Vector3.new(12, 0, 7))
+	buildWoodenFenceRun(m, center + Vector3.new(-12, 0, 7), center + Vector3.new(-3.5, 0, 7))
+	buildWoodenFenceRun(m, center + Vector3.new(3.5, 0, 7), center + Vector3.new(12, 0, 7))
+
+	for row = 0, 2 do
+		local rz = center.Z - 4.0 + row * 4.0
+		makePart(m, "GardenSoil" .. tostring(row), Vector3.new(19.5, 0.36, 2.2), CFrame.new(center.X, 4.14, rz), Color3.fromRGB(78, 56, 38), Enum.Material.Ground, false)
+		for cx = -7.5, 7.5, 3.0 do
+			local cropCol = if (row + math.floor(cx)) % 2 == 0 then Color3.fromRGB(74, 152, 62) else Color3.fromRGB(98, 174, 72)
+			makePart(m, "CropSprout", Vector3.new(1.25, 1.0, 1.25), CFrame.new(center.X + cx, 4.78, rz), cropCol, Enum.Material.Grass, false)
+		end
+	end
+	addLantern(m, center + Vector3.new(4.8, 0, 7.6))
+	m.Parent = parent
+end
+
+local function buildHeroStatue(parent: Instance)
 	local m = Instance.new("Model")
 	m.Name = "HavenbrookHeroStatue"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local cf = CFrame.new(-22, 0.6, 0) * CFrame.Angles(0, math.rad(-90), 0)
-	makePart(m, "PedestalBase", Vector3.new(9.2, 1.2, 9.2), cf * CFrame.new(0, 0.6, 0), COBBLE_DARK, Enum.Material.Cobblestone)
-	makePart(m, "PedestalMid", Vector3.new(6.8, 3.4, 6.8), cf * CFrame.new(0, 2.9, 0), WALL_STONE, Enum.Material.Cobblestone)
-	makePart(m, "PedestalCap", Vector3.new(7.4, 0.7, 7.4), cf * CFrame.new(0, 4.95, 0), COBBLE_MAIN, Enum.Material.Slate)
+	local cf = CFrame.new(-28, 4.0, 0) * CFrame.Angles(0, math.rad(-90), 0)
+	makePart(m, "PedestalBase", Vector3.new(9.6, 1.2, 9.6), cf * CFrame.new(0, 0.6, 0), COBBLE_DARK, Enum.Material.Cobblestone)
+	makePart(m, "PedestalMid", Vector3.new(7.0, 3.4, 7.0), cf * CFrame.new(0, 2.9, 0), WALL_STONE, Enum.Material.Cobblestone)
+	makePart(m, "PedestalCap", Vector3.new(7.6, 0.7, 7.6), cf * CFrame.new(0, 4.95, 0), COBBLE_MAIN, Enum.Material.Slate)
 
 	local stCol = Color3.fromRGB(162, 166, 172)
 	makePart(m, "Legs", Vector3.new(2.8, 3.2, 1.8), cf * CFrame.new(0, 6.9, 0), stCol, Enum.Material.Slate)
@@ -870,18 +912,15 @@ local function buildHeroStatue(worldRoot: Folder)
 	makePart(m, "ArmR", Vector3.new(1.3, 3.2, 1.4), cf * CFrame.new(2.25, 10.1, -0.3) * CFrame.Angles(math.rad(16), 0, 0), stCol, Enum.Material.Slate)
 	makePart(m, "StatueBlade", Vector3.new(0.65, 6.8, 0.32), cf * CFrame.new(0, 8.6, -1.6), Color3.fromRGB(190, 194, 200), Enum.Material.Slate)
 	makePart(m, "StatueGuard", Vector3.new(2.4, 0.45, 0.55), cf * CFrame.new(0, 11.4, -1.6), COBBLE_DARK, Enum.Material.Slate)
-
-	m.Parent = worldRoot
+	m.Parent = parent
 end
 
-local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef): ProximityPrompt
+local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef, groundY: number): ProximityPrompt
 	local m = Instance.new("Model")
 	m.Name = "MirrorShrine_" .. def.id
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local basePos = Vector3.new(def.interactPos.X, 0.6, def.interactPos.Z)
-	local cf = CFrame.new(basePos) * CFrame.Angles(0, math.rad(if def.unlockedByDefault then -35 else -145), 0)
-
+	local cf = CFrame.new(def.interactPos.X, groundY, def.interactPos.Z) * CFrame.Angles(0, math.rad(if def.unlockedByDefault then -35 else -145), 0)
 	makePart(m, "Plinth", Vector3.new(7.4, 0.9, 7.4), cf * CFrame.new(0, 0.45, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
 	makePart(m, "Step", Vector3.new(5.4, 0.6, 5.4), cf * CFrame.new(0, 1.2, 0), COBBLE_DARK, Enum.Material.Slate)
 	makePart(m, "FrameL", Vector3.new(0.65, 6.2, 0.7), cf * CFrame.new(-2.1, 4.5, 0), Color3.fromRGB(54, 58, 70), Enum.Material.Metal)
@@ -892,7 +931,7 @@ local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef): Pr
 
 	local pl = Instance.new("PointLight")
 	pl.Color = Color3.fromRGB(142, 228, 255)
-	pl.Brightness = 1.5
+	pl.Brightness = 1.45
 	pl.Range = 20
 	pl.Shadows = false
 	pl.Parent = glass
@@ -914,6 +953,18 @@ local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef): Pr
 	return prompt
 end
 
+local function buildTerraceStairs(parent: Instance, name: string, centerX: number)
+	-- Smooth invisible walk-ramp + crisp cobblestone steps climbing from Y=4.0 (Z=-16) up to Y=8.0 (Z=-24)
+	makeWedge(parent, name .. "_Ramp", Vector3.new(11.0, 4.0, 8.4), CFrame.new(centerX, 6.0, -20.0) * CFrame.Angles(0, math.rad(180), 0), COBBLE_MAIN, Enum.Material.Cobblestone)
+	for s = 1, 5 do
+		local t = s / 6
+		makePart(parent, name .. "_Step" .. tostring(s), Vector3.new(11.4, 0.4, 1.5), CFrame.new(centerX, 4.0 + 4.0 * t, -16.0 - 8.0 * t), COBBLE_DARK, Enum.Material.Slate, false)
+	end
+	for _, side in { -5.8, 5.8 } do
+		makePart(parent, name .. "_Rail", Vector3.new(0.8, 4.8, 8.8), CFrame.new(centerX + side, 6.8, -20.0), COBBLE_DARK, Enum.Material.Cobblestone)
+	end
+end
+
 local function relocateMovementTestCourse()
 	local course = workspace:FindFirstChild("MovementTestCourse")
 	if not course then
@@ -925,7 +976,7 @@ local function relocateMovementTestCourse()
 	course:SetAttribute("RelocatedForHavenbrook", true)
 	for _, d in course:GetDescendants() do
 		if d:IsA("BasePart") then
-			d.CFrame = d.CFrame + Vector3.new(-165, 0, -220)
+			d.CFrame = d.CFrame + Vector3.new(-220, -140, -260)
 		end
 	end
 end
@@ -943,7 +994,7 @@ function StarterWorldBuilder.BuildAndBind()
 
 	local baseplate = workspace:FindFirstChild("Baseplate")
 	if baseplate and baseplate:IsA("BasePart") then
-		baseplate.Position = Vector3.new(0, -14, 0)
+		baseplate.Position = Vector3.new(0, -20, 0)
 		baseplate.Color = Color3.fromRGB(48, 124, 174)
 		baseplate.Material = Enum.Material.SmoothPlastic
 	end
@@ -968,145 +1019,131 @@ function StarterWorldBuilder.BuildAndBind()
 
 	local worldRoot = Instance.new("Folder")
 	worldRoot.Name = "HavenbrookWorld"
+	worldRoot.Parent = workspace -- Parent early so PrairieTerrainBuilder raycasts work immediately!
 
-	-- 1. Surrounding Coastal Sea spanning the full Cave Mountain -> Sunlit Prairie -> Village -> Bandit Meadows island
-	makePart(worldRoot, "CoastalSea", Vector3.new(900, 2, 620), CFrame.new(-70, -1.6, 0), WATER_BLUE, Enum.Material.SmoothPlastic)
+	-- 1. Vast Multi-Elevation Prairie, Hills, Windmill, Watchtower, King's Den Gate, Waterfall & Coastal Pier
+	PrairieTerrainBuilder.Build(worldRoot)
 
-	-- 2. Multi-Room Echoing Grotto (Rooms 1-6) + Western Cliff Mountain
+	-- 2. Elevated 6-Room Echoing Grotto Starter Cave inside the Western Cliff Massif
 	buildMultiRoomStarterCave(worldRoot)
 
-	-- 3. Sunlit Prairie Approach between Cave Exit (-194) & Havenbrook Village West Gate (-94)
-	buildSunlitPrairie(worldRoot)
+	-- 3. 2-Tier Vermeil-Inspired Walled Havenbrook Village (Lower Square Y=4.0, Upper Terrace Y=8.0)
+	local villageFolder = Instance.new("Folder")
+	villageFolder.Name = "03_Village"
+	villageFolder.Parent = worldRoot
 
-	-- 4. Walled Havenbrook Village Island Ground (X = -94..+28, Z = -62..+62, Top Y = 0.6)
-	makePart(worldRoot, "VillageLawn", Vector3.new(124, 4, 124), CFrame.new(-33, -1.4, 0), GRASS_VILLAGE, Enum.Material.Grass)
-	makePart(worldRoot, "VillageCliffTrim", Vector3.new(126, 2.4, 126), CFrame.new(-33, -2.5, 0), COBBLE_DARK, Enum.Material.Slate)
+	-- Lower Square Roads & Plaza Cobblestones (Y = 4.0)
+	makePart(villageFolder, "RoadFromWestGate", Vector3.new(66, 0.22, 14), CFrame.new(-60, 4.05, 0), DIRT_PATH, Enum.Material.Ground, false)
+	makePart(villageFolder, "PlazaCobble", Vector3.new(48, 0.24, 42), CFrame.new(-16, 4.06, 2), COBBLE_MAIN, Enum.Material.Cobblestone, false)
+	makePart(villageFolder, "RoadEastToBridge", Vector3.new(30, 0.24, 14), CFrame.new(19, 4.06, 0), COBBLE_MAIN, Enum.Material.Cobblestone, false)
+	makePart(villageFolder, "RoadSouthToGate", Vector3.new(14, 0.22, 48), CFrame.new(-19, 4.05, 45), COBBLE_MAIN, Enum.Material.Cobblestone, false)
+	makePart(villageFolder, "RoadToShop", Vector3.new(26, 0.22, 14), CFrame.new(-52, 4.05, 18), DIRT_PATH, Enum.Material.Ground, false)
+	makePart(villageFolder, "DummyYardPad", Vector3.new(28, 0.22, 20), CFrame.new(4, 4.05, 38), DIRT_PATH, Enum.Material.Ground, false)
+	-- Upper Terrace Cobble Promenade (Y = 8.0, flush in front of the 2-Story Inn doorway!)
+	makePart(villageFolder, "UpperPromenade", Vector3.new(82, 0.22, 6.2), CFrame.new(-22, 8.05, -26.4), COBBLE_MAIN, Enum.Material.Cobblestone, false)
 
-	makePart(worldRoot, "RoadFromWestGate", Vector3.new(74, 0.22, 14), CFrame.new(-58, 0.62, 0), DIRT_PATH, Enum.Material.Ground)
-	makePart(worldRoot, "PlazaCobble", Vector3.new(44, 0.24, 40), CFrame.new(-14, 0.63, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
-	makePart(worldRoot, "RoadEastToBridge", Vector3.new(28, 0.24, 14), CFrame.new(15, 0.63, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
-	makePart(worldRoot, "RoadToInn", Vector3.new(16, 0.22, 22), CFrame.new(-42, 0.61, -15), DIRT_PATH, Enum.Material.Ground)
-	makePart(worldRoot, "RoadToShop", Vector3.new(14, 0.22, 24), CFrame.new(-54, 0.61, 14), DIRT_PATH, Enum.Material.Ground)
-	makePart(worldRoot, "RoadToBank", Vector3.new(16, 0.22, 24), CFrame.new(-34, 0.61, 24), COBBLE_MAIN, Enum.Material.Cobblestone)
-	makePart(worldRoot, "DummyYardPad", Vector3.new(26, 0.22, 18), CFrame.new(2, 0.62, 35), DIRT_PATH, Enum.Material.Ground)
+	-- 2 Wide Cobblestone Staircases connecting Lower Square (Y=4) <-> Upper Terrace (Y=8)
+	buildTerraceStairs(villageFolder, "StairsWest", -42)
+	buildTerraceStairs(villageFolder, "StairsEast", -8)
 
-	-- 5. Stone Village Perimeter Walls + Grand West Gate (from Prairie) + Grand East Gate (to Bandit Meadows)
+	-- Cobblestone Perimeter Walls + 4 Corner Watchtowers + 3 Arched Village Gates!
 	local wallsModel = Instance.new("Model")
 	wallsModel.Name = "VillagePerimeterWalls"
 	wallsModel.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	buildStoneWallSegment(wallsModel, "WallNorth", Vector3.new(-33, 5.2, -59), Vector3.new(122, 9.4, 3.2), "X")
-	buildStoneWallSegment(wallsModel, "WallSouth", Vector3.new(-33, 5.2, 59), Vector3.new(122, 9.4, 3.2), "X")
-	-- West walls flanking the 16-stud West Village Gate (from Sunlit Prairie!)
-	buildStoneWallSegment(wallsModel, "WallWestN", Vector3.new(-93, 5.2, -34), Vector3.new(3.2, 9.4, 52), "Z")
-	buildStoneWallSegment(wallsModel, "WallWestS", Vector3.new(-93, 5.2, 34), Vector3.new(3.2, 9.4, 52), "Z")
-	makePart(wallsModel, "WestGatePillarN", Vector3.new(5.2, 13.5, 5.2), CFrame.new(-93, 7.2, -9.2), COBBLE_DARK, Enum.Material.Cobblestone)
-	makePart(wallsModel, "WestGatePillarS", Vector3.new(5.2, 13.5, 5.2), CFrame.new(-93, 7.2, 9.2), COBBLE_DARK, Enum.Material.Cobblestone)
-	makePart(wallsModel, "WestGateBeam", Vector3.new(4.4, 2.8, 22.0), CFrame.new(-93, 12.6, 0), TIMBER_DARK, Enum.Material.Wood)
-	local westSign = makePart(wallsModel, "WestGateSign", Vector3.new(0.4, 2.1, 13.5), CFrame.new(-95.4, 12.6, 0), TIMBER_MID, Enum.Material.Wood, false)
+	-- North Wall (sits atop Y = 4..14)
+	buildStoneWallSegment(wallsModel, "WallNorth", Vector3.new(-30, 9.5, -67), Vector3.new(126, 11.0, 3.4), "X")
+	-- South Walls flanking South Gate (centered at X = -19, opening -27..-11 -> straight unobstructed shot from Plaza to Cove & Pier!)
+	buildStoneWallSegment(wallsModel, "WallSouthW", Vector3.new(-60, 8.8, 67), Vector3.new(66, 9.6, 3.4), "X")
+	buildStoneWallSegment(wallsModel, "WallSouthE", Vector3.new(11, 8.8, 67), Vector3.new(44, 9.6, 3.4), "X")
+	makePart(wallsModel, "SouthGatePillarW", Vector3.new(4.8, 13.5, 4.8), CFrame.new(-28.0, 10.75, 67), COBBLE_DARK, Enum.Material.Cobblestone)
+	makePart(wallsModel, "SouthGatePillarE", Vector3.new(4.8, 13.5, 4.8), CFrame.new(-10.0, 10.75, 67), COBBLE_DARK, Enum.Material.Cobblestone)
+	makePart(wallsModel, "SouthGateBeam", Vector3.new(21.0, 2.6, 4.2), CFrame.new(-19, 15.8, 67), TIMBER_DARK, Enum.Material.Wood)
+	local southSign = makePart(wallsModel, "SouthGateSign", Vector3.new(13.0, 2.3, 0.45), CFrame.new(-19, 15.8, 69.5), TIMBER_MID, Enum.Material.Wood, false)
+	attachSignLabel(southSign, Enum.NormalId.Back, "HAVENBROOK COVE", Color3.fromRGB(196, 238, 255))
+
+	-- West Walls flanking West Gate (X = -93, opening Z = -8..+8)
+	buildStoneWallSegment(wallsModel, "WallWestN", Vector3.new(-93, 8.8, -38), Vector3.new(3.4, 9.6, 60), "Z")
+	buildStoneWallSegment(wallsModel, "WallWestS", Vector3.new(-93, 8.8, 38), Vector3.new(3.4, 9.6, 60), "Z")
+	makePart(wallsModel, "WestGatePillarN", Vector3.new(5.4, 14.0, 5.4), CFrame.new(-93, 11.0, -9.2), COBBLE_DARK, Enum.Material.Cobblestone)
+	makePart(wallsModel, "WestGatePillarS", Vector3.new(5.4, 14.0, 5.4), CFrame.new(-93, 11.0, 9.2), COBBLE_DARK, Enum.Material.Cobblestone)
+	makePart(wallsModel, "WestGateBeam", Vector3.new(4.4, 2.8, 22.4), CFrame.new(-93, 16.4, 0), TIMBER_DARK, Enum.Material.Wood)
+	local westSign = makePart(wallsModel, "WestGateSign", Vector3.new(0.45, 2.5, 12.6), CFrame.new(-95.8, 16.4, 0), TIMBER_MID, Enum.Material.Wood, false)
 	attachSignLabel(westSign, Enum.NormalId.Left, "HAVENBROOK VILLAGE", Color3.fromRGB(255, 232, 148))
 
-	-- East walls flanking the 16-stud East Village Gate onto Havenbrook Bridge!
-	buildStoneWallSegment(wallsModel, "WallEastN", Vector3.new(26, 5.2, -34), Vector3.new(3.2, 9.4, 52), "Z")
-	buildStoneWallSegment(wallsModel, "WallEastS", Vector3.new(26, 5.2, 34), Vector3.new(3.2, 9.4, 52), "Z")
-	makePart(wallsModel, "EastGatePillarN", Vector3.new(5.2, 13.5, 5.2), CFrame.new(26, 7.2, -9.2), COBBLE_DARK, Enum.Material.Cobblestone)
-	makePart(wallsModel, "EastGatePillarS", Vector3.new(5.2, 13.5, 5.2), CFrame.new(26, 7.2, 9.2), COBBLE_DARK, Enum.Material.Cobblestone)
-	makePart(wallsModel, "EastGateBeam", Vector3.new(4.4, 2.8, 22.0), CFrame.new(26, 12.6, 0), TIMBER_DARK, Enum.Material.Wood)
-	local gateSign = makePart(wallsModel, "GateSign", Vector3.new(0.4, 2.0, 12.0), CFrame.new(23.6, 12.6, 0), TIMBER_MID, Enum.Material.Wood, false)
-	attachSignLabel(gateSign, Enum.NormalId.Left, "BANDIT MEADOWS  ->", Color3.fromRGB(255, 214, 126))
-	wallsModel.Parent = worldRoot
+	-- East Walls flanking East Gate (X = +33, opening Z = -8..+8) -> Havenbrook Bridge & The Prairie!
+	buildStoneWallSegment(wallsModel, "WallEastN", Vector3.new(33, 8.8, -38), Vector3.new(3.4, 9.6, 60), "Z")
+	buildStoneWallSegment(wallsModel, "WallEastS", Vector3.new(33, 8.8, 38), Vector3.new(3.4, 9.6, 60), "Z")
+	makePart(wallsModel, "EastGatePillarN", Vector3.new(5.4, 14.0, 5.4), CFrame.new(33, 11.0, -9.2), COBBLE_DARK, Enum.Material.Cobblestone)
+	makePart(wallsModel, "EastGatePillarS", Vector3.new(5.4, 14.0, 5.4), CFrame.new(33, 11.0, 9.2), COBBLE_DARK, Enum.Material.Cobblestone)
+	makePart(wallsModel, "EastGateBeam", Vector3.new(4.4, 2.8, 22.4), CFrame.new(33, 16.4, 0), TIMBER_DARK, Enum.Material.Wood)
+	local eastSign = makePart(wallsModel, "EastGateSign", Vector3.new(0.45, 2.5, 12.6), CFrame.new(30.2, 16.4, 0), TIMBER_MID, Enum.Material.Wood, false)
+	attachSignLabel(eastSign, Enum.NormalId.Left, "THE PRAIRIE  ->", Color3.fromRGB(172, 246, 154))
 
-	-- 6. Fenced Training Dummy Yard & Road Fences
-	buildWoodenFenceRun(worldRoot, Vector3.new(-11, 0.6, 44), Vector3.new(15, 0.6, 44))
-	buildWoodenFenceRun(worldRoot, Vector3.new(-11, 0.6, 26), Vector3.new(-11, 0.6, 44))
-	buildWoodenFenceRun(worldRoot, Vector3.new(15, 0.6, 26), Vector3.new(15, 0.6, 44))
-	buildWoodenFenceRun(worldRoot, Vector3.new(-88, 0.6, -9), Vector3.new(-58, 0.6, -9))
-	buildWoodenFenceRun(worldRoot, Vector3.new(-88, 0.6, 9), Vector3.new(-66, 0.6, 9))
+	-- 4 Stone Corner Watchtowers framing Havenbrook's skyline
+	buildCornerWatchtower(wallsModel, "TowerNW", Vector3.new(-93, 4.0, -67))
+	buildCornerWatchtower(wallsModel, "TowerNE", Vector3.new(33, 4.0, -67))
+	buildCornerWatchtower(wallsModel, "TowerSW", Vector3.new(-93, 4.0, 67))
+	buildCornerWatchtower(wallsModel, "TowerSE", Vector3.new(33, 4.0, 67))
+	wallsModel.Parent = villageFolder
 
-	-- 7. Village Buildings & Interactive RPG Stations
-	local innBedPrompt = buildVillageInn(worldRoot)
+	-- Fenced Training Dummy Yard & Road Fences (Lower Square Y = 4.0)
+	buildWoodenFenceRun(villageFolder, Vector3.new(-10, 4.0, 48), Vector3.new(18, 4.0, 48))
+	buildWoodenFenceRun(villageFolder, Vector3.new(-10, 4.0, 28), Vector3.new(-10, 4.0, 48))
+	buildWoodenFenceRun(villageFolder, Vector3.new(18, 4.0, 28), Vector3.new(18, 4.0, 48))
+	buildWoodenFenceRun(villageFolder, Vector3.new(-88, 4.0, -9), Vector3.new(-62, 4.0, -9))
+	buildWoodenFenceRun(villageFolder, Vector3.new(-88, 4.0, 9), Vector3.new(-74, 4.0, 9))
+
+	-- Interactive Village Buildings & Landmarks
+	local innBedPrompt = buildVillageInn(villageFolder)
 	WorldTravelService.BindBedPrompt("havenbrook_inn_bed", innBedPrompt)
 
-	local cabinetPrompt = buildCabinetStation(worldRoot)
+	local cabinetPrompt = buildCabinetStation(villageFolder)
 	StatEquipmentService.BindCabinetPrompt(cabinetPrompt)
 
-	local shopPrompt = buildShopStall(worldRoot)
+	local shopPrompt = buildShopStall(villageFolder)
 	EconomyService.BindShopPrompt(shopPrompt)
 
-	local bankPrompt = buildBankStation(worldRoot)
+	local bankPrompt = buildBankStation(villageFolder)
 	EconomyService.BindBankPrompt(bankPrompt)
 
-	buildHeroStatue(worldRoot)
+	buildForgeShed(villageFolder)
+	buildHeroStatue(villageFolder)
 
-	-- 8. Bandit Meadows Island Ground (X = +48..+184, Z = -74..+74, Top Y = 0.6)
-	makePart(worldRoot, "MeadowLawn", Vector3.new(138, 4, 148), CFrame.new(116, -1.4, 0), GRASS_MEADOW, Enum.Material.Grass)
-	makePart(worldRoot, "MeadowCliffTrim", Vector3.new(140, 2.4, 150), CFrame.new(116, -2.5, 0), COBBLE_DARK, Enum.Material.Slate)
-	makePart(worldRoot, "BanditTrail", Vector3.new(96, 0.18, 14), CFrame.new(94, 0.61, 0), DIRT_PATH, Enum.Material.Ground)
-	makePart(worldRoot, "BanditTrailMirror", Vector3.new(12, 0.18, 38), CFrame.new(146, 0.61, -18), DIRT_PATH, Enum.Material.Ground)
-
-	-- 9. Havenbrook Arched Timber Bridge over the creek (X = 28..48, Z = -7..+7)
-	local bridge = Instance.new("Model")
-	bridge.Name = "HavenbrookBridge"
-	bridge.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	makePart(bridge, "Deck", Vector3.new(22, 0.8, 12), CFrame.new(38, 1.0, 0), TIMBER_MID, Enum.Material.WoodPlanks)
-	makeWedge(bridge, "RampWest", Vector3.new(12, 0.8, 4), CFrame.new(25, 0.9, 0) * CFrame.Angles(0, math.rad(-90), 0), TIMBER_MID, Enum.Material.WoodPlanks)
-	makeWedge(bridge, "RampEast", Vector3.new(12, 0.8, 4), CFrame.new(51, 0.9, 0) * CFrame.Angles(0, math.rad(90), 0), TIMBER_MID, Enum.Material.WoodPlanks)
-	for _, bz in { -5.6, 5.6 } do
-		makePart(bridge, "Rail", Vector3.new(22, 0.45, 0.45), CFrame.new(38, 2.7, bz), TIMBER_DARK, Enum.Material.Wood)
-		for _, bx in { 28, 38, 48 } do
-			makePart(bridge, "Post", Vector3.new(0.65, 2.6, 0.65), CFrame.new(bx, 2.0, bz), TIMBER_DARK, Enum.Material.Wood)
-		end
+	-- Warm Village Street Lanterns & Framing Town Trees
+	for _, lp in {
+		Vector3.new(-10, 4.0, -11),
+		Vector3.new(-10, 4.0, 11),
+		Vector3.new(22, 4.0, -9),
+		Vector3.new(-38, 8.0, -26),
+		Vector3.new(-6, 8.0, -26),
+		Vector3.new(-74, 4.0, -7),
+	} do
+		addLantern(villageFolder, lp)
 	end
-	bridge.Parent = worldRoot
-
-	-- 10. Lanterns, Trees & Landmarks
-	addLantern(worldRoot, Vector3.new(-8, 0.6, -12))
-	addLantern(worldRoot, Vector3.new(-8, 0.6, 12))
-	addLantern(worldRoot, Vector3.new(18, 0.6, -9))
-	addLantern(worldRoot, Vector3.new(-32, 0.6, -18))
-	addLantern(worldRoot, Vector3.new(56, 0.6, -8))
-	addLantern(worldRoot, Vector3.new(-74, 0.6, -7))
-
-	local treeSpecs: { { pos: Vector3, h: number, wide: boolean } } = {
-		{ pos = Vector3.new(-76, 0.6, -42), h = 13, wide = true },
-		{ pos = Vector3.new(-76, 0.6, 44), h = 14, wide = false },
-		{ pos = Vector3.new(-6, 0.6, -46), h = 13, wide = true },
-		{ pos = Vector3.new(16, 0.6, 46), h = 12, wide = false },
-		{ pos = Vector3.new(-58, 0.6, 44), h = 13, wide = true },
-		{ pos = Vector3.new(72, 0.6, -46), h = 14, wide = true },
-		{ pos = Vector3.new(96, 0.6, 48), h = 15, wide = false },
-		{ pos = Vector3.new(138, 0.6, 46), h = 14, wide = true },
-		{ pos = Vector3.new(166, 0.6, -10), h = 13, wide = false },
-		{ pos = Vector3.new(124, 0.6, -50), h = 14, wide = true },
-		{ pos = Vector3.new(162, 0.6, 32), h = 14, wide = false },
-	}
-	for _, t in treeSpecs do
-		buildPilgrammedTree(worldRoot, t.pos, t.h, t.wide)
+	for _, tc in {
+		{ pos = Vector3.new(-78, 8.0, -52), h = 13, v = 1 },
+		{ pos = Vector3.new(-80, 4.0, 50), h = 14, v = 2 },
+		{ pos = Vector3.new(20, 4.0, 54), h = 13, v = 3 },
+		{ pos = Vector3.new(24, 4.0, -54), h = 14, v = 1 },
+	} do
+		PrairieTerrainBuilder.BuildTree(villageFolder, tc.pos, tc.h, tc.v)
 	end
 
-	local props: { { size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material } } = {
-		{ size = Vector3.new(7, 3.6, 6), cf = CFrame.new(94, 2.2, -26) * CFrame.Angles(0, 0.4, 0), col = COBBLE_DARK, mat = Enum.Material.Slate },
-		{ size = Vector3.new(6.5, 3.2, 5.5), cf = CFrame.new(122, 2.0, 28) * CFrame.Angles(0, -0.5, 0), col = COBBLE_DARK, mat = Enum.Material.Slate },
-		{ size = Vector3.new(2.6, 2.4, 2.6), cf = CFrame.new(76, 1.8, 22), col = TIMBER_MID, mat = Enum.Material.WoodPlanks },
-		{ size = Vector3.new(2.4, 2.2, 2.4), cf = CFrame.new(112, 1.7, -18), col = TIMBER_MID, mat = Enum.Material.WoodPlanks },
-		{ size = Vector3.new(2.6, 2.4, 2.6), cf = CFrame.new(-70, 1.8, -14), col = TIMBER_MID, mat = Enum.Material.WoodPlanks },
-	}
-	for i, pr in props do
-		makePart(worldRoot, "Prop" .. tostring(i), pr.size, pr.cf, pr.col, pr.mat)
-	end
+	-- 4. Build Both Fast-Travel Mirrors at their exact elevated terrace heights!
+	local plazaMirrorPrompt = buildMirrorModel(villageFolder, WorldZones.Mirrors.havenbrook_plaza_mirror, 8.0)
+	WorldTravelService.BindMirrorPrompt("havenbrook_plaza_mirror", plazaMirrorPrompt)
 
+	local prairieMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.bandit_overlook_mirror, 12.0)
+	WorldTravelService.BindMirrorPrompt("bandit_overlook_mirror", prairieMirrorPrompt)
+
+	-- 5. Crisp Sunlit Pilgrammed Initial Atmosphere Baseline
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmo then
-		atmo.Density = 0.14
-		atmo.Haze = 0.18
+		atmo.Density = 0.21
+		atmo.Haze = 0.36
+		atmo.Offset = 0.14
 	end
-
-	for mirrorId, mirrorDef in WorldZones.Mirrors do
-		local prompt = buildMirrorModel(worldRoot, mirrorDef)
-		WorldTravelService.BindMirrorPrompt(mirrorId, prompt)
-	end
-
-	worldRoot.Parent = workspace
 end
 
 return StarterWorldBuilder

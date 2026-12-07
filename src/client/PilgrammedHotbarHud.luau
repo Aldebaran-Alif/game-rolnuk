@@ -1,7 +1,9 @@
 --!strict
--- Authentic 9-slot Pilgrammed Hotbar UI (#18181A dark sharp boxes, crisp white 1.5px rim, 0px corners).
--- Disables Roblox's default Backpack GUI and renders owned weapons & consumables across Slots 1-9
--- (Old Sword, Health Potion with live stack count, Magic Branch, Wooden Dagger, Copper Sword).
+-- Authentic 9-Slot Pilgrammed Text-First Hotbar UI (matching user's revised mockup & pilgrammed-ui):
+--   - Deep dark charcoal boxes (#16161C), 0px sharp corners, organic hand-inked double white-on-black frame
+--   - Centered top slot number (1..9) + crisp wrapped serif Item Name in exact Pilgrammed Rarity color
+--     (zero cartoon icon clutter — identical to Pilgrammed's "1 / Old Sword" slot layout!)
+--   - Clean combo cooldown sweep, Heavy (R) timer badge, and stack counter on consumables.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,8 +16,8 @@ local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
 local PILGRAMMED_FONT = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
-local SLOT_SIZE = 48
-local SLOT_GAP = 5
+local SLOT_SIZE = 58
+local SLOT_GAP = 6
 
 local PilgrammedHotbarHud = {}
 
@@ -28,170 +30,27 @@ export type HotbarHandle = {
 }
 
 type SlotWidget = {
+	holder: Frame,
 	btn: TextButton,
 	rim: UIStroke,
+	outerRim: UIStroke,
 	numLbl: TextLabel,
 	nameLbl: TextLabel,
 	countLbl: TextLabel,
-	iconContainer: Frame,
 	comboSweep: Frame,
 	heavyBg: Frame,
 	heavyTxt: TextLabel,
 	weaponId: string,
 }
 
-local function iconPart(parent: Instance, name: string, x: number, y: number, w: number, h: number, rot: number, col: Color3, z: number, strokeCol: Color3?)
-	local f = Instance.new("Frame")
-	f.Name = name
-	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.Position = UDim2.fromOffset(x, y)
-	f.Size = UDim2.fromOffset(w, h)
-	f.Rotation = rot
-	f.BackgroundColor3 = col
-	f.BorderSizePixel = 0
-	f.Active = false
-	f.ZIndex = z
-	f.Parent = parent
-	if strokeCol then
-		local st = Instance.new("UIStroke")
-		st.Color = strokeCol
-		st.Thickness = 1.1
-		st.Parent = f
-	end
-	return f
-end
-
-local function buildOldSwordIcon(parent: Instance)
-	local holder = Instance.new("Frame")
-	holder.Name = "WeaponIcon"
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.new(0.5, 0, 0.44, 0)
-	holder.Size = UDim2.fromOffset(32, 32)
-	holder.Rotation = -45
-	holder.BackgroundTransparency = 1
-	holder.Active = false
-	holder.Parent = parent
-
-	local darkOut = Color3.fromRGB(20, 18, 22)
-	local steelCol = Color3.fromRGB(132, 138, 148)
-	local rustCol = Color3.fromRGB(172, 78, 36)
-	iconPart(holder, "Tip", 16, 2, 4, 4, 0, steelCol, 2, darkOut)
-	iconPart(holder, "Blade", 16, 11, 5, 17, 0, steelCol, 2, darkOut)
-	iconPart(holder, "Rust1", 15, 7, 3, 4, 0, rustCol, 4, nil)
-	iconPart(holder, "Rust2", 17, 14, 3, 4, 0, rustCol, 4, nil)
-	iconPart(holder, "Guard", 16, 21, 14, 3, 0, Color3.fromRGB(108, 76, 56), 4, darkOut)
-	iconPart(holder, "Grip", 16, 26, 3, 7, 0, Color3.fromRGB(68, 44, 30), 3, darkOut)
-	iconPart(holder, "Pommel", 16, 30, 5, 3, 0, Color3.fromRGB(82, 78, 84), 4, darkOut)
-end
-
-local function buildWoodenDaggerIcon(parent: Instance)
-	local holder = Instance.new("Frame")
-	holder.Name = "WeaponIcon"
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.new(0.5, 0, 0.44, 0)
-	holder.Size = UDim2.fromOffset(32, 32)
-	holder.Rotation = -45
-	holder.BackgroundTransparency = 1
-	holder.Active = false
-	holder.Parent = parent
-
-	local darkOut = Color3.fromRGB(28, 18, 10)
-	iconPart(holder, "Tip", 16, 7, 3, 3, 0, Color3.fromRGB(204, 154, 94), 2, darkOut)
-	iconPart(holder, "Blade", 16, 14, 4, 11, 0, Color3.fromRGB(178, 128, 74), 2, darkOut)
-	iconPart(holder, "Guard", 16, 20, 10, 3, 0, Color3.fromRGB(116, 76, 42), 4, darkOut)
-	iconPart(holder, "Grip", 16, 25, 3, 7, 0, Color3.fromRGB(196, 174, 134), 3, darkOut)
-end
-
-local function buildCopperSwordIcon(parent: Instance)
-	local holder = Instance.new("Frame")
-	holder.Name = "WeaponIcon"
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.new(0.5, 0, 0.44, 0)
-	holder.Size = UDim2.fromOffset(32, 32)
-	holder.Rotation = -45
-	holder.BackgroundTransparency = 1
-	holder.Active = false
-	holder.Parent = parent
-
-	local darkOut = Color3.fromRGB(28, 14, 8)
-	local copperCol = Color3.fromRGB(224, 128, 68)
-	iconPart(holder, "Tip", 16, 2, 4, 4, 0, Color3.fromRGB(244, 164, 98), 2, darkOut)
-	iconPart(holder, "Blade", 16, 12, 6, 18, 0, copperCol, 2, darkOut)
-	iconPart(holder, "Guard", 16, 21, 15, 3, 0, Color3.fromRGB(152, 84, 46), 4, darkOut)
-	iconPart(holder, "Patina", 16, 21, 3, 3, 0, Color3.fromRGB(88, 164, 138), 5, nil)
-	iconPart(holder, "Grip", 16, 26, 3, 7, 0, Color3.fromRGB(82, 48, 30), 3, darkOut)
-end
-
-local function buildMagicBranchIcon(parent: Instance)
-	local holder = Instance.new("Frame")
-	holder.Name = "WeaponIcon"
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.new(0.5, 0, 0.45, 0)
-	holder.Size = UDim2.fromOffset(32, 32)
-	holder.Rotation = -38
-	holder.BackgroundTransparency = 1
-	holder.Active = false
-	holder.Parent = parent
-
-	local barkOut = Color3.fromRGB(24, 14, 8)
-	iconPart(holder, "Stem", 16, 23, 4, 14, 0, Color3.fromRGB(112, 74, 42), 2, barkOut)
-	iconPart(holder, "ForkL", 11, 11, 3, 12, -26, Color3.fromRGB(134, 90, 52), 2, barkOut)
-	iconPart(holder, "ForkR", 21, 11, 3, 12, 26, Color3.fromRGB(134, 90, 52), 2, barkOut)
-
-	local orb = iconPart(holder, "ManaOrb", 16, 9, 8, 8, 0, Color3.fromRGB(212, 246, 255), 4, Color3.fromRGB(48, 178, 255))
-	local oc = Instance.new("UICorner")
-	oc.CornerRadius = UDim.new(1, 0)
-	oc.Parent = orb
-end
-
-local function buildHealthPotionIcon(parent: Instance)
-	local holder = Instance.new("Frame")
-	holder.Name = "WeaponIcon"
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.new(0.5, 0, 0.44, 0)
-	holder.Size = UDim2.fromOffset(30, 30)
-	holder.BackgroundTransparency = 1
-	holder.Active = false
-	holder.Parent = parent
-
-	local outCol = Color3.fromRGB(22, 14, 18)
-	iconPart(holder, "Cork", 15, 4, 6, 4, 0, Color3.fromRGB(146, 98, 56), 3, outCol)
-	iconPart(holder, "Neck", 15, 8, 5, 5, 0, Color3.fromRGB(218, 230, 240), 2, outCol)
-	local bulb = iconPart(holder, "Bulb", 15, 19, 16, 16, 0, Color3.fromRGB(224, 44, 62), 2, outCol)
-	local bc = Instance.new("UICorner")
-	bc.CornerRadius = UDim.new(1, 0)
-	bc.Parent = bulb
-	local shine = iconPart(holder, "Shine", 12, 16, 4, 4, 0, Color3.fromRGB(255, 198, 206), 4, nil)
-	local sc = Instance.new("UICorner")
-	sc.CornerRadius = UDim.new(1, 0)
-	sc.Parent = shine
-end
-
-local function buildIconForWeapon(parent: Instance, weaponId: string)
-	for _, ch in parent:GetChildren() do
-		ch:Destroy()
-	end
-	if weaponId == "MagicBranch" then
-		buildMagicBranchIcon(parent)
-	elseif weaponId == "HealthPotion" then
-		buildHealthPotionIcon(parent)
-	elseif weaponId == "WoodenDagger" then
-		buildWoodenDaggerIcon(parent)
-	elseif weaponId == "CopperSword" then
-		buildCopperSwordIcon(parent)
-	elseif weaponId == "OldSword" then
-		buildOldSwordIcon(parent)
-	end
-end
-
 local function createTimerBadge(parent: Instance, strokeCol: Color3, textCol: Color3): (Frame, TextLabel)
 	local bg = Instance.new("Frame")
 	bg.Name = "HeavyBadgeBg"
 	bg.AnchorPoint = Vector2.new(1, 0)
 	bg.Position = UDim2.new(1, -2, 0, 2)
-	bg.Size = UDim2.fromOffset(24, 14)
-	bg.BackgroundColor3 = Color3.fromRGB(24, 20, 30)
-	bg.BackgroundTransparency = 0.14
+	bg.Size = UDim2.fromOffset(22, 13)
+	bg.BackgroundColor3 = Color3.fromRGB(16, 14, 20)
+	bg.BackgroundTransparency = 0.12
 	bg.BorderSizePixel = 0
 	bg.Visible = false
 	bg.Active = false
@@ -218,6 +77,28 @@ local function createTimerBadge(parent: Instance, strokeCol: Color3, textCol: Co
 	return bg, lbl
 end
 
+local function addSketchyCornerNotches(parent: GuiObject)
+	-- Subtle hand-inked outer corner accent pips evoking Pilgrammed's sketchy white-on-black frame
+	local coords = {
+		{ ax = 0, ay = 0, px = 0, py = 0 },
+		{ ax = 1, ay = 0, px = 0, py = 0 },
+		{ ax = 0, ay = 1, px = 0, py = 0 },
+		{ ax = 1, ay = 1, px = 0, py = 0 },
+	}
+	for idx, c in coords do
+		local notch = Instance.new("Frame")
+		notch.Name = "CornerPip" .. tostring(idx)
+		notch.AnchorPoint = Vector2.new(c.ax, c.ay)
+		notch.Position = UDim2.new(c.ax, c.px, c.ay, c.py)
+		notch.Size = UDim2.fromOffset(4, 4)
+		notch.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+		notch.BorderSizePixel = 0
+		notch.Active = false
+		notch.ZIndex = 6
+		notch.Parent = parent
+	end
+end
+
 function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): HotbarHandle
 	pcall(function()
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -234,7 +115,7 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "PilgrammedHotbarGui"
 	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 9
+	gui.DisplayOrder = 10
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
@@ -246,8 +127,8 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 	local row = Instance.new("Frame")
 	row.Name = "HotbarRow"
 	row.AnchorPoint = Vector2.new(0.5, 1)
-	row.Position = UDim2.new(0.5, 0, 1, -12)
-	row.Size = UDim2.fromOffset(totalW, SLOT_SIZE)
+	row.Position = UDim2.new(0.5, 0, 1, -22)
+	row.Size = UDim2.fromOffset(totalW, SLOT_SIZE + 6)
 	row.BackgroundTransparency = 1
 	row.Active = false
 	row.Parent = gui
@@ -259,7 +140,7 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, SLOT_GAP)
 	layout.Parent = row
@@ -273,38 +154,48 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		local equipped = filled and (wid == equippedWeaponId)
 		local spec = if filled then WeaponCatalog.Get(wid) else nil
 
-		sw.btn.BackgroundTransparency = if filled then 0.10 else 0.34
-		sw.numLbl.TextTransparency = if filled then 0 else 0.38
+		sw.btn.Position = if equipped then UDim2.fromOffset(0, -3) else UDim2.fromOffset(0, 0)
+		sw.btn.BackgroundTransparency = if equipped then 0.04 elseif filled then 0.10 else 0.24
+		sw.numLbl.TextTransparency = if filled then 0 else 0.42
 
 		if equipped then
 			if wid == "MagicBranch" then
-				sw.rim.Color = Color3.fromRGB(108, 224, 255)
-				sw.btn.BackgroundColor3 = Color3.fromRGB(22, 34, 48)
+				sw.rim.Color = Color3.fromRGB(128, 228, 255)
+				sw.btn.BackgroundColor3 = Color3.fromRGB(24, 34, 48)
 			elseif wid == "HealthPotion" then
-				sw.rim.Color = Color3.fromRGB(255, 118, 128)
-				sw.btn.BackgroundColor3 = Color3.fromRGB(48, 22, 28)
+				sw.rim.Color = Color3.fromRGB(255, 134, 146)
+				sw.btn.BackgroundColor3 = Color3.fromRGB(44, 22, 28)
 			else
-				sw.rim.Color = Color3.fromRGB(255, 228, 126)
-				sw.btn.BackgroundColor3 = Color3.fromRGB(44, 34, 24)
+				sw.rim.Color = Color3.fromRGB(255, 252, 236)
+				sw.btn.BackgroundColor3 = Color3.fromRGB(44, 44, 54)
 			end
-			sw.rim.Thickness = 2.0
+			sw.rim.Thickness = 2.4
 			sw.rim.Transparency = 0
 		elseif spec then
-			sw.rim.Color = Color3.fromRGB(236, 236, 244)
-			sw.rim.Thickness = 1.5
-			sw.rim.Transparency = 0.12
-			sw.btn.BackgroundColor3 = Color3.fromRGB(24, 24, 26)
+			sw.rim.Color = Color3.fromRGB(238, 238, 246)
+			sw.rim.Thickness = 1.8
+			sw.rim.Transparency = 0.08
+			sw.btn.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
 		else
-			sw.rim.Color = Color3.fromRGB(220, 220, 230)
-			sw.rim.Thickness = 1.4
-			sw.rim.Transparency = 0.42
-			sw.btn.BackgroundColor3 = Color3.fromRGB(24, 24, 26)
+			sw.rim.Color = Color3.fromRGB(224, 224, 234)
+			sw.rim.Thickness = 1.6
+			sw.rim.Transparency = 0.22
+			sw.btn.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
 		end
 
 		if spec then
 			sw.nameLbl.Visible = true
-			sw.nameLbl.Text = spec.shortLabel
-			sw.nameLbl.TextColor3 = spec.rarityColor
+			sw.nameLbl.Text = spec.displayName
+			-- Authentic Pilgrammed rarity colors matching mockup ("Old Sword" ivory, "Magic Branch" cyan, etc.)
+			if wid == "MagicBranch" then
+				sw.nameLbl.TextColor3 = Color3.fromRGB(118, 228, 255)
+			elseif wid == "HealthPotion" then
+				sw.nameLbl.TextColor3 = Color3.fromRGB(255, 138, 146)
+			elseif wid == "CopperSword" then
+				sw.nameLbl.TextColor3 = Color3.fromRGB(255, 192, 122)
+			else
+				sw.nameLbl.TextColor3 = Color3.fromRGB(244, 242, 236)
+			end
 		else
 			sw.nameLbl.Visible = false
 			sw.nameLbl.Text = ""
@@ -314,7 +205,7 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 			local pots = (lp:GetAttribute("Potions") :: number?) or 0
 			sw.countLbl.Visible = true
 			sw.countLbl.Text = "x" .. tostring(pots)
-			sw.countLbl.TextColor3 = if pots > 0 then Color3.fromRGB(255, 232, 232) else Color3.fromRGB(160, 120, 120)
+			sw.countLbl.TextColor3 = if pots > 0 then Color3.fromRGB(255, 234, 234) else Color3.fromRGB(156, 118, 122)
 		else
 			sw.countLbl.Visible = false
 		end
@@ -322,82 +213,120 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		local badgeStroke = sw.heavyBg:FindFirstChildOfClass("UIStroke")
 		if wid == "MagicBranch" then
 			if badgeStroke then
-				badgeStroke.Color = Color3.fromRGB(86, 212, 255)
+				badgeStroke.Color = Color3.fromRGB(92, 218, 255)
 			end
-			sw.heavyTxt.TextColor3 = Color3.fromRGB(186, 242, 255)
+			sw.heavyTxt.TextColor3 = Color3.fromRGB(190, 244, 255)
 		else
 			if badgeStroke then
-				badgeStroke.Color = Color3.fromRGB(255, 194, 88)
+				badgeStroke.Color = Color3.fromRGB(255, 200, 96)
 			end
-			sw.heavyTxt.TextColor3 = Color3.fromRGB(255, 224, 134)
+			sw.heavyTxt.TextColor3 = Color3.fromRGB(255, 228, 142)
 		end
 	end
 
 	for i = 1, count do
+		-- Fixed slot wrapper so equipped slot can lift -3px cleanly without shifting UIListLayout!
+		local holder = Instance.new("Frame")
+		holder.Name = "SlotWrap" .. tostring(i)
+		holder.LayoutOrder = i
+		holder.Size = UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE)
+		holder.BackgroundTransparency = 1
+		holder.Active = false
+		holder.Parent = row
+
 		local btn = Instance.new("TextButton")
 		btn.Name = "Slot" .. tostring(i)
-		btn.LayoutOrder = i
 		btn.Size = UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE)
-		btn.BackgroundColor3 = Color3.fromRGB(24, 24, 26)
-		btn.BackgroundTransparency = 0.34
+		btn.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+		btn.BackgroundTransparency = 0.24
 		btn.BorderSizePixel = 0
 		btn.AutoButtonColor = false
 		btn.Text = ""
-		btn.ClipsDescendants = true
-		btn.Parent = row
+		btn.ClipsDescendants = false
+		btn.Parent = holder
+
+		-- Thick outer black ink outline (gives Pilgrammed hand-drawn silhouette against bright sky/grass!)
+		local outerRim = Instance.new("UIStroke")
+		outerRim.Name = "OuterBlackRim"
+		outerRim.Color = Color3.fromRGB(6, 6, 8)
+		outerRim.Thickness = 3.2
+		outerRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		outerRim.Parent = btn
+
+		-- Crisp white inner frame right inside the black outline
+		local innerFrame = Instance.new("Frame")
+		innerFrame.Name = "WhiteInnerFrame"
+		innerFrame.Position = UDim2.fromOffset(1, 1)
+		innerFrame.Size = UDim2.new(1, -2, 1, -2)
+		innerFrame.BackgroundTransparency = 1
+		innerFrame.Active = false
+		innerFrame.ZIndex = 4
+		innerFrame.Parent = btn
 
 		local rim = Instance.new("UIStroke")
 		rim.Name = "SlotRim"
-		rim.Color = Color3.fromRGB(230, 230, 238)
-		rim.Thickness = 1.5
-		rim.Transparency = 0.42
+		rim.Color = Color3.fromRGB(234, 234, 242)
+		rim.Thickness = 1.6
+		rim.Transparency = 0.22
 		rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		rim.Parent = btn
+		rim.Parent = innerFrame
 
-		local innerFrame = Instance.new("Frame")
-		innerFrame.Name = "InnerBorder"
-		innerFrame.Position = UDim2.fromOffset(2, 2)
-		innerFrame.Size = UDim2.new(1, -4, 1, -4)
-		innerFrame.BackgroundTransparency = 1
-		innerFrame.Active = false
-		innerFrame.Parent = btn
+		addSketchyCornerNotches(btn)
 
-		local innerStroke = Instance.new("UIStroke")
-		innerStroke.Color = Color3.fromRGB(10, 8, 12)
-		innerStroke.Thickness = 1.5
-		innerStroke.Parent = innerFrame
-
-		local iconContainer = Instance.new("Frame")
-		iconContainer.Name = "IconHolder"
-		iconContainer.Size = UDim2.fromScale(1, 1)
-		iconContainer.BackgroundTransparency = 1
-		iconContainer.Active = false
-		iconContainer.Parent = btn
-
+		-- Top-center crisp serif slot number (exact Pilgrammed mockup style: "1" above "Old Sword")
 		local numLbl = Instance.new("TextLabel")
 		numLbl.Name = "SlotNumber"
-		numLbl.Position = UDim2.fromOffset(3, 1)
-		numLbl.Size = UDim2.fromOffset(14, 14)
+		numLbl.AnchorPoint = Vector2.new(0.5, 0)
+		numLbl.Position = UDim2.new(0.5, 0, 0, 2)
+		numLbl.Size = UDim2.fromOffset(24, 15)
 		numLbl.BackgroundTransparency = 1
 		numLbl.FontFace = PILGRAMMED_FONT
-		numLbl.TextSize = 11
-		numLbl.TextXAlignment = Enum.TextXAlignment.Left
-		numLbl.TextColor3 = Color3.fromRGB(238, 238, 244)
-		numLbl.TextTransparency = 0.38
+		numLbl.TextSize = 12
+		numLbl.TextXAlignment = Enum.TextXAlignment.Center
+		numLbl.TextColor3 = Color3.fromRGB(240, 240, 248)
+		numLbl.TextTransparency = 0.42
 		numLbl.Text = tostring(i)
 		numLbl.Active = false
 		numLbl.ZIndex = 6
 		numLbl.Parent = btn
 		local numStroke = Instance.new("UIStroke")
 		numStroke.Color = Color3.new(0, 0, 0)
-		numStroke.Thickness = 1.3
+		numStroke.Thickness = 1.6
 		numStroke.Parent = numLbl
 
+		-- Centered multi-line serif item name filling the slot cleanly (Pilgrammed text-first slot!)
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Name = "WeaponName"
+		nameLbl.Position = UDim2.fromOffset(3, 15)
+		nameLbl.Size = UDim2.new(1, -6, 1, -17)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.FontFace = PILGRAMMED_FONT
+		nameLbl.TextSize = 14
+		nameLbl.TextScaled = true
+		nameLbl.TextWrapped = true
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Center
+		nameLbl.TextYAlignment = Enum.TextYAlignment.Center
+		nameLbl.TextColor3 = Color3.fromRGB(246, 244, 238)
+		nameLbl.Text = ""
+		nameLbl.Visible = false
+		nameLbl.Active = false
+		nameLbl.ZIndex = 6
+		nameLbl.Parent = btn
+		local nameSizeLimit = Instance.new("UITextSizeConstraint")
+		nameSizeLimit.MinTextSize = 11
+		nameSizeLimit.MaxTextSize = 15
+		nameSizeLimit.Parent = nameLbl
+		local nameStroke = Instance.new("UIStroke")
+		nameStroke.Color = Color3.new(0, 0, 0)
+		nameStroke.Thickness = 1.8
+		nameStroke.Parent = nameLbl
+
+		-- Bottom-right stack counter (e.g. x2 on Health Potion)
 		local countLbl = Instance.new("TextLabel")
 		countLbl.Name = "StackCount"
-		countLbl.AnchorPoint = Vector2.new(1, 0)
-		countLbl.Position = UDim2.new(1, -3, 0, 1)
-		countLbl.Size = UDim2.fromOffset(24, 14)
+		countLbl.AnchorPoint = Vector2.new(1, 1)
+		countLbl.Position = UDim2.new(1, -3, 1, -2)
+		countLbl.Size = UDim2.fromOffset(26, 13)
 		countLbl.BackgroundTransparency = 1
 		countLbl.FontFace = PILGRAMMED_FONT
 		countLbl.TextSize = 10
@@ -410,41 +339,33 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		countLbl.Parent = btn
 		local cStroke = Instance.new("UIStroke")
 		cStroke.Color = Color3.new(0, 0, 0)
-		cStroke.Thickness = 1.3
+		cStroke.Thickness = 1.4
 		cStroke.Parent = countLbl
 
-		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Name = "WeaponName"
-		nameLbl.AnchorPoint = Vector2.new(0.5, 1)
-		nameLbl.Position = UDim2.new(0.5, 0, 1, -2)
-		nameLbl.Size = UDim2.new(1, -4, 0, 11)
-		nameLbl.BackgroundTransparency = 1
-		nameLbl.FontFace = PILGRAMMED_FONT
-		nameLbl.TextSize = 8
-		nameLbl.TextColor3 = Color3.fromRGB(246, 238, 222)
-		nameLbl.Text = ""
-		nameLbl.Visible = false
-		nameLbl.Active = false
-		nameLbl.ZIndex = 6
-		nameLbl.Parent = btn
-		local nameStroke = Instance.new("UIStroke")
-		nameStroke.Color = Color3.new(0, 0, 0)
-		nameStroke.Thickness = 1.2
-		nameStroke.Parent = nameLbl
+		-- Cooldown sweep clipped cleanly inside slot interior
+		local sweepClip = Instance.new("Frame")
+		sweepClip.Name = "SweepClip"
+		sweepClip.Position = UDim2.fromOffset(2, 2)
+		sweepClip.Size = UDim2.new(1, -4, 1, -4)
+		sweepClip.BackgroundTransparency = 1
+		sweepClip.ClipsDescendants = true
+		sweepClip.Active = false
+		sweepClip.ZIndex = 5
+		sweepClip.Parent = btn
 
 		local cSweep = Instance.new("Frame")
 		cSweep.Name = "ComboCooldownSweep"
 		cSweep.AnchorPoint = Vector2.new(0, 1)
 		cSweep.Position = UDim2.fromScale(0, 1)
 		cSweep.Size = UDim2.fromScale(1, 0)
-		cSweep.BackgroundColor3 = Color3.fromRGB(16, 16, 24)
-		cSweep.BackgroundTransparency = 0.52
+		cSweep.BackgroundColor3 = Color3.fromRGB(12, 12, 20)
+		cSweep.BackgroundTransparency = 0.48
 		cSweep.BorderSizePixel = 0
 		cSweep.Active = false
 		cSweep.ZIndex = 5
-		cSweep.Parent = btn
+		cSweep.Parent = sweepClip
 
-		local heavyBg, heavyTxt = createTimerBadge(btn, Color3.fromRGB(255, 194, 88), Color3.fromRGB(255, 224, 134))
+		local heavyBg, heavyTxt = createTimerBadge(btn, Color3.fromRGB(255, 200, 96), Color3.fromRGB(255, 228, 142))
 
 		local slotIdx = i
 		btn.Activated:Connect(function()
@@ -454,12 +375,13 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		end)
 
 		slots[i] = {
+			holder = holder,
 			btn = btn,
 			rim = rim,
+			outerRim = outerRim,
 			numLbl = numLbl,
 			nameLbl = nameLbl,
 			countLbl = countLbl,
-			iconContainer = iconContainer,
 			comboSweep = cSweep,
 			heavyBg = heavyBg,
 			heavyTxt = heavyTxt,
@@ -478,12 +400,18 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 	local function updateScale()
 		local cam = workspace.CurrentCamera
 		if cam then
+			local userScale = math.clamp((lp:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.40)
 			local byH = cam.ViewportSize.Y / 1080
-			local byW = (cam.ViewportSize.X * 0.92) / totalW
-			deviceScale.Scale = math.clamp(math.min(byH, byW), 0.70, 1.12)
+			local byW = (cam.ViewportSize.X * 0.90) / totalW
+			local baseSc = math.clamp(math.min(byH, byW), 0.70, 1.12)
+			local maxFit = (cam.ViewportSize.X * 0.94) / totalW
+			local finalSc = math.clamp(math.min(baseSc * userScale, maxFit), 0.56, 1.48)
+			deviceScale.Scale = finalSc
+			row.Position = UDim2.new(0.5, 0, 1, -math.floor(18 * finalSc + 4))
 		end
 	end
 	updateScale()
+	lp:GetAttributeChangedSignal("SettingHudScale"):Connect(updateScale)
 	local cam = workspace.CurrentCamera
 	if cam then
 		cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
@@ -491,11 +419,7 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 
 	local function applySlots(weaponIds: { string })
 		for idx, sw in slots do
-			local wid = weaponIds[idx] or ""
-			if wid ~= sw.weaponId then
-				sw.weaponId = wid
-				buildIconForWeapon(sw.iconContainer, wid)
-			end
+			sw.weaponId = weaponIds[idx] or ""
 			refreshSlotVisual(sw)
 		end
 	end
