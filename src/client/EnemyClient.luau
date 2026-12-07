@@ -349,6 +349,8 @@ local function applyEnemyAnim(st: TrackedEnemy)
 
 	if st.activeTrack and st.activeTrack ~= tr then
 		st.activeTrack:Stop(0.10)
+	elseif not loop and tr.IsPlaying then
+		tr:Stop(0)
 	end
 	tr.Looped = loop
 	tr:Play(if loop then 0.16 else 0.06, 1, speed)
