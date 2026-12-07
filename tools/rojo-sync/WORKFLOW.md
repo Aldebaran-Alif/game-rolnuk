@@ -6,6 +6,32 @@ Panduan langkah demi langkah **apa yang harus dilakukan** saat membuat fitur bar
 
 ---
 
+## Wajib Sebelum Melakukan Perubahan (Cek `origin/main`)
+
+Setiap kali akan mulai mengedit kode, memperbaiki bug, atau membuat fitur baru, **selalu cek `origin/main` terlebih dahulu** apakah ada perubahan terbaru dari developer lain:
+
+```powershell
+git fetch origin
+git log --oneline HEAD..origin/main
+```
+
+Jika muncul commit baru dari developer lain, **sinkronkan dan merge ke lokal terlebih dahulu** sebelum membuat perubahan:
+- **Jika sedang di branch `main`:**
+  - GUI: Klik **Ambil Update Teman (Pull)**.
+  - Terminal / AI Agent:
+    ```powershell
+    git pull origin main
+    # atau via rojo-sync:
+    .\rojo-sync.exe sync --pull-only --json
+    ```
+- **Jika sedang di branch fitur lokal (misal `fitur-...`):**
+  ```powershell
+  git merge origin/main
+  ```
+- Jika muncul merge conflict, selesaikan konflik terlebih dahulu sebelum lanjut mengedit kode.
+
+---
+
 ## 1. Pertama Kali Setup (Developer Baru / PC Baru)
 
 **Tujuan:** Mengunduh seluruh kode dari GitHub ke PC lokal.
@@ -140,6 +166,10 @@ Kalau ada yang mengedit script di dalam Roblox Studio (bukan di VS Code/file lok
 ## 7. Ringkasan Cepat untuk AI Agent
 
 ```text
+Cek update dev lain    -> git fetch origin
+                          git log --oneline HEAD..origin/main
+                          (jika ada di main: git pull origin main / .\rojo-sync.exe sync --pull-only --json)
+                          (jika di branch fitur: git merge origin/main)
 Cek kondisi repo       -> .\rojo-sync.exe status --json
 Mulai fitur baru       -> .\rojo-sync.exe branch switch main --json
                           .\rojo-sync.exe sync --pull-only --json
