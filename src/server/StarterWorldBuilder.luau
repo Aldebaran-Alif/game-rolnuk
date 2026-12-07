@@ -398,26 +398,17 @@ local function buildMultiRoomStarterCave(worldRoot: Folder)
 	barrier.Transparency = 0.52
 	attachSignLabel(barrier, Enum.NormalId.Left, "Speak with\nElder-ton first!", Color3.fromRGB(255, 232, 224))
 
-	-- Room 6: Descending Stone Exit Tunnel sloping smoothly from (-224, Y=29.0) down to (-194, Y=14.0)!
-	local runLen = 30.0
-	local dropH = 15.0
-	local slopeLen = math.sqrt(runLen * runLen + dropH * dropH)
-	local slopeAng = math.atan2(dropH, runLen)
-	local rampMidX = -209.0
-	local rampMidY = (29.0 + 14.0) * 0.5 - 0.5
-
-	makePart(cave, "R6_ExitRamp", Vector3.new(slopeLen + 1.5, 1.2, 12.0), CFrame.new(rampMidX, rampMidY, 3.0) * CFrame.Angles(0, 0, -slopeAng), CAVE_CHASM_DARK, Enum.Material.Slate, true)
-	for step = 1, 14 do
-		local t = step / 15
-		local sx = -224 + runLen * t
-		local sy = 29.0 - dropH * t
-		makePart(cave, "R6_Step" .. tostring(step), Vector3.new(2.2, 0.35, 11.4), CFrame.new(sx, sy - 0.1, 3.0), COBBLE_MAIN, Enum.Material.Cobblestone, false)
-	end
-	box("R6_WallN", -224, -193, 2, 34, -5, -3, CAVE_SAND_DARK, Enum.Material.Rock)
-	box("R6_WallS", -224, -193, 2, 34, 9, 11, CAVE_SAND_DARK, Enum.Material.Rock)
-	makePart(cave, "R6_Ceiling", Vector3.new(slopeLen + 4, 4.0, 16.0), CFrame.new(rampMidX, rampMidY + 12.5, 3.0) * CFrame.Angles(0, 0, -slopeAng), CAVE_SAND_DARK, Enum.Material.Rock, true)
-	addWallTorch(cave, Vector3.new(-214, 19.5 + YO, -2.5), 28, 1.15)
-	addWallTorch(cave, Vector3.new(-203, 13.5 + YO, 8.5), 28, 1.15)
+	-- Room 6: High-Cliff Cave Exit Tunnel staying LEVEL at Y = 29.0 and bursting straight out of the Western Mountain Cliff!
+	box("R6_Floor", -224, -193, 15, 19, -5, 11, CAVE_SAND_FLOOR, Enum.Material.Slate)
+	box("R6_WallN", -224, -193, 19, 33, -5, -3, CAVE_SAND_DARK, Enum.Material.Slate)
+	box("R6_WallS", -224, -193, 19, 33, 9, 11, CAVE_SAND_DARK, Enum.Material.Slate)
+	box("R6_Ceiling", -224, -193, 31, 35, -5, 11, CAVE_SAND_DARK, Enum.Material.Slate)
+	-- Rugged cliff-mouth arch framing the sky-high cliff exit overlooking Havenbrook Valley below!
+	makePart(cave, "R6_CliffMouthPillarN", Vector3.new(5.5, 17, 5.5), CFrame.new(-194, 37.5, -5.5), CLIFF_ROCK, Enum.Material.Slate)
+	makePart(cave, "R6_CliffMouthPillarS", Vector3.new(5.5, 17, 5.5), CFrame.new(-194, 37.5, 11.5), CLIFF_ROCK, Enum.Material.Slate)
+	makePart(cave, "R6_CliffMouthBrow", Vector3.new(6.8, 5.2, 22.5), CFrame.new(-193.5, 44.5, 3.0), CLIFF_ROCK, Enum.Material.Slate)
+	addWallTorch(cave, Vector3.new(-214, 24.5 + YO, -2.5), 28, 1.15)
+	addWallTorch(cave, Vector3.new(-202, 24.5 + YO, 8.5), 28, 1.15)
 
 	-- Towering Western Cliff Massif enclosing the entire 6-room Cave seamlessly (open cave mouth Z=-3..+9, Y=14..26!)
 	makePart(cave, "CliffFaceN", Vector3.new(12, 50, 62), CFrame.new(-198, 24, -34), CLIFF_ROCK, Enum.Material.Rock)

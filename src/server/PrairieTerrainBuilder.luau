@@ -15,6 +15,7 @@
 
 local PrairieTerrainBuilder = {}
 local BigBayBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BigBayBuilder"))
+local ForestBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("ForestBuilder"))
 
 export type TreeSite = {
 	x: number,
@@ -371,34 +372,6 @@ local function buildCactus(parent: Instance, pos: Vector3, height: number, yawDe
 	m.Parent = parent
 end
 
--- Towering Deep-Emerald Forest Redwood/Oak (framing The Forest borders for authentic lush canopy depth)
-local function buildTallForestTree(parent: Instance, pos: Vector3, height: number, variant: number)
-	local m = Instance.new("Model")
-	m.Name = "AncientForestTree"
-	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-
-	local s = math.clamp(height / 18.0, 0.85, 1.65)
-	local trunkW = 3.2 * s
-	local canW = 19.0 * s
-	local canH = 4.2 * s
-	local bark = Color3.fromRGB(58, 38, 24)
-	local barkDark = Color3.fromRGB(44, 28, 18)
-	local leafA = Color3.fromRGB(34, 92, 42)
-	local leafB = Color3.fromRGB(28, 78, 36)
-	local leafC = Color3.fromRGB(46, 112, 48)
-	local col1 = if variant == 1 then leafA elseif variant == 2 then leafB else leafC
-	local col2 = if variant == 1 then leafC elseif variant == 2 then leafA else leafB
-
-	makePart(m, "RootBase", Vector3.new(trunkW * 1.45, 2.2 * s, trunkW * 1.45), CFrame.new(pos + Vector3.new(0, 1.1 * s, 0)), barkDark, Enum.Material.Wood)
-	makePart(m, "Trunk", Vector3.new(trunkW, height, trunkW), CFrame.new(pos + Vector3.new(0, height * 0.5, 0)), bark, Enum.Material.Wood)
-	makePart(m, "BranchL", Vector3.new(trunkW * 0.5, canW * 0.28, trunkW * 0.5), CFrame.new(pos + Vector3.new(-2.0 * s, height * 0.84, 0)) * CFrame.Angles(0, 0, math.rad(34)), barkDark, Enum.Material.Wood, false)
-	makePart(m, "BranchR", Vector3.new(trunkW * 0.5, canW * 0.28, trunkW * 0.5), CFrame.new(pos + Vector3.new(2.0 * s, height * 0.84, 0.5 * s)) * CFrame.Angles(0, 0, math.rad(-34)), barkDark, Enum.Material.Wood, false)
-	makePart(m, "CanopyLow", Vector3.new(canW, canH, canW * 0.94), CFrame.new(pos + Vector3.new(0, height + canH * 0.15, 0)), col1, Enum.Material.Grass, false)
-	makePart(m, "CanopyMid", Vector3.new(canW * 0.78, canH * 0.92, canW * 0.80), CFrame.new(pos + Vector3.new(0.6 * s, height + canH * 0.95, -0.4 * s)), col2, Enum.Material.Grass, false)
-	makePart(m, "CanopyTop", Vector3.new(canW * 0.48, canH * 0.74, canW * 0.50), CFrame.new(pos + Vector3.new(-0.4 * s, height + canH * 1.65, 0.3 * s)), leafC, Enum.Material.Grass, false)
-	m.Parent = parent
-end
-
 -- ============================================================================
 -- ICONIC PRAIRIE & BIOME LANDMARKS
 -- ============================================================================
@@ -625,98 +598,8 @@ end
 -- ============================================================================
 
 -- ============================================================================
--- 2. RIGHT PATH (+Z): THE FOREST — PHOTO-4 STEPPED STONE STAIRCASE & DEEP WOODLAND (Z = +290..+510)
+-- 2. RIGHT PATH (+Z): MASSIVE 10x THE FOREST -> Delegated to World/ForestBuilder.luau
 -- ============================================================================
-local function buildForestRegion(terrainFolder: Folder, landmarksFolder: Folder, natureFolder: Folder)
-	-- ICONIC PHOTO-4 TWIN CLIFF WALLS flanking a wide carved stone staircase climbing Y = 4.0 -> Y = 16.0!
-	buildSteppedPlateau(terrainFolder, "ForestCliffGateW", 44, 168, 294, 344, -2, 34.0, FOREST_HIGH, CLIFF_ROCK)
-	buildSteppedPlateau(terrainFolder, "ForestCliffGateW_Top", 54, 152, 302, 340, 34.0, 48.0, FOREST_HIGH, CLIFF_DARK)
-	buildSteppedPlateau(terrainFolder, "ForestCliffGateE", 224, 370, 294, 344, -2, 34.0, FOREST_HIGH, CLIFF_ROCK)
-	buildSteppedPlateau(terrainFolder, "ForestCliffGateE_Top", 240, 358, 302, 340, 34.0, 48.0, FOREST_HIGH, CLIFF_DARK)
-
-	-- Wide smooth walkable stone ramp + 12 crisp horizontal stone stair treads (exact Photo 4 silhouette!)
-	buildSlopeRamp(terrainFolder, "ForestPassStairRamp", 168, 224, 290, 332, 4.0, 16.0, "+Z", COBBLE_MAIN, Enum.Material.Cobblestone)
-	local stairsModel = Instance.new("Model")
-	stairsModel.Name = "ForestCanyonStaircase"
-	stairsModel.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	for s = 1, 12 do
-		local t = s / 13
-		local sz = 290 + 42 * t
-		local sy = 4.0 + 12.0 * t
-		makePart(stairsModel, "StepTread" .. tostring(s), Vector3.new(55.4, 0.55, 3.2), CFrame.new(196, sy - 0.12, sz), COBBLE_DARK, Enum.Material.Slate, false)
-	end
-	makePart(stairsModel, "StairBannisterW", Vector3.new(3.2, 16.0, 44), CFrame.new(169.2, 12.0, 311), COBBLE_DARK, Enum.Material.Cobblestone)
-	makePart(stairsModel, "StairBannisterE", Vector3.new(3.2, 16.0, 44), CFrame.new(222.8, 12.0, 311), COBBLE_DARK, Enum.Material.Cobblestone)
-
-	-- Wooden Forest Trailhead Archway at top of the stone staircase (Z = 334, Y = 16.0)
-	makePart(stairsModel, "ForestArchPostW", Vector3.new(3.6, 16.5, 3.6), CFrame.new(172, 24.2, 336), TIMBER_DARK, Enum.Material.Wood)
-	makePart(stairsModel, "ForestArchPostE", Vector3.new(3.6, 16.5, 3.6), CFrame.new(220, 24.2, 336), TIMBER_DARK, Enum.Material.Wood)
-	makePart(stairsModel, "ForestArchBeam", Vector3.new(54, 3.0, 4.0), CFrame.new(196, 32.0, 336), TIMBER_DARK, Enum.Material.Wood)
-	local fSign = makePart(stairsModel, "ForestSignBoard", Vector3.new(0.5, 2.8, 16.0), CFrame.new(196, 32.0, 333.4) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(96, 62, 38), Enum.Material.WoodPlanks, false)
-	attachSignLabel(fSign, Enum.NormalId.Left, "THE FOREST", Color3.fromRGB(142, 244, 134))
-	addLantern(stairsModel, Vector3.new(174, 4.0, 286))
-	addLantern(stairsModel, Vector3.new(218, 4.0, 286))
-	addLantern(stairsModel, Vector3.new(174, 16.0, 342))
-	addLantern(stairsModel, Vector3.new(218, 16.0, 342))
-	stairsModel.Parent = landmarksFolder
-
-	-- Lush Multi-Tier Emerald Forest Plateau (X = 40..374, Z = 330..505, Y = 16.0 -> 20.0 -> 24.0)
-	buildSteppedPlateau(terrainFolder, "ForestBasePlateau", 40, 374, 330, 505, -2, 16.0, FOREST_LOW, CLIFF_DARK)
-	buildSteppedPlateau(terrainFolder, "ForestWestGlade", 52, 152, 366, 488, 16.0, 20.0, FOREST_MID, CLIFF_EARTH)
-	buildSlopeRamp(terrainFolder, "ForestWestGladeRamp", 152, 168, 396, 428, 16.0, 20.0, "-X", FOREST_MID, Enum.Material.Grass)
-	buildSteppedPlateau(terrainFolder, "ForestEastRidge", 244, 358, 368, 492, 16.0, 22.0, FOREST_HIGH, CLIFF_ROCK)
-	buildSlopeRamp(terrainFolder, "ForestEastRidgeRamp", 226, 244, 404, 436, 16.0, 22.0, "+X", FOREST_HIGH, Enum.Material.Grass)
-
-	-- Packed earthy woodland trail from top of staircase to Forest Mirror & Ranger Camp
-	makePart(terrainFolder, "ForestTrailMain", Vector3.new(18, 0.22, 124), CFrame.new(196, 16.08, 398), DIRT_PATCH, Enum.Material.Ground, false)
-
-	-- Ranger Outpost Campfire, Mossy Stone Pillars & Björn Cave Cavern Entrance Facade at far south ridge!
-	local forestProps = Instance.new("Model")
-	forestProps.Name = "ForestLandmarks"
-	forestProps.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-
-	addCampfire(forestProps, "ForestRangerCampfire", Vector3.new(178, 16.0, 386))
-	makeWedge(forestProps, "RangerTentL", Vector3.new(9.0, 5.8, 4.6), CFrame.new(166, 18.9, 392) * CFrame.Angles(0, math.rad(115), 0), Color3.fromRGB(54, 98, 56), Enum.Material.Fabric)
-	makeWedge(forestProps, "RangerTentR", Vector3.new(9.0, 5.8, 4.6), CFrame.new(169.5, 18.9, 394.5) * CFrame.Angles(0, math.rad(-65), 0), Color3.fromRGB(44, 82, 48), Enum.Material.Fabric)
-
-	-- Mossy ancient ruins pillars along the Forest trail
-	for _, rp in {
-		Vector3.new(178, 16.0, 424),
-		Vector3.new(214, 16.0, 424),
-		Vector3.new(178, 16.0, 452),
-		Vector3.new(214, 16.0, 452),
-	} do
-		makePart(forestProps, "MossPillarBase", Vector3.new(4.2, 2.2, 4.2), CFrame.new(rp + Vector3.new(0, 1.1, 0)), COBBLE_DARK, Enum.Material.Cobblestone)
-		makePart(forestProps, "MossPillarShaft", Vector3.new(3.0, 9.6, 3.0), CFrame.new(rp + Vector3.new(0, 7.0, 0)), COBBLE_MAIN, Enum.Material.Cobblestone)
-		makePart(forestProps, "MossCap", Vector3.new(3.6, 1.0, 3.6), CFrame.new(rp + Vector3.new(0, 12.1, 0)), FOREST_HIGH, Enum.Material.Grass)
-	end
-
-	-- Southern Forest Back Ridge & Mysterious Björn Cave Entrance Facade (Z = 486..512)
-	buildSteppedPlateau(terrainFolder, "ForestBackRidge", 46, 368, 486, 520, 16.0, 42.0, FOREST_HIGH, CLIFF_DARK)
-	makePart(forestProps, "BjornCaveArchL", Vector3.new(7, 17, 7), CFrame.new(184, 24.5, 482), CLIFF_DARK, Enum.Material.Rock)
-	makePart(forestProps, "BjornCaveArchR", Vector3.new(7, 17, 7), CFrame.new(208, 24.5, 482), CLIFF_DARK, Enum.Material.Rock)
-	makePart(forestProps, "BjornCaveLintel", Vector3.new(32, 6, 8), CFrame.new(196, 34.5, 482), CLIFF_DARK, Enum.Material.Rock)
-	makePart(forestProps, "BjornCaveShadow", Vector3.new(18, 15, 2.5), CFrame.new(196, 23.5, 486), Color3.fromRGB(12, 14, 16), Enum.Material.SmoothPlastic)
-	local caveSign = makePart(forestProps, "BjornCaveSign", Vector3.new(0.45, 2.2, 12.0), CFrame.new(196, 33.8, 477.5) * CFrame.Angles(0, math.rad(-90), 0), TIMBER_DARK, Enum.Material.Wood, false)
-	attachSignLabel(caveSign, Enum.NormalId.Left, "BJORN CAVE", Color3.fromRGB(204, 236, 186))
-	forestProps.Parent = landmarksFolder
-
-	-- Towering Deep-Emerald Canopy Border Trees (dense authentic Forest atmosphere + Photo 4 treetops!)
-	for idx, ft in {
-		{ x = 136, y = 34.0, z = 318, h = 18 }, -- perched atop Photo-4 West Cliff!
-		{ x = 258, y = 34.0, z = 318, h = 19 }, -- perched atop Photo-4 East Cliff!
-		{ x = 74, y = 20.0, z = 386, h = 23 },
-		{ x = 92, y = 20.0, z = 442, h = 26 },
-		{ x = 128, y = 20.0, z = 466, h = 22 },
-		{ x = 272, y = 22.0, z = 392, h = 24 },
-		{ x = 316, y = 22.0, z = 438, h = 27 },
-		{ x = 286, y = 22.0, z = 468, h = 22 },
-		{ x = 152, y = 16.0, z = 354, h = 21 },
-		{ x = 238, y = 16.0, z = 356, h = 22 },
-	} do
-		buildTallForestTree(natureFolder, Vector3.new(ft.x, ft.y, ft.z), ft.h, (idx % 3) + 1)
-	end
-end
 
 -- ============================================================================
 -- 3. FORWARD PATH (+X): DESERT OF FOREBODING TERROR — PHOTO-1 CANYON ARCH & GOLDEN DUNES (X = +434..+665)
@@ -920,7 +803,7 @@ local TREE_SITES: { TreeSite } = {
 	{ x = 118, z = 204, forcedTier = "Small" },
 	{ x = 88, z = 248, forcedTier = "Large" },
 	{ x = 278, z = 258, forcedTier = "Medium" },
-	-- Deep Forest Choppable Grove (inside The Forest plateau Z = 345..475!)
+	-- Deep 10x Forest Choppable Groves (spread across Central Glade, West Canyon, East Ridge & South Grove!)
 	{ x = 118, z = 384, forcedTier = "Large" },
 	{ x = 84, z = 416, forcedTier = "Giant" },
 	{ x = 136, z = 434, forcedTier = "Large" },
@@ -931,6 +814,26 @@ local TREE_SITES: { TreeSite } = {
 	{ x = 246, z = 456, forcedTier = "Large" },
 	{ x = 326, z = 468, forcedTier = "Medium" },
 	{ x = 108, z = 472, forcedTier = "Large" },
+	{ x = 18, z = 410, forcedTier = "Large" },
+	{ x = -54, z = 468, forcedTier = "Giant" },
+	{ x = -88, z = 532, forcedTier = "Medium" },
+	{ x = -42, z = 626, forcedTier = "Large" },
+	{ x = -64, z = 790, forcedTier = "Giant" },
+	{ x = 22, z = 772, forcedTier = "Large" },
+	{ x = 96, z = 592, forcedTier = "Large" },
+	{ x = 286, z = 556, forcedTier = "Giant" },
+	{ x = 312, z = 636, forcedTier = "Large" },
+	{ x = 408, z = 462, forcedTier = "Medium" },
+	{ x = 458, z = 596, forcedTier = "Giant" },
+	{ x = 544, z = 648, forcedTier = "Large" },
+	{ x = 412, z = 710, forcedTier = "Large" },
+	{ x = 128, z = 768, forcedTier = "Giant" },
+	{ x = 246, z = 742, forcedTier = "Large" },
+	{ x = 342, z = 776, forcedTier = "Giant" },
+	{ x = 168, z = 884, forcedTier = "Large" },
+	{ x = 312, z = 886, forcedTier = "Medium" },
+	{ x = 524, z = 852, forcedTier = "Large" },
+	{ x = 582, z = 910, forcedTier = "Giant" },
 }
 
 function PrairieTerrainBuilder.GetTreeSites(): { TreeSite }
@@ -995,13 +898,16 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	local river = makePart(terrainFolder, "RiverWater", Vector3.new(26, 2.0, 232), CFrame.new(45, -1.3, 12), WATER_RIVER, Enum.Material.SmoothPlastic, true, false)
 	river.Transparency = 0.06
 
-	-- ---------------------------------------------------------------- 2. Western Prairie Hillside & Western Mountain Range
+	-- ---------------------------------------------------------------- 2. Western High-Cliff Cave Overlook & Winding Cliffside Trail!
 	buildSteppedPlateau(terrainFolder, "WestValleyBase", -196, -94, -245, 220, -2, 4.0, GRASS_LOW)
-	buildSteppedPlateau(terrainFolder, "CaveOverlookTier", -202, -168, -46, 46, 4.0, 14.0, GRASS_HIGH)
-	buildSteppedPlateau(terrainFolder, "WestShoulderN", -202, -148, -96, -46, 4.0, 18.0, GRASS_HIGH, CLIFF_DARK)
-	buildSteppedPlateau(terrainFolder, "WestShoulderS", -202, -154, 46, 94, 4.0, 15.0, GRASS_MID, CLIFF_DARK)
-	buildSlopeRamp(terrainFolder, "WestRamp3to2", -168, -150, -26, 26, 9.0, 14.0, "-X", GRASS_MID, Enum.Material.Grass)
-	buildSteppedPlateau(terrainFolder, "WestMidTier", -150, -122, -62, 62, 4.0, 9.0, GRASS_MID)
+	-- Dramatic high cliff balcony right outside Echoing Grotto exit (Y = 29.0 -> sheer 25-stud cliff drop overlooking Havenbrook!)
+	buildSteppedPlateau(terrainFolder, "CaveHighCliffBalcony", -202, -164, -38, 36, 4.0, 29.0, GRASS_HIGH, CLIFF_DARK, Enum.Material.Slate)
+	buildSteppedPlateau(terrainFolder, "WestShoulderN", -206, -154, -96, -38, 4.0, 44.0, GRASS_HIGH, CLIFF_DARK, Enum.Material.Slate)
+	-- Mid-Cliff Switchback Terrace (Y = 19.0) + winding cobblestone cliff ramps down Y = 29 -> 19 -> 9 -> 4!
+	buildSteppedPlateau(terrainFolder, "WestShoulderS", -206, -156, 36, 94, 4.0, 19.0, GRASS_MID, CLIFF_DARK, Enum.Material.Slate)
+	buildSlopeRamp(terrainFolder, "CaveCliffRamp_29to19", -184, -164, 36, 62, 19.0, 29.0, "-Z", COBBLE_MAIN, Enum.Material.Cobblestone)
+	buildSlopeRamp(terrainFolder, "CaveCliffRamp_19to9", -156, -130, 42, 62, 9.0, 19.0, "-X", COBBLE_MAIN, Enum.Material.Cobblestone)
+	buildSteppedPlateau(terrainFolder, "WestMidTier", -150, -122, -62, 66, 4.0, 9.0, GRASS_MID)
 	buildSlopeRamp(terrainFolder, "WestRamp2to1", -122, -102, -22, 22, 4.0, 9.0, "-X", GRASS_LOW, Enum.Material.Grass)
 
 	buildSteppedPlateau(terrainFolder, "WestNorthMeadow", -192, -92, -245, -84, 4.0, 10.0, GRASS_MID)
@@ -1009,33 +915,41 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	buildSteppedPlateau(terrainFolder, "WestNorthKnoll", -176, -126, -236, -172, 10.0, 14.0, GRASS_HIGH)
 	buildSlopeRamp(terrainFolder, "WestNorthKnollRamp", -158, -134, -172, -156, 10.0, 14.0, "-Z", GRASS_HIGH, Enum.Material.Grass)
 
-	buildSteppedPlateau(terrainFolder, "WestSouthBluffMid", -192, -84, 72, 218, 4.0, 8.0, GRASS_MID)
-	buildSlopeRamp(terrainFolder, "WestSouthRampN", -144, -114, 58, 72, 4.0, 8.0, "+Z", GRASS_MID, Enum.Material.Grass)
+	buildSteppedPlateau(terrainFolder, "WestSouthBluffMid", -192, -84, 76, 218, 4.0, 8.0, GRASS_MID)
+	buildSlopeRamp(terrainFolder, "WestSouthRampN", -144, -114, 64, 76, 4.0, 8.0, "+Z", GRASS_MID, Enum.Material.Grass)
 	buildSteppedPlateau(terrainFolder, "WestSouthBluffHigh", -188, -126, 118, 198, 8.0, 12.0, GRASS_HIGH)
 	buildSlopeRamp(terrainFolder, "WestSouthBluffRamp", -162, -136, 102, 118, 8.0, 12.0, "+Z", GRASS_HIGH, Enum.Material.Grass)
 
 	buildWesternMountainRange(terrainFolder, landmarksFolder)
 
-	makePart(terrainFolder, "Road_WestTerrace", Vector3.new(26, 0.22, 14), CFrame.new(-181, 14.06, 2), DIRT_ROAD, Enum.Material.Ground, false)
-	buildSlopeRamp(terrainFolder, "Road_WestRamp3to2", -168, -150, -7, 7, 9.08, 14.08, "-X", DIRT_ROAD, Enum.Material.Ground)
-	makePart(terrainFolder, "Road_WestMid", Vector3.new(28, 0.22, 14), CFrame.new(-136, 9.06, 0), DIRT_ROAD, Enum.Material.Ground, false)
+	-- Cliff balcony dirt path curving south onto the cliffside switchback trail
+	makePart(terrainFolder, "Road_WestCliffBalcony", Vector3.new(26, 0.22, 14), CFrame.new(-181, 29.06, 3), DIRT_ROAD, Enum.Material.Ground, false)
+	makePart(terrainFolder, "Road_WestCliffTurn", Vector3.new(14, 0.22, 30), CFrame.new(-174, 29.06, 21), DIRT_ROAD, Enum.Material.Ground, false)
+	makePart(terrainFolder, "Road_WestMid", Vector3.new(28, 0.22, 58), CFrame.new(-136, 9.06, 24), DIRT_ROAD, Enum.Material.Ground, false)
 	buildSlopeRamp(terrainFolder, "Road_WestRamp2to1", -122, -102, -7, 7, 4.08, 9.08, "-X", DIRT_ROAD, Enum.Material.Ground)
 	makePart(terrainFolder, "Road_WestGateApproach", Vector3.new(16, 0.22, 14), CFrame.new(-98, 4.06, 0), DIRT_ROAD, Enum.Material.Ground, false)
 
-	local shackCF = CFrame.new(-182, 14.0, -22)
+	local shackCF = CFrame.new(-182, 29.0, -22)
 	makePart(landmarksFolder, "OverlookShackBody", Vector3.new(9.5, 6.6, 8.5), shackCF * CFrame.new(0, 3.3, 0), TIMBER_MID, Enum.Material.WoodPlanks)
 	makePart(landmarksFolder, "OverlookShackRoof", Vector3.new(11.0, 1.3, 10.0), shackCF * CFrame.new(0, 7.2, 0), TIMBER_DARK, Enum.Material.Slate)
 	makePart(landmarksFolder, "OverlookShackWin", Vector3.new(0.3, 1.8, 1.8), shackCF * CFrame.new(4.8, 3.6, 0), Color3.fromRGB(255, 200, 102), Enum.Material.Neon, false, false)
 
-	buildWoodenFenceRun(natureFolder, Vector3.new(-169, 14.0, -34), Vector3.new(-169, 14.0, -10))
-	buildWoodenFenceRun(natureFolder, Vector3.new(-169, 14.0, 14), Vector3.new(-169, 14.0, 36))
+	-- High-cliff safety railings along the dramatic Y=29 overlook drop (with scenic view & trail opening to the South!)
+	buildWoodenFenceRun(natureFolder, Vector3.new(-165, 29.0, -34), Vector3.new(-165, 29.0, 32))
+	buildWoodenFenceRun(natureFolder, Vector3.new(-158, 19.0, 64), Vector3.new(-158, 19.0, 88))
 	buildWoodenFenceRun(natureFolder, Vector3.new(-148, 9.0, -10), Vector3.new(-124, 9.0, -10))
 	buildWoodenFenceRun(natureFolder, Vector3.new(-148, 9.0, 10), Vector3.new(-124, 9.0, 10))
+	makePart(natureFolder, "CliffSignPost", Vector3.new(0.55, 5.2, 0.55), CFrame.new(-167.4, 31.6, 28), TIMBER_DARK, Enum.Material.Wood)
+	local cliffSign = makePart(natureFolder, "CliffSignBoard", Vector3.new(6.8, 1.8, 0.4), CFrame.new(-168.0, 34.4, 28) * CFrame.Angles(0, math.rad(15), 0), Color3.fromRGB(128, 76, 46), Enum.Material.WoodPlanks, false)
+	attachSignLabel(cliffSign, Enum.NormalId.Front, "CLIFF TRAIL DOWN ->", Color3.fromRGB(255, 238, 186))
+	attachSignLabel(cliffSign, Enum.NormalId.Back, "<- ECHOING GROTTO", Color3.fromRGB(255, 238, 186))
 	makePart(natureFolder, "RoadSignPost", Vector3.new(0.5, 5.4, 0.5), CFrame.new(-132, 11.7, -9.2), TIMBER_DARK, Enum.Material.Wood)
 	local signBoard = makePart(natureFolder, "RoadSignBoard", Vector3.new(6.2, 1.6, 0.38), CFrame.new(-132, 13.7, -9.2) * CFrame.Angles(0, math.rad(110), 0), Color3.fromRGB(128, 76, 46), Enum.Material.WoodPlanks, false)
 	attachSignLabel(signBoard, Enum.NormalId.Front, "HAVENBROOK ->", Color3.fromRGB(255, 238, 186))
-	attachSignLabel(signBoard, Enum.NormalId.Back, "<- ECHOING GROTTO", Color3.fromRGB(255, 238, 186))
-	addLantern(natureFolder, Vector3.new(-170, 14.0, -8))
+	attachSignLabel(signBoard, Enum.NormalId.Back, "<- CLIFF OVERLOOK", Color3.fromRGB(255, 238, 186))
+	addLantern(natureFolder, Vector3.new(-168, 29.0, -6))
+	addLantern(natureFolder, Vector3.new(-168, 29.0, 16))
+	addLantern(natureFolder, Vector3.new(-164, 19.0, 66))
 	addLantern(natureFolder, Vector3.new(-146, 9.0, 8.5))
 	addLantern(natureFolder, Vector3.new(-100, 4.0, -8.5))
 
@@ -1133,7 +1047,7 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 
 	-- ---------------------------------------------------------------- 7. BUILD THE 3 EXPANSION BIOMES (LEFT, RIGHT, FORWARD)!
 	local bigBayRes = BigBayBuilder.Build(terrainFolder, landmarksFolder, natureFolder)
-	buildForestRegion(terrainFolder, landmarksFolder, natureFolder)
+	ForestBuilder.Build(terrainFolder, landmarksFolder, natureFolder)
 	buildDesertRegion(terrainFolder, landmarksFolder, natureFolder)
 
 	-- ---------------------------------------------------------------- 8. Continuous Packed-Dirt Highways Connecting All 3 Branches!

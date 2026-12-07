@@ -417,7 +417,7 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 end
 
 local MAP_MIN_X, MAP_MAX_X = -415, 685
-local MAP_MIN_Z, MAP_MAX_Z = -520, 520
+local MAP_MIN_Z, MAP_MAX_Z = -600, 1020
 
 local function worldToMapUV(x: number, z: number): (number, number)
 	local u = math.clamp((x - MAP_MIN_X) / (MAP_MAX_X - MAP_MIN_X), 0.03, 0.97)
@@ -998,7 +998,8 @@ function PilgrammedRightHud.Start(
 		addRegionPatch("Prairie", 52, 434, -304, 304, Color3.fromRGB(68, 140, 68), "The Prairie", false)
 		addRegionPatch("BigBay", 40, 444, -560, -306, Color3.fromRGB(52, 154, 198), "Big Bay (Left)", false)
 		addRegionPatch("DojoApproach", -40, 44, -536, -484, Color3.fromRGB(58, 92, 102), "Dojo's\nApproach", false)
-		addRegionPatch("TheForest", 44, 368, 310, 505, Color3.fromRGB(36, 98, 46), "The Forest (Right)", false)
+		addRegionPatch("TheForest", -120, 740, 315, 980, Color3.fromRGB(36, 98, 46), "The Forest (10x)", false)
+		addRegionPatch("BjornCave", -215, -115, 535, 625, Color3.fromRGB(34, 92, 128), "Bjorn\nCave", false)
 		addRegionPatch("Desert", 436, 665, -215, 215, Color3.fromRGB(204, 162, 92), "Desert\n(Forward)", false)
 
 		-- Landmark Dots

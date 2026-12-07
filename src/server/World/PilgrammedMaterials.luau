@@ -34,6 +34,28 @@ PilgrammedMaterials.BigBay = {
 	DojoLightTeal = Color3.fromRGB(118, 198, 212), -- Soft overhead teal hall glow
 }
 
+-- Calibrated Pilgrammed Forest & Bjorn Cave Palette (Forest.png, Forest1-4.png, BjornCave.png, Simon's Cabin.png)
+PilgrammedMaterials.Forest = {
+	GrassLow = Color3.fromRGB(54, 102, 54), -- Deep Pilgrammed pine-meadow grass (Forest.png)
+	GrassMid = Color3.fromRGB(62, 114, 58), -- Sunlit upper woodland shelf grass
+	GrassDark = Color3.fromRGB(44, 88, 48), -- Shaded deep-canopy floor grass
+	CliffSlate = Color3.fromRGB(82, 92, 96), -- Cool matte Slate forest cliffs (Forest.png & Forest4.png)
+	CliffDark = Color3.fromRGB(64, 74, 80), -- Deep canyon walls & towering perimeter mega-cliffs
+	CliffDistant = Color3.fromRGB(92, 106, 110), -- Horizon mountain cliff silhouettes fading into fog
+	RuinStone = Color3.fromRGB(96, 102, 104), -- Fallen ancient temple pillars (Forest.png)
+	RuinCracked = Color3.fromRGB(74, 62, 56), -- Dark mossy cracked stone ledges (Forest1.png)
+	TrailDirt = Color3.fromRGB(114, 92, 68), -- Packed woodland earth trail
+	BarkDark = Color3.fromRGB(56, 42, 32), -- Giant tree trunks & forked branches (Forest.png)
+	CanopyA = Color3.fromRGB(54, 104, 62), -- Chunky blocky cube canopy main pine-green
+	CanopyB = Color3.fromRGB(44, 90, 54), -- Deeper shadowed pine canopy
+	CanopyC = Color3.fromRGB(66, 118, 68), -- Sunlit upper canopy tier
+	CabinWood = Color3.fromRGB(72, 54, 42), -- Theodore's dark WoodPlanks cabin (Forest2.png)
+	CabinDark = Color3.fromRGB(50, 38, 30), -- Cabin trim, roof, table & beams
+	ShoreSand = Color3.fromRGB(186, 174, 132), -- Forest coastline sand (Forest3.png)
+	BjornSlate = Color3.fromRGB(52, 82, 96), -- Moody Bjorn Cave rock walls (BjornCave.png)
+	BjornSlime = Color3.fromRGB(42, 128, 208), -- Glowing blue slime stalactite drips (BjornCave.png)
+}
+
 function PilgrammedMaterials.MakePart(
 	parent: Instance,
 	name: string,
