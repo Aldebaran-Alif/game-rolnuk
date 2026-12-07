@@ -21,8 +21,8 @@ export type DamageOutcome = "Hit" | "Dodged" | "Parried" | "Blocked" | "GuardBro
 
 type StaggerHandler = (targetModel: Model, duration: number, fromPos: Vector3?) -> ()
 type ParryResetHandler = (player: Player) -> ()
-type DamageDealtHandler = (targetModel: Model, sourceModel: Model?, amount: number, isHeavy: boolean?) -> ()
-type PlayerHitHandler = (player: Player, sourceModel: Model?) -> ()
+type DamageDealtHandler = (targetModel: Model, sourceModel: Model?, amount: number, isHeavy: boolean?, allowHitstun: boolean?) -> ()
+type PlayerHitHandler = (player: Player, sourceModel: Model?, isHeavy: boolean?, allowHitstun: boolean?) -> ()
 
 local DamageService = {}
 local staggerHandlers: { StaggerHandler } = {}
@@ -82,7 +82,8 @@ function DamageService.ApplyDamage(
 	knockbackDir: Vector3?,
 	knockbackPower: number?,
 	isHeavy: boolean?,
-	critKind: string?
+	critKind: string?,
+	allowHitstun: boolean?
 ): DamageOutcome
 	-- Validate finite positive damage
 	if typeof(amount) ~= "number" or amount ~= amount or amount <= 0 or amount >= math.huge then
@@ -98,6 +99,7 @@ function DamageService.ApplyDamage(
 
 	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
 	local heavy = (isHeavy == true)
+	local canHitstun = (allowHitstun ~= false)
 	local now = workspace:GetServerTimeNow()
 	local kbDir = computeFlatKnockbackDir(root, sourceModel, knockbackDir)
 	local kbPower = if knockbackPower and knockbackPower > 0 then knockbackPower else 0
@@ -167,7 +169,7 @@ function DamageService.ApplyDamage(
 		local dr = math.clamp(getNumberAttr(targetModel, targetPlayer, "StatDR"), 0, 0.85)
 		finalAmount = math.max(1, (finalAmount - flatDef) * (1 - dr))
 		for _, fn in playerHitHandlers do
-			fn(targetPlayer, sourceModel)
+			fn(targetPlayer, sourceModel, heavy, canHitstun)
 		end
 	else
 		local enemyState = targetModel:GetAttribute("EnemyState")
@@ -180,7 +182,7 @@ function DamageService.ApplyDamage(
 	hum:TakeDamage(clamped)
 
 	for _, fn in damageDealtHandlers do
-		fn(targetModel, sourceModel, clamped, heavy)
+		fn(targetModel, sourceModel, clamped, heavy, canHitstun)
 	end
 
 	-- Apply knockback directly on server for NPCs (skip Test Dummies so they stay anchored in yard!)

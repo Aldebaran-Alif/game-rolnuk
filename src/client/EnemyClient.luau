@@ -77,7 +77,7 @@ local function triggerHeavyCameraShake(intensity: number, duration: number)
 end
 
 -- Play the R6 HeavyHit stagger/recoil animation on a hit player character
-local function playPlayerHeavyHitAnim(targetModel: Model)
+local function playPlayerHeavyHitAnim(targetModel: Model, lightFlinch: boolean?)
 	local hum = targetModel:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 or hum.RigType ~= Enum.HumanoidRigType.R6 then
 		return
@@ -92,7 +92,11 @@ local function playPlayerHeavyHitAnim(targetModel: Model)
 	end
 	tr.Looped = false
 	tr:Stop(0)
-	tr:Play(0.04, 1, 1)
+	if lightFlinch == true then
+		tr:Play(0.03, 0.72, 1.85)
+	else
+		tr:Play(0.04, 1, 1)
+	end
 end
 
 -- Crisp floating Pilgrammed serif popup ("DODGE!", "-14", "-22", "!")
@@ -627,9 +631,14 @@ function EnemyClient.Start()
 				end
 			end
 			if heavy then
-				playPlayerHeavyHitAnim(targetModel)
+				playPlayerHeavyHitAnim(targetModel, false)
 				if isLocal then
 					triggerHeavyCameraShake(0.62, 0.24)
+				end
+			elseif Players:GetPlayerFromCharacter(targetModel) ~= nil then
+				playPlayerHeavyHitAnim(targetModel, true)
+				if isLocal then
+					triggerHeavyCameraShake(0.22, 0.12)
 				end
 			end
 			if isLocal and typeof(kbDir) == "Vector3" and typeof(kbPower) == "number" and kbPower > 0 then

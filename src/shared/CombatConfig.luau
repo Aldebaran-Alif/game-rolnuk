@@ -223,6 +223,13 @@ local CombatConfig = {
 	GuardBreakLockDuration = 0.85,
 	BlockWalkSpeed = 10,
 
+	-- Player Brief Hitstun on unblocked enemy hits (with anti-stunlock poise grace)
+	PlayerHitstunDuration = 0.22,
+	PlayerHeavyHitstunDuration = 0.34,
+	PlayerHitstunChainMax = 3,
+	PlayerHitstunChainWindow = 2.0,
+	PlayerHitstunImmuneDuration = 0.85,
+
 	-- Remote rate limit
 	RateLimitMax = 28,
 	RateLimitWindow = 2.0,
@@ -232,6 +239,7 @@ local CombatConfig = {
 	AttrBlocking = "Blocking",
 	AttrParryUntil = "ParryUntil",
 	AttrGuardBrokenUntil = "GuardBrokenUntil",
+	AttrHitstunUntil = "HitstunUntil",
 	AttrComboCooldownUntil = "ComboCooldownUntil",
 	AttrHeavyCooldownUntil = "HeavyCooldownUntil",
 	AttrBranchHeavyCooldownUntil = "BranchHeavyCooldownUntil",

@@ -21,6 +21,7 @@ export type WeaponSpec = {
 	dropWeight: number,
 	dropChance: number,
 	thiefWalkSpeed: number,
+	hitstunOnLight: boolean,
 }
 
 local WeaponCatalog = {}
@@ -43,6 +44,7 @@ WeaponCatalog.Defs = {
 		dropWeight = 36,
 		dropChance = 0.28,
 		thiefWalkSpeed = 14.0,
+		hitstunOnLight = true,
 	},
 	WoodenDagger = {
 		id = "WoodenDagger",
@@ -51,7 +53,7 @@ WeaponCatalog.Defs = {
 		kind = "Melee",
 		rarity = "Common",
 		rarityColor = Color3.fromRGB(214, 186, 134),
-		description = "Carved oak dagger. +32% faster swings, lighter knockback, shorter reach.",
+		description = "Carved oak dagger. +32% faster swings, lighter knockback; brief hitstun on Heavy or Combo finisher.",
 		damageMult = 0.72,
 		speedMult = 1.32,
 		reachMult = 0.78,
@@ -59,6 +61,7 @@ WeaponCatalog.Defs = {
 		dropWeight = 38,
 		dropChance = 0.34,
 		thiefWalkSpeed = 16.0,
+		hitstunOnLight = false,
 	},
 	CopperSword = {
 		id = "CopperSword",
@@ -75,6 +78,7 @@ WeaponCatalog.Defs = {
 		dropWeight = 26,
 		dropChance = 0.26,
 		thiefWalkSpeed = 13.0,
+		hitstunOnLight = true,
 	},
 	MagicBranch = {
 		id = "MagicBranch",
@@ -91,6 +95,7 @@ WeaponCatalog.Defs = {
 		dropWeight = 0,
 		dropChance = 0,
 		thiefWalkSpeed = 14.0,
+		hitstunOnLight = true,
 	},
 	HealthPotion = {
 		id = "HealthPotion",
@@ -107,6 +112,7 @@ WeaponCatalog.Defs = {
 		dropWeight = 0,
 		dropChance = 0,
 		thiefWalkSpeed = 14.0,
+		hitstunOnLight = false,
 	},
 } :: { [string]: WeaponSpec }
 

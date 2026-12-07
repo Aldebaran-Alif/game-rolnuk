@@ -373,6 +373,11 @@ local function isGuardBroken(char: Model): boolean
 	return workspace:GetServerTimeNow() < gb
 end
 
+local function isHitstunned(char: Model): boolean
+	local hs = (char:GetAttribute(CombatConfig.AttrHitstunUntil) :: number?) or 0
+	return workspace:GetServerTimeNow() < hs
+end
+
 local function getLocalMana(char: Model): number
 	local m = (char:GetAttribute("Mana") :: number?) or (LocalPlayer:GetAttribute("Mana") :: number?)
 	return if m ~= nil then m else CombatConfig.DefaultMaxMana
@@ -827,7 +832,7 @@ local function performMagicHeavy(char: Model, root: BasePart, now: number)
 end
 
 local function startLocalBlock(char: Model, hum: Humanoid, now: number)
-	if blockingLocal or isMovementBlocked(char) or isGuardBroken(char) then
+	if blockingLocal or isMovementBlocked(char) or isGuardBroken(char) or isHitstunned(char) then
 		return
 	end
 	if now < attackLockEnd - 0.14 or hum.Health <= 0 then
@@ -873,7 +878,7 @@ local function startLocalBlock(char: Model, hum: Humanoid, now: number)
 end
 
 local function tryBasicAttack(char: Model, hum: Humanoid, root: BasePart, now: number, allowBuffer: boolean)
-	if blockingLocal or isGuardBroken(char) or isMovementBlocked(char) or isUiInputBlocked() then
+	if blockingLocal or isGuardBroken(char) or isHitstunned(char) or isMovementBlocked(char) or isUiInputBlocked() then
 		return
 	end
 	local wid = getEquippedWeaponId(char)
@@ -1088,6 +1093,23 @@ local function bindLocalCharacter(char: Model)
 		end
 	end)
 
+	-- Brief player hitstun from unblocked enemy hits: immediately cancel active swing & lock inputs briefly
+	char:GetAttributeChangedSignal(CombatConfig.AttrHitstunUntil):Connect(function()
+		local srvEnd = (char:GetAttribute(CombatConfig.AttrHitstunUntil) :: number?) or 0
+		local rem = srvEnd - workspace:GetServerTimeNow()
+		if rem > 0 then
+			swingToken += 1
+			if activeSwingTrack and activeSwingTrack.IsPlaying then
+				activeSwingTrack:Stop(0.05)
+			end
+			activeSwingTrack = nil
+			bufferedM1At = nil
+			comboStep = 0
+			stopLocalBlock(false)
+			attackLockEnd = math.max(attackLockEnd, os.clock() + rem)
+		end
+	end)
+
 	LocalPlayer:GetAttributeChangedSignal(CombatConfig.AttrHeavyCooldownUntil):Connect(function()
 		local srvEnd = (LocalPlayer:GetAttribute(CombatConfig.AttrHeavyCooldownUntil) :: number?) or 0
 		local rem = srvEnd - workspace:GetServerTimeNow()
@@ -1262,7 +1284,7 @@ function CombatClient.Start()
 			m1Held = true
 			tryBasicAttack(char, hum, root, now, true)
 		elseif input.KeyCode == CombatConfig.HeavyKey then
-			if isGuardBroken(char) then
+			if isGuardBroken(char) or isHitstunned(char) then
 				return
 			end
 			if WeaponCatalog.IsMelee(wid) then
@@ -1332,7 +1354,7 @@ function CombatClient.Start()
 			end
 		end
 
-		if blockKeyHeld and not blockingLocal and not isMovementBlocked(char) and not isGuardBroken(char) then
+		if blockKeyHeld and not blockingLocal and not isMovementBlocked(char) and not isGuardBroken(char) and not isHitstunned(char) then
 			if now >= attackLockEnd - 0.08 then
 				startLocalBlock(char, hum, now)
 			end

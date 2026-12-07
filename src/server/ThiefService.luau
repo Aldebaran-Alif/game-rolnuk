@@ -997,7 +997,7 @@ function ThiefService.Start()
 	started = true
 
 	DamageService.RegisterStaggerHandler(ThiefService.ApplyStagger)
-	DamageService.RegisterDamageDealtHandler(function(targetModel: Model, sourceModel: Model?, amount: number, isHeavy: boolean?)
+	DamageService.RegisterDamageDealtHandler(function(targetModel: Model, sourceModel: Model?, amount: number, isHeavy: boolean?, allowHitstun: boolean?)
 		local agent = agentByModel[targetModel]
 		if not agent or not sourceModel then
 			return
@@ -1005,6 +1005,21 @@ function ThiefService.Start()
 		local attacker = Players:GetPlayerFromCharacter(sourceModel)
 		if attacker then
 			agent.contributors[attacker] = (agent.contributors[attacker] or 0) + amount
+		end
+		if allowHitstun == false then
+			-- Fast light hits (e.g. Wooden Dagger M1 step 1/2) wake & aggro idle/returning Thief without interrupting attacks
+			if attacker and not agent.target then
+				local char = attacker.Character
+				local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+				if hrp and hrp:IsA("BasePart") and not WorldZones.IsSafePosition(hrp.Position) then
+					agent.target = attacker
+					if agent.state == "Idle" or agent.state == "Return" then
+						setEnemyState(agent, "Chase")
+						setEnemyAnim(agent.model, "Thief_Run", 1, true)
+					end
+				end
+			end
+			return
 		end
 		applyHitstun(agent, attacker, isHeavy == true)
 	end)

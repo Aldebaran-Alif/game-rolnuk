@@ -43,6 +43,10 @@ type PlayerCombatState = {
 	aerialUsedInAir: boolean,
 	parryCooldownUntil: number,
 	guardBrokenUntil: number,
+	hitstunUntil: number,
+	hitstunChainCount: number,
+	lastHitstunAt: number,
+	hitstunImmuneUntil: number,
 	attackToken: number,
 	combatSeq: number,
 	dashBudgetToken: number,
@@ -130,6 +134,10 @@ local function getState(player: Player): PlayerCombatState
 		aerialUsedInAir = false,
 		parryCooldownUntil = 0,
 		guardBrokenUntil = 0,
+		hitstunUntil = 0,
+		hitstunChainCount = 0,
+		lastHitstunAt = -math.huge,
+		hitstunImmuneUntil = 0,
 		attackToken = 0,
 		combatSeq = 0,
 		dashBudgetToken = 0,
@@ -720,7 +728,8 @@ local function executeServerHitbox(
 	heightTol: number,
 	damage: number,
 	knockback: number,
-	isHeavy: boolean
+	isHeavy: boolean,
+	allowHitstun: boolean
 )
 	if state.attackToken ~= token or not player.Parent or not character.Parent or hum.Health <= 0 then
 		return
@@ -743,7 +752,7 @@ local function executeServerHitbox(
 					end
 				end
 				local finalDmg, cKind = rollCritDamage(player, damage * stats.meleeDamageMult)
-				DamageService.ApplyDamage(enemy, finalDmg, character, kbDir, knockback, isHeavy, cKind)
+				DamageService.ApplyDamage(enemy, finalDmg, character, kbDir, knockback, isHeavy, cKind, allowHitstun)
 			end
 		end
 	end
@@ -843,6 +852,10 @@ local function grantAndBindStarterWeapons(player: Player, character: Model)
 	state.aerialUsedInAir = false
 	state.parryCooldownUntil = 0
 	state.guardBrokenUntil = 0
+	state.hitstunUntil = 0
+	state.hitstunChainCount = 0
+	state.lastHitstunAt = -math.huge
+	state.hitstunImmuneUntil = 0
 	state.maxMana = (player:GetAttribute("MaxMana") :: number?) or CombatConfig.DefaultMaxMana
 	state.mana = state.maxMana
 	state.lastManaSpendAt = -math.huge
@@ -851,6 +864,7 @@ local function grantAndBindStarterWeapons(player: Player, character: Model)
 	player:SetAttribute(CombatConfig.AttrBlocking, false)
 	player:SetAttribute(CombatConfig.AttrParryUntil, 0)
 	player:SetAttribute(CombatConfig.AttrGuardBrokenUntil, 0)
+	player:SetAttribute(CombatConfig.AttrHitstunUntil, 0)
 	player:SetAttribute(CombatConfig.AttrComboCooldownUntil, 0)
 	player:SetAttribute(CombatConfig.AttrHeavyCooldownUntil, 0)
 	player:SetAttribute(CombatConfig.AttrBranchHeavyCooldownUntil, 0)
@@ -858,6 +872,7 @@ local function grantAndBindStarterWeapons(player: Player, character: Model)
 	character:SetAttribute(CombatConfig.AttrBlocking, false)
 	character:SetAttribute(CombatConfig.AttrParryUntil, 0)
 	character:SetAttribute(CombatConfig.AttrGuardBrokenUntil, 0)
+	character:SetAttribute(CombatConfig.AttrHitstunUntil, 0)
 	syncManaAttrs(player, state, true)
 
 	local hum = character:WaitForChild("Humanoid", 10)
@@ -932,6 +947,45 @@ function CombatService.Start()
 		if state then
 			state.parryCooldownUntil = 0
 		end
+	end)
+
+	-- Brief player hitstun on unblocked hits (cancels in-flight attacks, with anti-stunlock poise grace)
+	DamageService.RegisterPlayerHitHandler(function(player: Player, _sourceModel: Model?, isHeavy: boolean?, allowHitstun: boolean?)
+		if allowHitstun == false then
+			return
+		end
+		local state = playerStates[player]
+		local character = player.Character
+		local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		if not (state and character and hum) or hum.Health <= 0 then
+			return
+		end
+		local now = os.clock()
+		if now < state.guardBrokenUntil or now < state.hitstunImmuneUntil then
+			return
+		end
+
+		if (now - state.lastHitstunAt) > CombatConfig.PlayerHitstunChainWindow then
+			state.hitstunChainCount = 0
+		end
+		state.hitstunChainCount += 1
+		state.lastHitstunAt = now
+		if state.hitstunChainCount >= CombatConfig.PlayerHitstunChainMax then
+			state.hitstunChainCount = 0
+			state.hitstunImmuneUntil = now + CombatConfig.PlayerHitstunImmuneDuration
+		end
+
+		local dur = if isHeavy == true then CombatConfig.PlayerHeavyHitstunDuration else CombatConfig.PlayerHitstunDuration
+		local newHitstunUntil = math.max(state.hitstunUntil, now + dur)
+		state.hitstunUntil = newHitstunUntil
+		state.attackLockUntil = math.max(state.attackLockUntil, newHitstunUntil)
+		state.attackToken += 1
+		state.comboStep = 0
+		clearBlock(player, character, hum)
+
+		local serverUntil = workspace:GetServerTimeNow() + math.max(0, newHitstunUntil - now)
+		player:SetAttribute(CombatConfig.AttrHitstunUntil, serverUntil)
+		character:SetAttribute(CombatConfig.AttrHitstunUntil, serverUntil)
 	end)
 
 	PlayerDataService.RegisterSlotActivated(function(player: Player, saveSlot: PlayerDataService.SaveSlotData)
@@ -1054,7 +1108,7 @@ function CombatService.Start()
 			if payload ~= nil then
 				return
 			end
-			if isClimbing or isDiving or now < state.guardBrokenUntil then
+			if isClimbing or isDiving or now < state.guardBrokenUntil or now < state.hitstunUntil then
 				return
 			end
 			if now < state.attackLockUntil - 0.14 then
@@ -1083,7 +1137,7 @@ function CombatService.Start()
 			return
 		end
 
-		if isClimbing or isDiving or now < state.guardBrokenUntil then
+		if isClimbing or isDiving or now < state.guardBrokenUntil or now < state.hitstunUntil then
 			return
 		end
 		if character:GetAttribute(CombatConfig.AttrBlocking) == true then
@@ -1163,6 +1217,8 @@ function CombatService.Start()
 			local dmg = math.max(1, math.floor(stepDef.damage * weaponSpec.damageMult + 0.5))
 			local reach = stepDef.reach * weaponSpec.reachMult
 			local kb = stepDef.knockback * weaponSpec.knockbackMult
+			local isLastHit = (stepDef.step == #CombatConfig.ComboSteps)
+			local allowHitstun = (weaponSpec.hitstunOnLight == true) or isLastHit
 
 			state.attackToken += 1
 			local token = state.attackToken
@@ -1181,7 +1237,8 @@ function CombatService.Start()
 					stepDef.heightTol,
 					dmg,
 					kb,
-					false
+					false,
+					allowHitstun
 				)
 			end)
 		elseif action == "AerialM1" then
@@ -1212,6 +1269,7 @@ function CombatService.Start()
 			local dmg = math.max(1, math.floor(airDef.damage * weaponSpec.damageMult + 0.5))
 			local reach = airDef.reach * weaponSpec.reachMult
 			local kb = airDef.knockback * weaponSpec.knockbackMult
+			local allowHitstun = (weaponSpec.hitstunOnLight == true)
 
 			state.attackToken += 1
 			local token = state.attackToken
@@ -1230,7 +1288,8 @@ function CombatService.Start()
 					airDef.heightTol,
 					dmg,
 					kb,
-					false
+					false,
+					allowHitstun
 				)
 			end)
 		elseif action == "HeavySpin" then
@@ -1279,7 +1338,8 @@ function CombatService.Start()
 						heavyDef.heightTol,
 						tickDmg,
 						tickKb,
-						isFinal
+						isFinal,
+						true
 					)
 				end)
 			end
