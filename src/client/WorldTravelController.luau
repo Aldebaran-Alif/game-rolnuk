@@ -127,7 +127,7 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 	mirrorModal.Name = "MirrorWarpModal"
 	mirrorModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	mirrorModal.Position = UDim2.fromScale(0.5, 0.46)
-	mirrorModal.Size = UDim2.fromOffset(310, 224)
+	mirrorModal.Size = UDim2.fromOffset(368, 326)
 	mirrorModal.BackgroundColor3 = Color3.fromRGB(18, 16, 24)
 	mirrorModal.BackgroundTransparency = 0.08
 	mirrorModal.BorderSizePixel = 0
@@ -168,10 +168,14 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 		mirrorModal.Visible = false
 	end)
 
-	local mList = Instance.new("Frame")
+	local mList = Instance.new("ScrollingFrame")
 	mList.Position = UDim2.fromOffset(14, 46)
 	mList.Size = UDim2.new(1, -28, 1, -60)
 	mList.BackgroundTransparency = 1
+	mList.BorderSizePixel = 0
+	mList.ScrollBarThickness = 5
+	mList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	mList.CanvasSize = UDim2.new(0, 0, 0, 0)
 	mList.ZIndex = 13
 	mList.Parent = mirrorModal
 

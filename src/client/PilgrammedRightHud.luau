@@ -215,13 +215,15 @@ local HELP_SECTIONS: { HelpSection } = {
 	},
 	{
 		id = "World",
-		title = "HAVENBROOK & THE PRAIRIE",
+		title = "HAVENBROOK & OVERWORLD REGIONS",
 		lines = {
 			{ text = "Echoing Grotto — Starting cave carved into the Western Mountains. Speak to Elder-ton by the campfire." },
 			{ text = "Havenbrook Village — Walled safe town! Inside the 2-Story Inn: Floor 1 has Captain Bram & Cabinet, Floor 2 has Spawn Beds.", color = PALETTE.Gold },
-			{ text = "Blacksmith Forge — Forges steel in the village square; buys gathered Wood/Apples and sells gear." },
-			{ text = "Teller's Bank — Store Gold safely so you never lose 50% carried Gold upon defeat!", color = Color3.fromRGB(142, 240, 174) },
-			{ text = "Mirrors — Discover Teleport Mirrors in Havenbrook Plaza and Prairie Overlook to warp instantly." },
+			{ text = "The Prairie Crossroads — Follow the dirt highway east of Havenbrook Bridge to branch into 3 new regions:", color = PALETTE.Agility },
+			{ text = "  • Turn LEFT (-Z) -> Big Bay (sandy harbor, pier, sailboat & Big Bay Mirror).", color = Color3.fromRGB(132, 232, 255) },
+			{ text = "  • Turn RIGHT (+Z) -> The Forest (stone canyon staircase, ancient woodland & Björn Cave).", color = Color3.fromRGB(132, 234, 134) },
+			{ text = "  • Go FORWARD (+X) -> Desert of Foreboding Terror (sandstone canyon arch, dunes, oasis & Temple).", color = PALETTE.Gold },
+			{ text = "Teller's Bank & Blacksmith — Store Gold safely at the Bank; sell Wood/Apples and buy gear at the Blacksmith Forge." },
 		},
 	},
 	{
@@ -414,8 +416,8 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 	return out
 end
 
-local MAP_MIN_X, MAP_MAX_X = -360, 300
-local MAP_MIN_Z, MAP_MAX_Z = -270, 260
+local MAP_MIN_X, MAP_MAX_X = -415, 685
+local MAP_MIN_Z, MAP_MAX_Z = -520, 520
 
 local function worldToMapUV(x: number, z: number): (number, number)
 	local u = math.clamp((x - MAP_MIN_X) / (MAP_MAX_X - MAP_MIN_X), 0.03, 0.97)
@@ -990,10 +992,13 @@ function PilgrammedRightHud.Start(
 			ts.Parent = tag
 		end
 
-		addRegionPatch("Grotto", -355, -200, -68, 70, Color3.fromRGB(116, 86, 56), "Echoing Grotto\n& Mountains", false)
-		addRegionPatch("WestPrairie", -198, -94, -140, 140, Color3.fromRGB(78, 124, 68), "Western\nPrairie", false)
-		addRegionPatch("Havenbrook", -92, 34, -72, 72, Color3.fromRGB(142, 134, 108), "Havenbrook Village", true)
-		addRegionPatch("Prairie", 44, 294, -245, 240, Color3.fromRGB(64, 138, 66), "The Prairie\n(Thieves & Trees)", false)
+		addRegionPatch("Grotto", -395, -200, -100, 100, Color3.fromRGB(116, 86, 56), "Grotto &\nMountains", false)
+		addRegionPatch("WestPrairie", -198, -94, -180, 180, Color3.fromRGB(78, 124, 68), "Western\nPrairie", false)
+		addRegionPatch("Havenbrook", -92, 34, -72, 72, Color3.fromRGB(142, 134, 108), "Havenbrook", true)
+		addRegionPatch("Prairie", 52, 434, -304, 304, Color3.fromRGB(68, 140, 68), "The Prairie", false)
+		addRegionPatch("BigBay", 44, 368, -495, -310, Color3.fromRGB(62, 168, 198), "Big Bay (Left)", false)
+		addRegionPatch("TheForest", 44, 368, 310, 505, Color3.fromRGB(36, 98, 46), "The Forest (Right)", false)
+		addRegionPatch("Desert", 436, 665, -215, 215, Color3.fromRGB(204, 162, 92), "Desert\n(Forward)", false)
 
 		-- Landmark Dots
 		local function addLandmarkPin(pPos: Vector3, col: Color3, tagText: string)

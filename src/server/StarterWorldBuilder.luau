@@ -1130,12 +1130,21 @@ function StarterWorldBuilder.BuildAndBind()
 		PrairieTerrainBuilder.BuildTree(villageFolder, tc.pos, tc.h, tc.v)
 	end
 
-	-- 4. Build Both Fast-Travel Mirrors at their exact elevated terrace heights!
+	-- 4. Build All 5 Fast-Travel Mirrors at their exact elevated terrace heights!
 	local plazaMirrorPrompt = buildMirrorModel(villageFolder, WorldZones.Mirrors.havenbrook_plaza_mirror, 8.0)
 	WorldTravelService.BindMirrorPrompt("havenbrook_plaza_mirror", plazaMirrorPrompt)
 
 	local prairieMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.bandit_overlook_mirror, 12.0)
 	WorldTravelService.BindMirrorPrompt("bandit_overlook_mirror", prairieMirrorPrompt)
+
+	local bayMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.big_bay_mirror, 4.0)
+	WorldTravelService.BindMirrorPrompt("big_bay_mirror", bayMirrorPrompt)
+
+	local forestMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.forest_trail_mirror, 16.0)
+	WorldTravelService.BindMirrorPrompt("forest_trail_mirror", forestMirrorPrompt)
+
+	local desertMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.desert_gate_mirror, 12.0)
+	WorldTravelService.BindMirrorPrompt("desert_gate_mirror", desertMirrorPrompt)
 
 	-- 5. Crisp Sunlit Pilgrammed Initial Atmosphere Baseline
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
