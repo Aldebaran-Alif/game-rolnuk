@@ -601,17 +601,24 @@ local function buildDojosApproach(parent: Instance)
 end
 
 -- ============================================================================
--- MASTER BIG BAY BUILD ENTRYPOINT
+-- MASTER BIG BAY BUILD ENTRYPOINT (supports clean worldOffset translation!)
 -- ============================================================================
 function BigBayBuilder.Build(
-	terrainFolder: Folder,
-	landmarksFolder: Folder,
-	natureFolder: Folder
+	parentTerrain: Folder,
+	parentLandmarks: Folder,
+	parentNature: Folder,
+	worldOffset: Vector3?
 ): BigBayBuildResult
+	local offset = worldOffset or Vector3.zero
 	local bedPrompts: { [string]: ProximityPrompt } = {}
 
+	-- Build into temporary local buckets so a single clean post-shift moves every part by worldOffset!
+	local terrainFolder = Instance.new("Folder")
+	local landmarksFolder = Instance.new("Folder")
+	local natureFolder = Instance.new("Folder")
+
 	-- ---------------------------------------------------------------- 1. Swimmable Cobalt-Blue Terrain Water Basin
-	-- Clear stale voxels first for idempotent rebuilds, then fill swimmable Big Bay ocean (Z = -860..-390)
+	-- Clear stale voxels first (both legacy and shifted basins) for idempotent rebuilds
 	local terrain = workspace.Terrain
 	terrain.WaterColor = C.WaterCobalt
 	terrain.WaterWaveSize = 0.08
@@ -620,7 +627,8 @@ function BigBayBuilder.Build(
 	terrain.WaterReflectance = 0.28
 
 	terrain:FillBlock(CFrame.new(220, -6.0, -622), Vector3.new(800, 20, 476), Enum.Material.Air)
-	terrain:FillBlock(CFrame.new(220, -6.0, -622), Vector3.new(800, 12, 476), Enum.Material.Water)
+	terrain:FillBlock(CFrame.new(Vector3.new(220, -6.0, -622) + offset), Vector3.new(800, 20, 476), Enum.Material.Air)
+	terrain:FillBlock(CFrame.new(Vector3.new(220, -6.0, -622) + offset), Vector3.new(800, 12, 476), Enum.Material.Water)
 
 	-- Solid sandy seafloor below Big Bay swimming basin so players underwater never hit void
 	makePart(terrainFolder, "BigBaySeaFloor", Vector3.new(820, 2.0, 496), CFrame.new(220, -12.8, -622), C.SandShore, Enum.Material.Sand, true, false)
@@ -816,6 +824,36 @@ function BigBayBuilder.Build(
 			false
 		)
 	end
+
+	-- Translate all Big Bay geometry cleanly by worldOffset (skip Bed_* models whose WorldZones.Beds coords are already world-space!)
+	if offset ~= Vector3.zero then
+		local function shiftBucket(bucket: Folder)
+			for _, desc in bucket:GetDescendants() do
+				if desc:IsA("BasePart") then
+					local par = desc.Parent
+					if not (par and par:IsA("Model") and string.sub(par.Name, 1, 4) == "Bed_") then
+						desc.CFrame = desc.CFrame + offset
+					end
+				end
+			end
+		end
+		shiftBucket(terrainFolder)
+		shiftBucket(landmarksFolder)
+		shiftBucket(natureFolder)
+	end
+
+	for _, ch in terrainFolder:GetChildren() do
+		ch.Parent = parentTerrain
+	end
+	for _, ch in landmarksFolder:GetChildren() do
+		ch.Parent = parentLandmarks
+	end
+	for _, ch in natureFolder:GetChildren() do
+		ch.Parent = parentNature
+	end
+	terrainFolder:Destroy()
+	landmarksFolder:Destroy()
+	natureFolder:Destroy()
 
 	return {
 		bedPrompts = bedPrompts,
