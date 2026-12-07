@@ -476,7 +476,8 @@ local function grantLungeBudget(player: Player, state: PlayerCombatState, bonus:
 end
 
 local function broadcastCombatClip(character: Model, state: PlayerCombatState, clipName: string)
-	state.combatSeq += 1
+	local attrSeq = (character:GetAttribute(CombatConfig.AttrCombatSeq) :: number?) or 0
+	state.combatSeq = math.max(state.combatSeq, attrSeq) + 1
 	character:SetAttribute(CombatConfig.AttrCombatClip, clipName)
 	character:SetAttribute(CombatConfig.AttrCombatSeq, state.combatSeq)
 end
@@ -1115,6 +1116,7 @@ function CombatService.Start()
 			state.potionCooldownUntil = now + CombatConfig.HealthPotionCooldown
 			hum.Health = math.min(hum.MaxHealth, hum.Health + CombatConfig.HealthPotionHeal)
 			player:SetAttribute("Potions", saveSlot.potions)
+			broadcastCombatClip(character, state, "Consume_Drink")
 			PlayerDataService.MarkDirty(player)
 			PlayerDataService.PushProfileState(player)
 			rewardNotify:FireClient(player, "Quest", { text = "+" .. tostring(CombatConfig.HealthPotionHeal) .. " HP restored!" })
