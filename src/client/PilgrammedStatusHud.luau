@@ -618,15 +618,22 @@ function PilgrammedStatusHud.Start()
 	local function updateScale()
 		local cam = workspace.CurrentCamera
 		if cam then
+			local userScale = math.clamp((lp:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.40)
 			local byH = cam.ViewportSize.Y / 1080
 			local byW = (cam.ViewportSize.X * 0.90) / (totalBarW + 100)
-			local sc = math.clamp(math.min(byH, byW), 0.72, 1.12)
+			local baseSc = math.clamp(math.min(byH, byW), 0.72, 1.12)
+			local maxFit = (cam.ViewportSize.X * 0.94) / (totalBarW + 100)
+			local sc = math.clamp(math.min(baseSc * userScale, maxFit), 0.56, 1.48)
 			deviceScale.Scale = sc
-			goldScale.Scale = math.clamp(byH, 0.75, 1.12)
-			dpsLabel.Position = UDim2.new(0.5, math.floor(178 * sc), 1, -2)
+			vitalWrap.Position = UDim2.new(0.5, 0, 1, -math.floor(90 * sc + 4))
+			goldScale.Scale = math.clamp(byH * userScale, 0.62, 1.48)
+			dpsLabel.Position = UDim2.new(0.5, math.floor(194 * sc), 1, -2)
+			dpsLabel.TextSize = math.clamp(math.floor(14 * sc + 0.5), 11, 20)
+			toastContainer.Position = UDim2.new(0.5, 0, 1, -math.floor(168 * sc + 10))
 		end
 	end
 	updateScale()
+	lp:GetAttributeChangedSignal("SettingHudScale"):Connect(updateScale)
 	local cam = workspace.CurrentCamera
 	if cam then
 		cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)

@@ -1756,11 +1756,14 @@ function PilgrammedRightHud.Start(
 			return
 		end
 		local vp = cam.ViewportSize
-		hudScale.Scale = math.clamp(vp.Y / 1080, 0.78, 1.12)
+		local userScale = math.clamp((LocalPlayer:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.40)
+		local maxRightH = (vp.Y * 0.56) / 232
+		hudScale.Scale = math.clamp(math.min((vp.Y / 1080) * userScale, maxRightH), 0.62, 1.45)
 		mainWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 680, (vp.Y * 0.88) / 464), 0.62, 1.12)
 		helpWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 660, (vp.Y * 0.88) / 430), 0.62, 1.12)
 	end
 	updateScale()
+	LocalPlayer:GetAttributeChangedSignal("SettingHudScale"):Connect(updateScale)
 	local cam0 = workspace.CurrentCamera
 	if cam0 then
 		cam0:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)

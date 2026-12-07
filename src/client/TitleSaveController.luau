@@ -1350,8 +1350,12 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	local settingsWin = makeBorderedFrame(settingsOverlay, "SettingsWindow", PALETTE.InkSurface, PALETTE.InkWhite, 1.8)
 	settingsWin.AnchorPoint = Vector2.new(0.5, 0.5)
 	settingsWin.Position = UDim2.fromScale(0.5, 0.5)
-	settingsWin.Size = UDim2.fromOffset(420, 356)
+	settingsWin.Size = UDim2.fromOffset(440, 424)
 	settingsWin.ZIndex = 21
+
+	local settingsWinScale = Instance.new("UIScale")
+	settingsWinScale.Scale = 1
+	settingsWinScale.Parent = settingsWin
 
 	local sHeader = Instance.new("TextLabel")
 	sHeader.Position = UDim2.fromOffset(16, 12)
@@ -1369,7 +1373,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 
 	local toggleList = Instance.new("Frame")
 	toggleList.Position = UDim2.fromOffset(16, 52)
-	toggleList.Size = UDim2.new(1, -32, 0, 184)
+	toggleList.Size = UDim2.new(1, -32, 0, 246)
 	toggleList.BackgroundTransparency = 1
 	toggleList.ZIndex = 22
 	toggleList.Parent = settingsWin
@@ -1446,8 +1450,123 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		toggleButtons[k] = tb
 	end
 
+	-- HUD / UI Size Control Row (75% - 140%, step 5%, live preview + DataStore save)
+	local HUD_SCALE_MIN = 0.75
+	local HUD_SCALE_MAX = 1.40
+	local HUD_SCALE_STEP = 0.05
+	local currentHudScale = math.clamp((LocalPlayer:GetAttribute("SettingHudScale") :: number?) or 1.0, HUD_SCALE_MIN, HUD_SCALE_MAX)
+
+	local scaleRow = makeBorderedFrame(toggleList, "Scale_hudScale", PALETTE.InkSlot, Color3.fromRGB(110, 114, 128), 1.1)
+	scaleRow.LayoutOrder = #toggleSpecs + 1
+	scaleRow.Size = UDim2.new(1, 0, 0, 56)
+	scaleRow.ZIndex = 22
+
+	local scaleLbl = Instance.new("TextLabel")
+	scaleLbl.Position = UDim2.fromOffset(12, 4)
+	scaleLbl.Size = UDim2.new(0, 140, 0, 28)
+	scaleLbl.BackgroundTransparency = 1
+	scaleLbl.FontFace = FONT_SANS_BOLD
+	scaleLbl.TextSize = 14
+	scaleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	scaleLbl.TextColor3 = Color3.fromRGB(238, 240, 248)
+	scaleLbl.Text = "HUD / UI Size"
+	scaleLbl.ZIndex = 23
+	scaleLbl.Parent = scaleRow
+
+	local function makeScaleStepBtn(name: string, text: string, xRightOffset: number, w: number, bg: Color3): TextButton
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.AnchorPoint = Vector2.new(1, 0)
+		b.Position = UDim2.new(1, xRightOffset, 0, 6)
+		b.Size = UDim2.fromOffset(w, 26)
+		b.BackgroundColor3 = bg
+		b.BorderSizePixel = 0
+		b.AutoButtonColor = false
+		b.FontFace = FONT_BOLD
+		b.TextSize = 13
+		b.TextColor3 = Color3.new(1, 1, 1)
+		b.Text = text
+		b.ZIndex = 23
+		b.Parent = scaleRow
+		local st = Instance.new("UIStroke")
+		st.Color = Color3.fromRGB(162, 168, 186)
+		st.Thickness = 1.1
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = b
+		return b
+	end
+
+	local resetScaleBtn = makeScaleStepBtn("ResetScaleBtn", "Reset", -8, 48, Color3.fromRGB(48, 46, 60))
+	local plusScaleBtn = makeScaleStepBtn("PlusScaleBtn", "+", -62, 28, Color3.fromRGB(48, 118, 72))
+
+	local scaleValLbl = Instance.new("TextLabel")
+	scaleValLbl.Name = "ScaleValueLabel"
+	scaleValLbl.AnchorPoint = Vector2.new(1, 0)
+	scaleValLbl.Position = UDim2.new(1, -94, 0, 6)
+	scaleValLbl.Size = UDim2.fromOffset(52, 26)
+	scaleValLbl.BackgroundTransparency = 1
+	scaleValLbl.FontFace = FONT_BOLD
+	scaleValLbl.TextSize = 14
+	scaleValLbl.TextColor3 = Color3.fromRGB(255, 226, 108)
+	scaleValLbl.Text = "100%"
+	scaleValLbl.ZIndex = 23
+	scaleValLbl.Parent = scaleRow
+
+	local minusScaleBtn = makeScaleStepBtn("MinusScaleBtn", "-", -150, 28, Color3.fromRGB(116, 44, 52))
+
+	local scaleTrack = Instance.new("Frame")
+	scaleTrack.Name = "ScaleBarTrack"
+	scaleTrack.Position = UDim2.fromOffset(12, 39)
+	scaleTrack.Size = UDim2.new(1, -24, 0, 8)
+	scaleTrack.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+	scaleTrack.BorderSizePixel = 0
+	scaleTrack.ZIndex = 23
+	scaleTrack.Parent = scaleRow
+	local stRim = Instance.new("UIStroke")
+	stRim.Color = Color3.fromRGB(92, 96, 112)
+	stRim.Thickness = 1.0
+	stRim.Parent = scaleTrack
+
+	local scaleFill = Instance.new("Frame")
+	scaleFill.Name = "ScaleBarFill"
+	scaleFill.Size = UDim2.fromScale(0.38, 1)
+	scaleFill.BackgroundColor3 = Color3.fromRGB(246, 206, 86)
+	scaleFill.BorderSizePixel = 0
+	scaleFill.ZIndex = 24
+	scaleFill.Parent = scaleTrack
+
+	local function refreshHudScaleUi()
+		local pct = math.floor(currentHudScale * 100 + 0.5)
+		scaleValLbl.Text = tostring(pct) .. "%"
+		local ratio = math.clamp((currentHudScale - HUD_SCALE_MIN) / (HUD_SCALE_MAX - HUD_SCALE_MIN), 0, 1)
+		scaleFill.Size = UDim2.fromScale(ratio, 1)
+		minusScaleBtn.BackgroundTransparency = if currentHudScale <= HUD_SCALE_MIN + 0.001 then 0.55 else 0
+		plusScaleBtn.BackgroundTransparency = if currentHudScale >= HUD_SCALE_MAX - 0.001 then 0.55 else 0
+	end
+
+	local function applyHudScale(nextVal: number, sendToServer: boolean)
+		local snapped = math.clamp(math.floor(nextVal * 20 + 0.5) / 20, HUD_SCALE_MIN, HUD_SCALE_MAX)
+		currentHudScale = snapped
+		LocalPlayer:SetAttribute("SettingHudScale", snapped)
+		refreshHudScaleUi()
+		if sendToServer then
+			settingsAction:FireServer("hudScale", snapped)
+		end
+	end
+
+	minusScaleBtn.Activated:Connect(function()
+		applyHudScale(currentHudScale - HUD_SCALE_STEP, true)
+	end)
+	plusScaleBtn.Activated:Connect(function()
+		applyHudScale(currentHudScale + HUD_SCALE_STEP, true)
+	end)
+	resetScaleBtn.Activated:Connect(function()
+		applyHudScale(1.0, true)
+	end)
+	refreshHudScaleUi()
+
 	local modalSaveBtn = Instance.new("TextButton")
-	modalSaveBtn.Position = UDim2.fromOffset(16, 246)
+	modalSaveBtn.Position = UDim2.fromOffset(16, 308)
 	modalSaveBtn.Size = UDim2.new(1, -32, 0, 36)
 	modalSaveBtn.BackgroundColor3 = Color3.fromRGB(44, 86, 152)
 	modalSaveBtn.BorderSizePixel = 0
@@ -1464,7 +1583,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	msRim.Parent = modalSaveBtn
 
 	local controlsRef = Instance.new("TextLabel")
-	controlsRef.Position = UDim2.fromOffset(16, 290)
+	controlsRef.Position = UDim2.fromOffset(16, 354)
 	controlsRef.Size = UDim2.new(1, -32, 0, 56)
 	controlsRef.BackgroundTransparency = 1
 	controlsRef.FontFace = FONT_SANS_BOLD
@@ -1529,6 +1648,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 			local modalScale = math.clamp(math.min((vp.X * 0.92) / 710, (vp.Y * 0.86) / 400), 0.62, 1.15)
 			filesWinScale.Scale = modalScale
 			infoWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 500, (vp.Y * 0.86) / 340), 0.68, 1.15)
+			settingsWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 460, (vp.Y * 0.88) / 444), 0.66, 1.15)
 		end
 	end
 
@@ -1727,6 +1847,8 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 				for k, v in data.settings :: { [string]: any } do
 					if typeof(v) == "boolean" then
 						currentSettings[k] = v
+					elseif k == "hudScale" and typeof(v) == "number" then
+						applyHudScale(v, false)
 					end
 				end
 				refreshToggleButtons()
@@ -1767,6 +1889,8 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 				for k, v in data.settings :: { [string]: any } do
 					if typeof(v) == "boolean" then
 						currentSettings[k] = v
+					elseif k == "hudScale" and typeof(v) == "number" then
+						applyHudScale(v, false)
 					end
 				end
 				refreshToggleButtons()

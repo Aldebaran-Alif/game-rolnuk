@@ -16,7 +16,7 @@ local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
 local PILGRAMMED_FONT = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
-local SLOT_SIZE = 54
+local SLOT_SIZE = 58
 local SLOT_GAP = 6
 
 local PilgrammedHotbarHud = {}
@@ -278,10 +278,10 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		numLbl.Name = "SlotNumber"
 		numLbl.AnchorPoint = Vector2.new(0.5, 0)
 		numLbl.Position = UDim2.new(0.5, 0, 0, 2)
-		numLbl.Size = UDim2.fromOffset(22, 13)
+		numLbl.Size = UDim2.fromOffset(24, 15)
 		numLbl.BackgroundTransparency = 1
 		numLbl.FontFace = PILGRAMMED_FONT
-		numLbl.TextSize = 10
+		numLbl.TextSize = 12
 		numLbl.TextXAlignment = Enum.TextXAlignment.Center
 		numLbl.TextColor3 = Color3.fromRGB(240, 240, 248)
 		numLbl.TextTransparency = 0.42
@@ -291,17 +291,18 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		numLbl.Parent = btn
 		local numStroke = Instance.new("UIStroke")
 		numStroke.Color = Color3.new(0, 0, 0)
-		numStroke.Thickness = 1.4
+		numStroke.Thickness = 1.6
 		numStroke.Parent = numLbl
 
 		-- Centered multi-line serif item name filling the slot cleanly (Pilgrammed text-first slot!)
 		local nameLbl = Instance.new("TextLabel")
 		nameLbl.Name = "WeaponName"
-		nameLbl.Position = UDim2.fromOffset(3, 13)
-		nameLbl.Size = UDim2.new(1, -6, 1, -15)
+		nameLbl.Position = UDim2.fromOffset(3, 15)
+		nameLbl.Size = UDim2.new(1, -6, 1, -17)
 		nameLbl.BackgroundTransparency = 1
 		nameLbl.FontFace = PILGRAMMED_FONT
-		nameLbl.TextSize = 11
+		nameLbl.TextSize = 14
+		nameLbl.TextScaled = true
 		nameLbl.TextWrapped = true
 		nameLbl.TextXAlignment = Enum.TextXAlignment.Center
 		nameLbl.TextYAlignment = Enum.TextYAlignment.Center
@@ -311,9 +312,13 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		nameLbl.Active = false
 		nameLbl.ZIndex = 6
 		nameLbl.Parent = btn
+		local nameSizeLimit = Instance.new("UITextSizeConstraint")
+		nameSizeLimit.MinTextSize = 11
+		nameSizeLimit.MaxTextSize = 15
+		nameSizeLimit.Parent = nameLbl
 		local nameStroke = Instance.new("UIStroke")
 		nameStroke.Color = Color3.new(0, 0, 0)
-		nameStroke.Thickness = 1.5
+		nameStroke.Thickness = 1.8
 		nameStroke.Parent = nameLbl
 
 		-- Bottom-right stack counter (e.g. x2 on Health Potion)
@@ -395,12 +400,18 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 	local function updateScale()
 		local cam = workspace.CurrentCamera
 		if cam then
+			local userScale = math.clamp((lp:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.40)
 			local byH = cam.ViewportSize.Y / 1080
 			local byW = (cam.ViewportSize.X * 0.90) / totalW
-			deviceScale.Scale = math.clamp(math.min(byH, byW), 0.70, 1.12)
+			local baseSc = math.clamp(math.min(byH, byW), 0.70, 1.12)
+			local maxFit = (cam.ViewportSize.X * 0.94) / totalW
+			local finalSc = math.clamp(math.min(baseSc * userScale, maxFit), 0.56, 1.48)
+			deviceScale.Scale = finalSc
+			row.Position = UDim2.new(0.5, 0, 1, -math.floor(18 * finalSc + 4))
 		end
 	end
 	updateScale()
+	lp:GetAttributeChangedSignal("SettingHudScale"):Connect(updateScale)
 	local cam = workspace.CurrentCamera
 	if cam then
 		cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)

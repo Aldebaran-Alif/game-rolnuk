@@ -66,6 +66,7 @@ export type PlayerSettings = {
 	damageNumbers: boolean,
 	guideBeam: boolean,
 	showDps: boolean,
+	hudScale: number,
 }
 
 export type PlayerDoc = {
@@ -119,6 +120,7 @@ local function newDefaultSettings(): PlayerSettings
 		damageNumbers = true,
 		guideBeam = true,
 		showDps = true,
+		hudScale = 1.0,
 	}
 end
 
@@ -240,6 +242,11 @@ local function reconcileDoc(raw: any): PlayerDoc
 		if type(st.damageNumbers) ~= "boolean" then st.damageNumbers = true end
 		if type(st.guideBeam) ~= "boolean" then st.guideBeam = true end
 		if type(st.showDps) ~= "boolean" then st.showDps = true end
+		if type(st.hudScale) ~= "number" or st.hudScale ~= st.hudScale or math.abs(st.hudScale) == math.huge then
+			st.hudScale = 1.0
+		else
+			st.hudScale = math.clamp(math.floor(st.hudScale * 20 + 0.5) / 20, 0.75, 1.40)
+		end
 	end
 	if type(raw.Slots) ~= "table" then
 		raw.Slots = {}
@@ -528,6 +535,7 @@ local function activateSlot(player: Player, sess: LoadedSession, slotId: string)
 	player:SetAttribute("SettingGuideBeam", sess.doc.Settings.guideBeam)
 	player:SetAttribute("SettingShowDps", sess.doc.Settings.showDps)
 	player:SetAttribute("SettingReducedMotion", sess.doc.Settings.reducedMotion)
+	player:SetAttribute("SettingHudScale", sess.doc.Settings.hudScale)
 
 	for _, fn in slotActivatedHandlers do
 		fn(player, slot, slotId)
@@ -645,11 +653,25 @@ function PlayerDataService.Start()
 	end)
 
 	settingsAction.OnServerEvent:Connect(function(player: Player, key: unknown, value: unknown, ...: unknown)
-		if select("#", ...) > 0 or typeof(key) ~= "string" or typeof(value) ~= "boolean" then
+		if select("#", ...) > 0 or typeof(key) ~= "string" then
 			return
 		end
 		local sess = sessions[player]
 		if not sess or sess.lost then
+			return
+		end
+		if key == "hudScale" then
+			if typeof(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
+				return
+			end
+			local snapped = math.clamp(math.floor(value * 20 + 0.5) / 20, 0.75, 1.40)
+			sess.doc.Settings.hudScale = snapped
+			player:SetAttribute("SettingHudScale", snapped)
+			sess.dirty = true
+			PlayerDataService.PushProfileState(player)
+			return
+		end
+		if typeof(value) ~= "boolean" then
 			return
 		end
 		if key == "reducedMotion" then

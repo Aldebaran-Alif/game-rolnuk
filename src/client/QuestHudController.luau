@@ -70,6 +70,23 @@ function QuestHudController.Start()
 	tracker.Active = false
 	tracker.Parent = gui
 
+	local trackerScale = Instance.new("UIScale")
+	trackerScale.Scale = 1
+	trackerScale.Parent = tracker
+	local function updateTrackerScale()
+		local cam = workspace.CurrentCamera
+		if cam then
+			local userScale = math.clamp((LocalPlayer:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.40)
+			trackerScale.Scale = math.clamp((cam.ViewportSize.Y / 1080) * userScale, 0.68, 1.38)
+		end
+	end
+	updateTrackerScale()
+	LocalPlayer:GetAttributeChangedSignal("SettingHudScale"):Connect(updateTrackerScale)
+	local qCam = workspace.CurrentCamera
+	if qCam then
+		qCam:GetPropertyChangedSignal("ViewportSize"):Connect(updateTrackerScale)
+	end
+
 	local tRim = Instance.new("UIStroke")
 	tRim.Color = Color3.fromRGB(224, 204, 142)
 	tRim.Thickness = 1.6
