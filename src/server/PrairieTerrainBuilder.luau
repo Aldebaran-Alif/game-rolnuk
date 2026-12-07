@@ -465,8 +465,12 @@ local function buildWesternMountainRange(terrainFolder: Folder, landmarksFolder:
 	mtn.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
 	-- Massive stepped peaks crowning directly above & behind Elder-ton's Cave (X = -425..-210, Z = -255..+245)
-	-- Central Mountain Spire rising dramatically behind the Cave (solid rock down to Y = 18 so zero alcove seams!)
-	buildSteppedPlateau(terrainFolder, "WestMtnCenterTier1", -415, -226, -110, 110, 18.0, 74.0, GRASS_HIGH, MTN_SLATE)
+	-- Central Mountain Spire crowning cleanly ABOVE the Cave roof (Y = 49..118 — NEVER overlaps hollow Cave interior Y = 14..49!)
+	buildSteppedPlateau(terrainFolder, "WestMtnCenterTier1", -415, -226, -110, 110, 49.0, 74.0, GRASS_HIGH, MTN_SLATE)
+	-- Solid rock flank plugs strictly OUTSIDE the Cave outer walls (Z < -62, Z > +62, X < -356) so zero side seams!
+	makePart(mtn, "WestMtnSeamPlugS", Vector3.new(178, 28, 48), CFrame.new(-305, 36, 86), MTN_SLATE, Enum.Material.Rock)
+	makePart(mtn, "WestMtnSeamPlugN", Vector3.new(178, 24, 48), CFrame.new(-305, 38, -86), MTN_SLATE, Enum.Material.Rock)
+	makePart(mtn, "WestMtnRearCore", Vector3.new(59, 52, 220), CFrame.new(-385.5, 24, 0), CLIFF_DARK, Enum.Material.Rock)
 	buildSteppedPlateau(terrainFolder, "WestMtnCenterTier2", -420, -264, -84, 78, 74.0, 98.0, GRASS_HIGH, MTN_PEAK)
 	buildSteppedPlateau(terrainFolder, "WestMtnSummitSpire", -410, -310, -44, 36, 98.0, 118.0, GRASS_HIGH, CLIFF_DARK)
 	-- Craggy stone ridge buttresses stepping down on the front of the central massif
