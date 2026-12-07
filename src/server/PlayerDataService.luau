@@ -14,6 +14,7 @@ local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AppearanceCatalog = require(Shared:WaitForChild("AppearanceCatalog"))
 local Net = require(Shared:WaitForChild("Net"))
 
 local saveSlotAction = Net.GetOrCreateSaveSlotActionEvent()
@@ -59,6 +60,7 @@ export type SaveSlotData = {
 	},
 	spawnBedId: string?,
 	unlockedMirrors: { [string]: boolean },
+	appearance: AppearanceCatalog.AppearanceData,
 }
 
 export type PlayerSettings = {
@@ -158,6 +160,7 @@ local function newEmptySlot(nowUnix: number): SaveSlotData
 		unlockedMirrors = {
 			havenbrook_plaza_mirror = true,
 		},
+		appearance = AppearanceCatalog.NewDefault(),
 	}
 end
 
@@ -224,6 +227,7 @@ local function reconcileSlot(raw: any): SaveSlotData
 		s.unlockedMirrors = { havenbrook_plaza_mirror = true }
 	end
 	s.unlockedMirrors.havenbrook_plaza_mirror = true
+	s.appearance = AppearanceCatalog.Sanitize(s.appearance)
 	return s :: SaveSlotData
 end
 
