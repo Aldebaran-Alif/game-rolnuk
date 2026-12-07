@@ -398,40 +398,28 @@ local function buildMultiRoomStarterCave(worldRoot: Folder)
 	barrier.Transparency = 0.52
 	attachSignLabel(barrier, Enum.NormalId.Left, "Speak with\nElder-ton first!", Color3.fromRGB(255, 232, 224))
 
-	-- Room 6: Descending Stone Exit Tunnel sloping smoothly from (-224, Y=29.0) down to (-194, Y=14.0)!
-	local runLen = 30.0
-	local dropH = 15.0
-	local slopeLen = math.sqrt(runLen * runLen + dropH * dropH)
-	local slopeAng = math.atan2(dropH, runLen)
-	local rampMidX = -209.0
-	local rampMidY = (29.0 + 14.0) * 0.5 - 0.5
+	-- Room 6: High-Cliff Cave Exit Tunnel staying LEVEL at Y = 29.0 and bursting straight out of the Western Mountain Cliff!
+	box("R6_Floor", -224, -193, 15, 19, -5, 11, CAVE_SAND_FLOOR, Enum.Material.Slate)
+	box("R6_WallN", -224, -193, 19, 33, -5, -3, CAVE_SAND_DARK, Enum.Material.Slate)
+	box("R6_WallS", -224, -193, 19, 33, 9, 11, CAVE_SAND_DARK, Enum.Material.Slate)
+	box("R6_Ceiling", -224, -193, 31, 35, -5, 11, CAVE_SAND_DARK, Enum.Material.Slate)
+	-- Rugged cliff-mouth arch framing the sky-high cliff exit overlooking Havenbrook Valley below!
+	makePart(cave, "R6_CliffMouthPillarN", Vector3.new(5.5, 17, 5.5), CFrame.new(-194, 37.5, -5.5), CLIFF_ROCK, Enum.Material.Slate)
+	makePart(cave, "R6_CliffMouthPillarS", Vector3.new(5.5, 17, 5.5), CFrame.new(-194, 37.5, 11.5), CLIFF_ROCK, Enum.Material.Slate)
+	makePart(cave, "R6_CliffMouthBrow", Vector3.new(6.8, 5.2, 22.5), CFrame.new(-193.5, 44.5, 3.0), CLIFF_ROCK, Enum.Material.Slate)
+	addWallTorch(cave, Vector3.new(-214, 24.5 + YO, -2.5), 28, 1.15)
+	addWallTorch(cave, Vector3.new(-202, 24.5 + YO, 8.5), 28, 1.15)
 
-	makePart(cave, "R6_ExitRamp", Vector3.new(slopeLen + 1.5, 1.2, 12.0), CFrame.new(rampMidX, rampMidY, 3.0) * CFrame.Angles(0, 0, -slopeAng), CAVE_CHASM_DARK, Enum.Material.Slate, true)
-	for step = 1, 14 do
-		local t = step / 15
-		local sx = -224 + runLen * t
-		local sy = 29.0 - dropH * t
-		makePart(cave, "R6_Step" .. tostring(step), Vector3.new(2.2, 0.35, 11.4), CFrame.new(sx, sy - 0.1, 3.0), COBBLE_MAIN, Enum.Material.Cobblestone, false)
-	end
-	box("R6_WallN", -224, -193, 2, 34, -5, -3, CAVE_SAND_DARK, Enum.Material.Rock)
-	box("R6_WallS", -224, -193, 2, 34, 9, 11, CAVE_SAND_DARK, Enum.Material.Rock)
-	makePart(cave, "R6_Ceiling", Vector3.new(slopeLen + 4, 4.0, 16.0), CFrame.new(rampMidX, rampMidY + 12.5, 3.0) * CFrame.Angles(0, 0, -slopeAng), CAVE_SAND_DARK, Enum.Material.Rock, true)
-	addWallTorch(cave, Vector3.new(-214, 19.5 + YO, -2.5), 28, 1.15)
-	addWallTorch(cave, Vector3.new(-203, 13.5 + YO, 8.5), 28, 1.15)
-
-	-- Towering Western Cliff Massif enclosing the entire 6-room Cave seamlessly (open cave mouth Z=-3..+9, Y=14..26!)
+	-- Towering Western Cliff Massif enclosing the entire 6-room Cave seamlessly (open HIGH-CLIFF cave mouth Z=-3..+9, Y=29..41!)
 	makePart(cave, "CliffFaceN", Vector3.new(12, 50, 62), CFrame.new(-198, 24, -34), CLIFF_ROCK, Enum.Material.Rock)
 	makePart(cave, "CliffFaceS", Vector3.new(12, 50, 56), CFrame.new(-198, 24, 37), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(cave, "CliffArchTop", Vector3.new(12, 23, 12), CFrame.new(-198, 37.5, 3), CLIFF_ROCK, Enum.Material.Rock)
-	-- Sculpted stepped Pilgrammed rock buttresses & grassy ledges breaking up the Western Cliff silhouette!
-	makePart(cave, "CliffButtressS1", Vector3.new(14, 20, 34), CFrame.new(-191, 24, 34), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(cave, "CliffButtressS1Grass", Vector3.new(16, 1.8, 36), CFrame.new(-191, 34.4, 34), GRASS_HIGH, Enum.Material.Grass)
-	makePart(cave, "CliffButtressS2", Vector3.new(10, 12, 20), CFrame.new(-188, 20, 48), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(cave, "CliffButtressS2Grass", Vector3.new(12, 1.6, 22), CFrame.new(-188, 26.4, 48), GRASS_MID, Enum.Material.Grass)
-	makePart(cave, "CliffButtressN1", Vector3.new(12, 26, 36), CFrame.new(-192, 27, -42), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(cave, "CliffButtressN1Grass", Vector3.new(14, 1.8, 38), CFrame.new(-192, 40.4, -42), GRASS_HIGH, Enum.Material.Grass)
-	makePart(cave, "CliffCaveBrow", Vector3.new(8, 4.5, 22), CFrame.new(-192, 29.0, 3), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(cave, "CliffCaveBrowGrass", Vector3.new(9.5, 1.5, 23.5), CFrame.new(-192, 31.6, 3), GRASS_HIGH, Enum.Material.Grass)
+	-- Arch header cleanly ABOVE the Y = 29..41 exit tunnel (never blocks the cave mouth!)
+	makePart(cave, "CliffArchTop", Vector3.new(12, 8.0, 12), CFrame.new(-198, 45.0, 3), CLIFF_ROCK, Enum.Material.Rock)
+	-- Sculpted stepped Pilgrammed rock buttresses flanking cleanly outside the high-cliff balcony & switchback trail
+	makePart(cave, "CliffButtressN1", Vector3.new(12, 26, 36), CFrame.new(-192, 35, -52), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffButtressN1Grass", Vector3.new(14, 1.8, 38), CFrame.new(-192, 48.4, -52), GRASS_HIGH, Enum.Material.Grass)
+	makePart(cave, "CliffCaveBrow", Vector3.new(8, 4.5, 22), CFrame.new(-192, 45.5, 3), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(cave, "CliffCaveBrowGrass", Vector3.new(9.5, 1.5, 23.5), CFrame.new(-192, 48.1, 3), GRASS_HIGH, Enum.Material.Grass)
 	-- Multi-tiered grassy mountain cap over the cave massif (stepped blocky Pilgrammed peak!)
 	makePart(cave, "CliffGrassMain", Vector3.new(166, 3.0, 128), CFrame.new(-274, 49.5, 0), GRASS_HIGH, Enum.Material.Grass)
 	makePart(cave, "CliffPeakTop", Vector3.new(92, 12, 74), CFrame.new(-294, 56.5, -8), CLIFF_ROCK, Enum.Material.Rock)
@@ -915,14 +903,17 @@ local function buildHeroStatue(parent: Instance)
 	m.Parent = parent
 end
 
-local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef, groundY: number): ProximityPrompt
+local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef, groundY: number, yawDeg: number?): ProximityPrompt
 	local m = Instance.new("Model")
 	m.Name = "MirrorShrine_" .. def.id
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local cf = CFrame.new(def.interactPos.X, groundY, def.interactPos.Z) * CFrame.Angles(0, math.rad(if def.unlockedByDefault then -35 else -145), 0)
-	makePart(m, "Plinth", Vector3.new(7.4, 0.9, 7.4), cf * CFrame.new(0, 0.45, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
-	makePart(m, "Step", Vector3.new(5.4, 0.6, 5.4), cf * CFrame.new(0, 1.2, 0), COBBLE_DARK, Enum.Material.Slate)
+	local angleDeg = if yawDeg ~= nil then yawDeg else (if def.unlockedByDefault then -35 else -145)
+	local cf = CFrame.new(def.interactPos.X, groundY, def.interactPos.Z) * CFrame.Angles(0, math.rad(angleDeg), 0)
+	local plinthSize = if def.id == "big_bay_mirror" then 5.2 else 7.4
+	local stepSize = if def.id == "big_bay_mirror" then 4.2 else 5.4
+	makePart(m, "Plinth", Vector3.new(plinthSize, 0.9, plinthSize), cf * CFrame.new(0, 0.45, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
+	makePart(m, "Step", Vector3.new(stepSize, 0.6, stepSize), cf * CFrame.new(0, 1.2, 0), COBBLE_DARK, Enum.Material.Slate)
 	makePart(m, "FrameL", Vector3.new(0.65, 6.2, 0.7), cf * CFrame.new(-2.1, 4.5, 0), Color3.fromRGB(54, 58, 70), Enum.Material.Metal)
 	makePart(m, "FrameR", Vector3.new(0.65, 6.2, 0.7), cf * CFrame.new(2.1, 4.5, 0), Color3.fromRGB(54, 58, 70), Enum.Material.Metal)
 	makePart(m, "FrameTop", Vector3.new(5.2, 0.85, 0.8), cf * CFrame.new(0, 7.6, 0), Color3.fromRGB(72, 82, 102), Enum.Material.Metal)
@@ -1021,8 +1012,13 @@ function StarterWorldBuilder.BuildAndBind()
 	worldRoot.Name = "HavenbrookWorld"
 	worldRoot.Parent = workspace -- Parent early so PrairieTerrainBuilder raycasts work immediately!
 
-	-- 1. Vast Multi-Elevation Prairie, Hills, Windmill, Watchtower, King's Den Gate, Waterfall & Coastal Pier
-	PrairieTerrainBuilder.Build(worldRoot)
+	-- 1. Vast Multi-Elevation Prairie, Hills, Windmill, Watchtower, King's Den Gate, Waterfall & Coastal Biomes
+	local terrainBuildRes = PrairieTerrainBuilder.Build(worldRoot)
+	if terrainBuildRes and terrainBuildRes.bedPrompts then
+		for bedId, bedPrompt in terrainBuildRes.bedPrompts do
+			WorldTravelService.BindBedPrompt(bedId, bedPrompt)
+		end
+	end
 
 	-- 2. Elevated 6-Room Echoing Grotto Starter Cave inside the Western Cliff Massif
 	buildMultiRoomStarterCave(worldRoot)
@@ -1137,7 +1133,7 @@ function StarterWorldBuilder.BuildAndBind()
 	local prairieMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.bandit_overlook_mirror, 12.0)
 	WorldTravelService.BindMirrorPrompt("bandit_overlook_mirror", prairieMirrorPrompt)
 
-	local bayMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.big_bay_mirror, 4.0)
+	local bayMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.big_bay_mirror, 2.1, 90)
 	WorldTravelService.BindMirrorPrompt("big_bay_mirror", bayMirrorPrompt)
 
 	local forestMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.forest_trail_mirror, 16.0)

@@ -416,8 +416,8 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 	return out
 end
 
-local MAP_MIN_X, MAP_MAX_X = -415, 685
-local MAP_MIN_Z, MAP_MAX_Z = -520, 520
+local MAP_MIN_X, MAP_MAX_X = -420, 1420
+local MAP_MIN_Z, MAP_MAX_Z = -780, 560
 
 local function worldToMapUV(x: number, z: number): (number, number)
 	local u = math.clamp((x - MAP_MIN_X) / (MAP_MAX_X - MAP_MIN_X), 0.03, 0.97)
@@ -995,10 +995,12 @@ function PilgrammedRightHud.Start(
 		addRegionPatch("Grotto", -395, -200, -100, 100, Color3.fromRGB(116, 86, 56), "Grotto &\nMountains", false)
 		addRegionPatch("WestPrairie", -198, -94, -180, 180, Color3.fromRGB(78, 124, 68), "Western\nPrairie", false)
 		addRegionPatch("Havenbrook", -92, 34, -72, 72, Color3.fromRGB(142, 134, 108), "Havenbrook", true)
-		addRegionPatch("Prairie", 52, 434, -304, 304, Color3.fromRGB(68, 140, 68), "The Prairie", false)
-		addRegionPatch("BigBay", 44, 368, -495, -310, Color3.fromRGB(62, 168, 198), "Big Bay (Left)", false)
-		addRegionPatch("TheForest", 44, 368, 310, 505, Color3.fromRGB(36, 98, 46), "The Forest (Right)", false)
-		addRegionPatch("Desert", 436, 665, -215, 215, Color3.fromRGB(204, 162, 92), "Desert\n(Forward)", false)
+		addRegionPatch("Prairie", 52, 316, -290, 290, Color3.fromRGB(68, 140, 68), "The Prairie", false)
+		addRegionPatch("TheForest", 336, 1110, -430, 440, Color3.fromRGB(36, 98, 46), "THE FOREST\n(Central Hub)", false)
+		addRegionPatch("BjornCave", 425, 515, -470, -385, Color3.fromRGB(34, 92, 128), "Bjorn", false)
+		addRegionPatch("BigBay", 560, 964, -700, -445, Color3.fromRGB(52, 154, 198), "Big Bay (North)", false)
+		addRegionPatch("DojoApproach", 480, 564, -676, -624, Color3.fromRGB(58, 92, 102), "Dojo", false)
+		addRegionPatch("Desert", 1114, 1360, -215, 215, Color3.fromRGB(204, 162, 92), "Desert\n(East)", false)
 
 		-- Landmark Dots
 		local function addLandmarkPin(pPos: Vector3, col: Color3, tagText: string)

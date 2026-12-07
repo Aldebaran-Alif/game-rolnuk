@@ -42,6 +42,7 @@ type ActiveParticle = {
 local WorldAmbientVFX = {}
 
 local smiths: { [Model]: BlacksmithRig } = {}
+local smokeEmitters: { [BasePart]: ParticleEmitter } = {}
 local particles: { ActiveParticle } = {}
 local treeBars: { [Model]: { gui: BillboardGui, fill: Frame, lbl: TextLabel, hideAt: number } } = {}
 local rng = Random.new()
@@ -238,6 +239,55 @@ function WorldAmbientVFX.Start()
 		end
 	end)
 
+	-- Streaming-safe Big Bay smoldering cannonball smoke emitters (soft hazy plumes matching BigBay.png)
+	local function registerSmoke(inst: Instance)
+		if not inst:IsA("BasePart") or smokeEmitters[inst] then
+			return
+		end
+		local existing = inst:FindFirstChild("PilgrammedCannonSmoke")
+		if existing and existing:IsA("ParticleEmitter") then
+			smokeEmitters[inst] = existing
+			return
+		end
+		local em = Instance.new("ParticleEmitter")
+		em.Name = "PilgrammedCannonSmoke"
+		em.Color = ColorSequence.new(Color3.fromRGB(92, 94, 88), Color3.fromRGB(132, 136, 132))
+		em.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.1),
+			NumberSequenceKeypoint.new(0.5, 2.2),
+			NumberSequenceKeypoint.new(1, 3.4),
+		})
+		em.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.56),
+			NumberSequenceKeypoint.new(0.45, 0.72),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		em.Lifetime = NumberRange.new(2.4, 3.6)
+		em.Rate = 5
+		em.Speed = NumberRange.new(2.4, 3.8)
+		em.SpreadAngle = Vector2.new(8, 8)
+		em.Drag = 0.35
+		em.RotSpeed = NumberRange.new(-18, 18)
+		em.LightEmission = 0
+		em.LightInfluence = 0.7
+		em.EmissionDirection = Enum.NormalId.Top
+		em.Parent = inst
+		smokeEmitters[inst] = em
+	end
+	for _, inst in CollectionService:GetTagged("BayCannonSmoke") do
+		registerSmoke(inst)
+	end
+	CollectionService:GetInstanceAddedSignal("BayCannonSmoke"):Connect(registerSmoke)
+	CollectionService:GetInstanceRemovedSignal("BayCannonSmoke"):Connect(function(inst: Instance)
+		if inst:IsA("BasePart") then
+			local em = smokeEmitters[inst]
+			if em then
+				em:Destroy()
+				smokeEmitters[inst] = nil
+			end
+		end
+	end)
+
 	-- Tree chopping VFX & damage feedback
 	local combatFeedback = Net.WaitForCombatFeedbackEvent()
 	combatFeedback.OnClientEvent:Connect(function(kind: unknown, model: unknown, pos: unknown, aux: unknown)
@@ -350,6 +400,16 @@ function WorldAmbientVFX.Start()
 					0.42,
 					true
 				)
+			end
+		end
+
+		-- 1b. Distance-cull & ReducedMotion-gate Big Bay cannonball smoke emitters
+		local reducedMotion = GuiService.ReducedMotionEnabled or LocalPlayer:GetAttribute("SettingReducedMotion") == true
+		for ball, em in smokeEmitters do
+			if not ball.Parent or not em.Parent then
+				smokeEmitters[ball] = nil
+			else
+				em.Enabled = (not reducedMotion) and ((ball.Position - camPos).Magnitude < 230)
 			end
 		end
 
