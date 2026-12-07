@@ -424,6 +424,20 @@ end
 
 -- ================================================================ Main Controller
 local started = false
+local toggleSettingsImpl: (() -> ())? = nil
+local closeSettingsImpl: (() -> ())? = nil
+
+function TitleSaveController.ToggleSettings()
+	if toggleSettingsImpl then
+		toggleSettingsImpl()
+	end
+end
+
+function TitleSaveController.CloseSettings()
+	if closeSettingsImpl then
+		closeSettingsImpl()
+	end
+end
 
 function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	if started then
@@ -1468,6 +1482,15 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		LocalPlayer:SetAttribute("MenuModalOpen", open)
 	end
 
+	toggleSettingsImpl = function()
+		setSettingsOpen(not settingsOverlay.Visible)
+	end
+	closeSettingsImpl = function()
+		if settingsOverlay.Visible then
+			setSettingsOpen(false)
+		end
+	end
+
 	settingsBtn.Activated:Connect(function()
 		setSettingsOpen(not settingsOverlay.Visible)
 	end)
@@ -1646,15 +1669,17 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		cam0:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveInsets)
 	end
 
-	-- Keyboard & Gamepad navigation while Main Menu is active
+	-- Keyboard & Gamepad navigation while Main Menu is active (plus Esc close for Settings in-game)
 	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
+		if input.KeyCode == Enum.KeyCode.Escape and settingsOverlay.Visible then
+			setSettingsOpen(false)
+			return
+		end
 		if not titleGui.Enabled then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.Escape then
-			if settingsOverlay.Visible then
-				setSettingsOpen(false)
-			elseif openDrawer ~= "None" then
+			if openDrawer ~= "None" then
 				openSubDrawer("None")
 			end
 			return
@@ -1708,7 +1733,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 			end
 			openSubDrawer("None")
 			setSettingsOpen(false)
-			topBar.Visible = true
+			topBar.Visible = false
 			stopMenuAnim()
 
 			if GuiService.ReducedMotionEnabled or currentSettings.reducedMotion == true then

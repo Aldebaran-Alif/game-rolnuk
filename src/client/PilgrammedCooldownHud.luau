@@ -301,7 +301,7 @@ function PilgrammedCooldownHud.Create(playerGui: PlayerGui, rollAssetId: string?
 	local container = Instance.new("Frame")
 	container.Name = "CooldownIcons"
 	container.AnchorPoint = Vector2.new(0.5, 1)
-	container.Position = UDim2.new(0.5, 0, 1, -128)
+	container.Position = UDim2.new(0.5, 0, 1, -126)
 	container.Size = UDim2.fromOffset(152, 32)
 	container.BackgroundTransparency = 1
 	container.Visible = false
