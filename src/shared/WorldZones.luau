@@ -186,7 +186,7 @@ WorldZones.Zones = {
 		id = "mountain_outpost",
 		displayName = "Mountain Outpost",
 		subtitle = "A fortified highland refuge carved into the snowy peaks.",
-		cf = CFrame.new(-565, 204, -196),
+		cf = CFrame.new(-565, 204, -270),
 		halfSize = Vector3.new(90, 38, 98),
 		priority = 36,
 		margin = 5,
@@ -597,8 +597,8 @@ WorldZones.Beds = {
 	mountain_outpost_bed = {
 		id = "mountain_outpost_bed",
 		displayName = "Mountain Outpost Lodge Bed (2F)",
-		interactPos = Vector3.new(-590, 189.2, -236),
-		spawnCFrame = CFrame.new(-584, 191.4, -230) * CFrame.Angles(0, math.rad(180), 0),
+		interactPos = Vector3.new(-590, 189.2, -310),
+		spawnCFrame = CFrame.new(-584, 191.4, -304) * CFrame.Angles(0, math.rad(180), 0),
 	},
 } :: { [string]: BedDef }
 
@@ -648,8 +648,8 @@ WorldZones.Mirrors = {
 		displayName = "Mountain Outpost",
 		zoneName = "Mountain Outpost",
 		unlockedByDefault = false,
-		interactPos = Vector3.new(-502, 180.0, -174),
-		warpCFrame = CFrame.new(-510, 179.6, -174) * CFrame.Angles(0, math.rad(90), 0),
+		interactPos = Vector3.new(-502, 180.0, -248),
+		warpCFrame = CFrame.new(-510, 179.6, -248) * CFrame.Angles(0, math.rad(90), 0),
 	},
 } :: { [string]: MirrorDef }
 
@@ -699,6 +699,50 @@ WorldZones.BanditSpawnBounds = {
 	groundY = 7.6,
 	maxActiveThieves = 20,
 	minSpacing = 24,
+}
+
+-- Dedicated Enlarged Mountain Combat Arenas ready for future Ice Assassin & Ice Golem spawners!
+WorldZones.MountainEnemyArenas = {
+	pine_shelf = {
+		id = "pine_shelf",
+		displayName = "Lower Pine Shelf",
+		minX = -268,
+		maxX = -158,
+		minZ = -172,
+		maxZ = -78,
+		groundY = 44.0,
+		plannedEnemies = { "ice_assassin" },
+	},
+	glacier_ledge = {
+		id = "glacier_ledge",
+		displayName = "Glacier Ledge Battlefield",
+		minX = -436,
+		maxX = -322,
+		minZ = -196,
+		maxZ = -84,
+		groundY = 74.0,
+		plannedEnemies = { "ice_assassin", "ice_golem" },
+	},
+	skyridge_overlook = {
+		id = "skyridge_overlook",
+		displayName = "Skyridge Overlook Arena",
+		minX = -456,
+		maxX = -334,
+		minZ = 22,
+		maxZ = 146,
+		groundY = 104.0,
+		plannedEnemies = { "ice_assassin", "ice_golem" },
+	},
+	ice_gauntlet = {
+		id = "ice_gauntlet",
+		displayName = "Frozen Bridge Gauntlet",
+		minX = -640,
+		maxX = -496,
+		minZ = -102,
+		maxZ = 4,
+		groundY = 142.0,
+		plannedEnemies = { "ice_assassin", "ice_golem" },
+	},
 }
 
 local function insideBox(pos: Vector3, cf: CFrame, half: Vector3, expand: number): boolean

@@ -1,11 +1,12 @@
 --!strict
--- Colossal Pilgrammed-Style Mountain Massif, Multi-Leg Alpine Ascent & Mountain Outpost Builder:
---   - Towers 300+ studs high and 900+ studs wide behind Havenbrook Village so the village looks cozy & small at its foot (Photos 1 & 3)
---   - Long, adventurous 5-leg walkable climb from Cold Trail (Y=29) -> Pine Shelf (Y=44) -> Glacier Ledge (Y=74)
---     -> Skyridge Overlook (Y=104) -> Blizzard Pass (Y=142) -> Overhanging Gorge Arch -> Mountain Outpost (Y=176)!
---   - Authentic Mountain Outpost Front Palisade + Tall Stepped Stone Gatehouse (Photo 4)
---   - Enclosed Snowy Outpost Courtyard with Staggered Plank Walkways, Giant Center Pine, Outdoor Forge,
---     Enterable 2-Story Furnished Lodge (with 2F Respawn Bed), Enterable Furnished Cabin, & 5 Editable R6 NPCs (Photo 5)!
+-- Colossal Pilgrammed-Style Mountain Massif, Rocky Cliff-Climbing Puzzles & Mountain Outpost Builder:
+--   - Towers 368 studs high and 900+ studs wide behind Havenbrook Village (Persistent skyline massif!).
+--   - ZERO easy wedge ramps! All 5 elevation climbs are natural jagged snow-capped rock-climbing puzzles
+--     (with branching spurs & false perches) designed for Jump, Double Jump, Dive, and Wall-Climb/Mantle.
+--   - 4 Enlarged Combat Arenas (Pine Shelf, Glacier Ledge, Skyridge Overlook, and a MASSIVE 176x128 Frozen
+--     Gauntlet Arena immediately after the dramatic Snow Bridge!) ready for future Ice Assassin & Ice Golem spawns.
+--   - Authentic Mountain Outpost Front Palisades + Stepped Stone Gatehouse + Enclosed Courtyard + Forge +
+--     Enterable 2-Story Lodge (with 2F Bed) + Enterable Cabin + 5 Editable R6 NPCs.
 --   - Strictly preserves Dead Man's Grotto clearance (X=-358..-192, Y=14..49, Z=-64..64).
 
 local CollectionService = game:GetService("CollectionService")
@@ -17,13 +18,14 @@ local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local MountainBuilder = {}
 
--- Alpine & Outpost Palette (eye-comfortable desaturated slate, frost snow, weathered timber)
+-- Alpine & Outpost Palette
 local COLD_SNOW = Color3.fromRGB(204, 218, 226)
 local COLD_SNOW_SHADOW = Color3.fromRGB(174, 194, 206)
 local MTN_SLATE = Color3.fromRGB(78, 94, 108)
 local MTN_SLATE_DARK = Color3.fromRGB(58, 72, 86)
 local MTN_PEAK = Color3.fromRGB(96, 112, 126)
-local TRAIL_FROST = Color3.fromRGB(116, 132, 144)
+local GLACIAL_ICE = Color3.fromRGB(154, 212, 236)
+local GLACIAL_ICE_DEEP = Color3.fromRGB(112, 174, 208)
 local STONE_FORT = Color3.fromRGB(98, 106, 116)
 local STONE_FORT_DARK = Color3.fromRGB(68, 76, 86)
 local PINE_TRUNK = Color3.fromRGB(58, 46, 40)
@@ -33,6 +35,9 @@ local TIMBER_WEATHERED = Color3.fromRGB(82, 68, 56)
 local TIMBER_PLANK = Color3.fromRGB(108, 82, 58)
 local TIMBER_INTERIOR = Color3.fromRGB(128, 96, 66)
 local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Bodoni).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+
+-- Mountain Outpost shifted -74 Z cleanly to make room for the massive post-Snow-Bridge Ice Gauntlet Arena!
+local OUTPOST_Z_SHIFT = -74
 
 export type OutpostNpcRef = {
 	npcId: string,
@@ -124,8 +129,9 @@ local function buildSnowPlateau(
 			true
 		)
 		rock:SetAttribute("IsCliffWall", true)
+		rock:SetAttribute("NoParkour", false)
 	end
-	makePart(
+	local snow = makePart(
 		parent,
 		name .. "_Snow",
 		Vector3.new(w + 0.8, capH, d + 0.8),
@@ -135,61 +141,71 @@ local function buildSnowPlateau(
 		true,
 		true
 	)
+	snow:SetAttribute("NoParkour", false)
 end
 
--- Supported walkable snow-slate mountain ramp with solid cliff skirt underneath (never floats!)
-local function buildMountainRamp(
+-- Grounded Jagged Climbable Rock Ledge / Boulder Column (ZERO floating rocks, 100% Wall-Climb & Mantle friendly!)
+local function buildRockLedge(
 	parent: Instance,
 	name: string,
-	x1: number,
-	x2: number,
-	z1: number,
-	z2: number,
-	yBaseSupport: number,
-	yLow: number,
-	yHigh: number,
-	highDir: "+X" | "-X" | "+Z" | "-Z",
-	col: Color3?,
-	mat: Enum.Material?
+	x: number,
+	z: number,
+	w: number,
+	d: number,
+	yBase: number,
+	yTop: number,
+	yawDeg: number?,
+	darkTone: boolean?
 )
-	local dx = math.abs(x2 - x1)
-	local dz = math.abs(z2 - z1)
-	local dy = yHigh - yLow
-	local cx = (x1 + x2) * 0.5
-	local cz = (z1 + z2) * 0.5
-	local cy = (yLow + yHigh) * 0.5
+	local h = math.max(1.5, yTop - yBase)
+	local capH = math.min(1.15, math.max(0.65, h * 0.16))
+	local bodyH = math.max(0.8, h - capH)
+	local rot = CFrame.Angles(0, math.rad(yawDeg or 0), 0)
 
-	if yLow > yBaseSupport + 0.5 then
-		local supH = yLow - yBaseSupport
-		local sup = makePart(
-			parent,
-			name .. "_Support",
-			Vector3.new(dx, supH, dz),
-			CFrame.new(cx, yBaseSupport + supH * 0.5, cz),
-			MTN_SLATE_DARK,
-			Enum.Material.Slate,
-			true,
-			true
-		)
-		sup:SetAttribute("IsCliffWall", true)
-	end
+	local body = makePart(
+		parent,
+		name .. "_Rock",
+		Vector3.new(w, bodyH, d),
+		CFrame.new(x, yBase + bodyH * 0.5, z) * rot,
+		if darkTone then MTN_SLATE_DARK else MTN_SLATE,
+		Enum.Material.Slate,
+		true,
+		true
+	)
+	body:SetAttribute("IsCliffWall", true)
+	body:SetAttribute("NoParkour", false)
 
-	local size: Vector3
-	local rotY: number
-	if highDir == "+Z" then
-		size = Vector3.new(dx, dy, dz)
-		rotY = 0
-	elseif highDir == "-Z" then
-		size = Vector3.new(dx, dy, dz)
-		rotY = math.pi
-	elseif highDir == "+X" then
-		size = Vector3.new(dz, dy, dx)
-		rotY = math.pi * 0.5
-	else
-		size = Vector3.new(dz, dy, dx)
-		rotY = -math.pi * 0.5
-	end
-	makeWedge(parent, name, size, CFrame.new(cx, cy, cz) * CFrame.Angles(0, rotY, 0), col or TRAIL_FROST, mat or Enum.Material.Slate)
+	local cap = makePart(
+		parent,
+		name .. "_SnowCap",
+		Vector3.new(w + 0.5, capH, d + 0.5),
+		CFrame.new(x, yTop - capH * 0.5, z) * rot,
+		if darkTone then COLD_SNOW_SHADOW else COLD_SNOW,
+		Enum.Material.Snow,
+		true,
+		true
+	)
+	cap:SetAttribute("NoParkour", false)
+end
+
+-- Stacked Stone Wayfinder Cairn (subtle atmospheric exploration clue instead of explicit arrows!)
+local function buildStoneCairn(parent: Instance, name: string, pos: Vector3)
+	makePart(parent, name .. "_Base", Vector3.new(2.2, 0.9, 2.2), CFrame.new(pos + Vector3.new(0, 0.45, 0)), STONE_FORT_DARK, Enum.Material.Rock)
+	makePart(parent, name .. "_Mid", Vector3.new(1.5, 0.75, 1.5), CFrame.new(pos + Vector3.new(0.1, 1.25, -0.05)) * CFrame.Angles(0, 0.35, 0), STONE_FORT, Enum.Material.Rock)
+	makePart(parent, name .. "_Top", Vector3.new(0.95, 0.65, 0.95), CFrame.new(pos + Vector3.new(0, 1.92, 0)) * CFrame.Angles(0, -0.25, 0), COLD_SNOW, Enum.Material.Snow)
+end
+
+-- Sculpted Glacial Ice Crystal Spire Cluster (thematic arena cover for future Ice Golem & Ice Assassin!)
+local function buildGlacialCrystalCluster(parent: Instance, name: string, pos: Vector3, scale: number, yawDeg: number)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	local s = scale
+	local main = makePart(parent, name .. "_IceMain", Vector3.new(3.4 * s, 9.2 * s, 3.2 * s), cf * CFrame.new(0, 4.4 * s, 0) * CFrame.Angles(math.rad(6), 0, math.rad(-5)), GLACIAL_ICE, Enum.Material.Ice)
+	main.Transparency = 0.16
+	local sideA = makePart(parent, name .. "_IceSideA", Vector3.new(2.4 * s, 6.2 * s, 2.4 * s), cf * CFrame.new(2.2 * s, 2.9 * s, 0.8 * s) * CFrame.Angles(math.rad(-10), math.rad(22), math.rad(14)), GLACIAL_ICE_DEEP, Enum.Material.Ice)
+	sideA.Transparency = 0.18
+	local sideB = makePart(parent, name .. "_IceSideB", Vector3.new(2.0 * s, 4.6 * s, 2.0 * s), cf * CFrame.new(-1.9 * s, 2.2 * s, -0.9 * s) * CFrame.Angles(math.rad(12), math.rad(-18), math.rad(-16)), GLACIAL_ICE, Enum.Material.Ice)
+	sideB.Transparency = 0.16
+	makePart(parent, name .. "_RockBase", Vector3.new(5.8 * s, 1.8 * s, 5.2 * s), cf * CFrame.new(0, 0.85 * s, 0), MTN_SLATE_DARK, Enum.Material.Slate)
 end
 
 local function attachSignLabel(parent: BasePart, face: Enum.NormalId, text: string, textCol: Color3)
@@ -272,7 +288,7 @@ local function buildFenceRun(parent: Instance, fromPos: Vector3, toPos: Vector3)
 	end
 end
 
--- Authentic 5-Tier Blocky Snow Pine Tree (Photos 1, 2, 3, 4, 5!)
+-- Authentic 5-Tier Blocky Snow Pine Tree
 local function buildSnowPine(parent: Instance, pos: Vector3, scale: number)
 	local m = Instance.new("Model")
 	m.Name = "MountainSnowPine"
@@ -297,7 +313,7 @@ local function buildSnowPine(parent: Instance, pos: Vector3, scale: number)
 	m.Parent = parent
 end
 
--- Warm Glowing Alpine Campfire / Waypoint Beacon cutting through the blizzard!
+-- Warm Glowing Alpine Campfire cutting through the blizzard
 local function buildAlpineCampfire(parent: Instance, name: string, pos: Vector3, withLogs: boolean)
 	local m = Instance.new("Model")
 	m.Name = name
@@ -331,15 +347,7 @@ local function buildAlpineCampfire(parent: Instance, name: string, pos: Vector3,
 	m.Parent = parent
 end
 
-local function buildSignpost(parent: Instance, name: string, pos: Vector3, yawDeg: number, frontTxt: string, backTxt: string)
-	local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	makePart(parent, name .. "_Post", Vector3.new(0.55, 5.4, 0.55), cf * CFrame.new(0, 2.7, 0), TIMBER_DARK, Enum.Material.Wood)
-	local board = makePart(parent, name .. "_Board", Vector3.new(7.4, 1.85, 0.42), cf * CFrame.new(0, 4.7, 0), TIMBER_PLANK, Enum.Material.WoodPlanks, false)
-	attachSignLabel(board, Enum.NormalId.Front, frontTxt, Color3.fromRGB(238, 248, 255))
-	attachSignLabel(board, Enum.NormalId.Back, backTxt, Color3.fromRGB(255, 232, 186))
-end
-
--- Authentic Pilgrammed Cross-Pane Window (`+` mullions cleanly layered proud of the frame — exact Photo 5!)
+-- Authentic Pilgrammed Cross-Pane Window (`+` mullions cleanly proud of the frame!)
 local function addCrossPaneWindow(parent: Instance, name: string, cf: CFrame, w: number, h: number, lit: boolean)
 	makePart(parent, name .. "_Frame", Vector3.new(w + 0.55, h + 0.55, 0.24), cf, TIMBER_DARK, Enum.Material.Wood, false)
 	local glass = makePart(
@@ -352,7 +360,6 @@ local function addCrossPaneWindow(parent: Instance, name: string, cf: CFrame, w:
 		false
 	)
 	glass.Transparency = if lit then 0.22 else 0.35
-	-- Iconic crisp `+` mullions sitting cleanly in front of the warm glass
 	makePart(parent, name .. "_MullV", Vector3.new(0.36, h + 0.2, 0.16), cf * CFrame.new(0, 0, 0.22), TIMBER_DARK, Enum.Material.Wood, false)
 	makePart(parent, name .. "_MullH", Vector3.new(w + 0.2, 0.36, 0.16), cf * CFrame.new(0, 0, 0.22), TIMBER_DARK, Enum.Material.Wood, false)
 end
@@ -388,7 +395,6 @@ local function buildOutpostNpc(
 	makePart(m, "LegL", Vector3.new(1.0, 2.0, 1.0), cf * CFrame.new(-0.5, -2.0, 0), pantsCol, Enum.Material.Fabric, true)
 	makePart(m, "LegR", Vector3.new(1.0, 2.0, 1.0), cf * CFrame.new(0.5, -2.0, 0), pantsCol, Enum.Material.Fabric, true)
 
-	-- Crisp eyes + warm winter hood/helm & scarf
 	for _, ex in { -0.22, 0.22 } do
 		makePart(m, "Eye", Vector3.new(0.14, 0.16, 0.06), head.CFrame * CFrame.new(ex, 0.10, -0.60), Color3.fromRGB(22, 20, 26), Enum.Material.SmoothPlastic, false)
 	end
@@ -437,14 +443,14 @@ local function buildOutpostNpc(
 end
 
 -- ============================================================================
--- ENTERABLE 2-STORY MOUNTAIN OUTPOST LODGE (Photo 5 Center-Left House + Interior!)
+-- ENTERABLE 2-STORY MOUNTAIN OUTPOST LODGE (Center-Left House + Interior!)
 -- ============================================================================
 local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostNpcRef })
 	local m = Instance.new("Model")
 	m.Name = "MountainOutpostLodge"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local basePos = Vector3.new(-584, 176.0, -232)
+	local basePos = Vector3.new(-584, 176.0, -232 + OUTPOST_Z_SHIFT)
 	local cf = CFrame.new(basePos)
 	local w, d = 34, 26
 	local f1H = 11.4
@@ -453,16 +459,13 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 	local wallMidY = 0.8 + totalH * 0.5
 	local roofY = 0.8 + totalH
 
-	-- Stone foundation & warm wooden Floor 1 (top Y = 176.9)
 	makePart(m, "Foundation", Vector3.new(w + 2.2, 0.85, d + 2.2), cf * CFrame.new(0, 0.42, 0), STONE_FORT_DARK, Enum.Material.Cobblestone)
 	makePart(m, "Floor1Wood", Vector3.new(w - 0.8, 0.25, d - 0.8), cf * CFrame.new(0, 0.9, 0), TIMBER_INTERIOR, Enum.Material.WoodPlanks)
 
-	-- Exterior Walls (Back -Z, West -X, East +X)
 	makePart(m, "WallBack", Vector3.new(w, totalH, 1.1), cf * CFrame.new(0, wallMidY, -d * 0.5 + 0.55), TIMBER_WEATHERED, Enum.Material.WoodPlanks)
 	makePart(m, "WallWest", Vector3.new(1.1, totalH, d), cf * CFrame.new(-w * 0.5 + 0.55, wallMidY, 0), TIMBER_WEATHERED, Enum.Material.WoodPlanks)
 	makePart(m, "WallEast", Vector3.new(1.1, totalH, d), cf * CFrame.new(w * 0.5 - 0.55, wallMidY, 0), TIMBER_WEATHERED, Enum.Material.WoodPlanks)
 
-	-- South Front Wall (+Z) with warm open 7.4x8.6 doorway (Photo 5 glowing lodge entrance!)
 	local doorW = 7.4
 	local doorH = 8.6
 	local sideW = (w - doorW) * 0.5
@@ -472,28 +475,25 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 	makePart(m, "WallFrontTop", Vector3.new(doorW + 0.4, aboveH, 1.1), cf * CFrame.new(0, 0.8 + doorH + aboveH * 0.5, d * 0.5 - 0.55), TIMBER_WEATHERED, Enum.Material.WoodPlanks)
 	makePart(m, "DoorHeader", Vector3.new(doorW + 1.6, 0.9, 1.5), cf * CFrame.new(0, 0.8 + doorH + 0.35, d * 0.5 - 0.4), TIMBER_DARK, Enum.Material.Wood)
 
-	-- Corner beams, story divider & Photo-5 iconic `+` cross-pane windows!
 	makePart(m, "StoryBeam", Vector3.new(w + 1.4, 0.9, d + 1.4), cf * CFrame.new(0, 12.2, 0), TIMBER_DARK, Enum.Material.Wood, false)
 	for _, cx in { -w * 0.5 + 0.25, w * 0.5 - 0.25 } do
 		for _, cz in { -d * 0.5 + 0.25, d * 0.5 - 0.25 } do
 			makePart(m, "CornerTimber", Vector3.new(1.15, totalH + 0.5, 1.15), cf * CFrame.new(cx, wallMidY, cz), TIMBER_DARK, Enum.Material.Wood)
 		end
 	end
-	-- Front Floor 2 twin `+` windows + Floor 1 flanking windows (exact Photo 5 facade!)
 	addCrossPaneWindow(m, "WinF2_L", cf * CFrame.new(-7.5, 16.8, d * 0.5 + 0.1), 4.0, 3.8, true)
 	addCrossPaneWindow(m, "WinF2_R", cf * CFrame.new(7.5, 16.8, d * 0.5 + 0.1), 4.0, 3.8, true)
 	addCrossPaneWindow(m, "WinF1_L", cf * CFrame.new(-10.5, 5.8, d * 0.5 + 0.1), 3.6, 3.2, true)
 	addCrossPaneWindow(m, "WinF1_R", cf * CFrame.new(10.5, 5.8, d * 0.5 + 0.1), 3.6, 3.2, true)
 	addCrossPaneWindow(m, "WinSideE", cf * CFrame.new(w * 0.5 + 0.1, 16.8, 0) * CFrame.Angles(0, math.rad(90), 0), 4.0, 3.6, true)
 
-	-- Heavy Snow-Blanketed Slate Roof + Stone Chimney (solid ceiling so snow never falls indoors!)
 	makePart(m, "RoofEave", Vector3.new(w + 2.6, 1.0, d + 2.6), cf * CFrame.new(0, roofY + 0.4, 0), TIMBER_DARK, Enum.Material.Wood)
 	makePart(m, "RoofDeck", Vector3.new(w + 2.2, 1.8, d + 2.2), cf * CFrame.new(0, roofY + 1.6, 0), STONE_FORT_DARK, Enum.Material.Slate)
 	makePart(m, "RoofSnowA", Vector3.new(w + 2.4, 1.5, d + 2.4), cf * CFrame.new(0, roofY + 3.0, 0), COLD_SNOW, Enum.Material.Snow)
 	makePart(m, "RoofSnowB", Vector3.new(w - 4.0, 1.3, d - 4.0), cf * CFrame.new(0, roofY + 4.3, 0), COLD_SNOW, Enum.Material.Snow)
 	makePart(m, "LodgeChimney", Vector3.new(4.2, 30.0, 4.2), cf * CFrame.new(6.0, 16.0, -d * 0.5 - 0.5), STONE_FORT_DARK, Enum.Material.Cobblestone)
 
-	-- FLOOR 1 COZY INTERIOR: Roaring Stone Fireplace, War Table, Benches, Bookshelf, Crates, Chandelier
+	-- FLOOR 1 COZY INTERIOR
 	local hearthCF = cf * CFrame.new(6.0, 1.0, -d * 0.5 + 2.2)
 	makePart(m, "FireplaceBack", Vector3.new(6.8, 7.6, 2.2), hearthCF * CFrame.new(0, 3.8, -0.5), STONE_FORT_DARK, Enum.Material.Cobblestone)
 	makePart(m, "FireplaceMantel", Vector3.new(7.4, 0.7, 2.8), hearthCF * CFrame.new(0, 5.2, 0), TIMBER_DARK, Enum.Material.Wood)
@@ -512,7 +512,6 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 	fpLight.Parent = fpEmber
 	CollectionService:AddTag(fpLight, "PilgrammedWarmFlame")
 
-	-- Long War Table + Benches + Map Scroll + Warm Overhead Lantern
 	makePart(m, "WarTableTop", Vector3.new(10.5, 0.45, 4.4), cf * CFrame.new(2.5, 3.7, 2.5), TIMBER_DARK, Enum.Material.WoodPlanks)
 	for _, lx in { -4.4, 4.4 } do
 		for _, lz in { -1.6, 1.6 } do
@@ -534,7 +533,7 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 	pl1.Shadows = false
 	pl1.Parent = lamp1
 
-	-- FLOOR 2 LOFT & WALKABLE INTERIOR STAIRCASE (West Wall climbing North -> Y = 188.4)
+	-- FLOOR 2 LOFT & INTERIOR STAIRCASE
 	makePart(m, "Floor2Main", Vector3.new(25.5, 0.8, 24.6), cf * CFrame.new(3.6, 12.0, 0), TIMBER_INTERIOR, Enum.Material.WoodPlanks)
 	makePart(m, "Floor2Landing", Vector3.new(7.4, 0.8, 6.2), cf * CFrame.new(-12.8, 12.0, -9.2), TIMBER_INTERIOR, Enum.Material.WoodPlanks)
 	makeWedge(m, "LodgeStairRamp", Vector3.new(6.2, 11.4, 16.6), cf * CFrame.new(-12.8, 6.7, 2.0) * CFrame.Angles(0, math.rad(180), 0), TIMBER_PLANK, Enum.Material.WoodPlanks)
@@ -554,7 +553,6 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 	pl2.Shadows = false
 	pl2.Parent = lamp2
 
-	-- Floor 2 Highland Beds (Interactive Respawn Bed bound to WorldZones.Beds.mountain_outpost_bed!)
 	local bedDef = WorldZones.Beds.mountain_outpost_bed
 	local function addLodgeBed(bName: string, worldPos: Vector3, withPrompt: boolean): ProximityPrompt?
 		local bcf = CFrame.new(worldPos.X, 188.4, worldPos.Z)
@@ -580,16 +578,15 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 		return nil
 	end
 	local bedPrompt = addLodgeBed("OutpostBedMain", bedDef.interactPos, true)
-	addLodgeBed("OutpostBedGuest", Vector3.new(-576, 188.4, -236), false)
+	addLodgeBed("OutpostBedGuest", Vector3.new(-576, 188.4, -236 + OUTPOST_Z_SHIFT), false)
 
-	-- 2 Interior R6 NPCs inside the Lodge!
 	local npcs: { OutpostNpcRef } = {}
 	table.insert(
 		npcs,
 		buildOutpostNpc(
 			m,
 			"outpost_commander",
-			Vector3.new(-581.5, 180.0, -234.0),
+			Vector3.new(-581.5, 180.0, -234.0 + OUTPOST_Z_SHIFT),
 			180,
 			Color3.fromRGB(52, 62, 78),
 			Color3.fromRGB(36, 38, 46),
@@ -604,7 +601,7 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 		buildOutpostNpc(
 			m,
 			"outpost_scholar",
-			Vector3.new(-573.5, 180.0, -238.5),
+			Vector3.new(-573.5, 180.0, -238.5 + OUTPOST_Z_SHIFT),
 			-145,
 			Color3.fromRGB(64, 54, 72),
 			Color3.fromRGB(40, 38, 48),
@@ -620,14 +617,14 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 end
 
 -- ============================================================================
--- ENTERABLE SECONDARY OUTPOST CABIN (Photo 5 Right House + Interior NPC!)
+-- ENTERABLE SECONDARY OUTPOST CABIN (Right House + Interior NPC!)
 -- ============================================================================
 local function buildOutpostCabin(parent: Instance): OutpostNpcRef
 	local m = Instance.new("Model")
 	m.Name = "MountainOutpostCabin"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local basePos = Vector3.new(-526, 176.0, -216)
+	local basePos = Vector3.new(-526, 176.0, -216 + OUTPOST_Z_SHIFT)
 	local cf = CFrame.new(basePos)
 	local w, d, h = 22, 18, 10.6
 	local wallMidY = 0.8 + h * 0.5
@@ -655,12 +652,10 @@ local function buildOutpostCabin(parent: Instance): OutpostNpcRef
 	addCrossPaneWindow(m, "CabinWinF", cf * CFrame.new(6.2, 5.4, d * 0.5 + 0.08), 3.0, 2.8, true)
 	addCrossPaneWindow(m, "CabinWinW", cf * CFrame.new(-w * 0.5 - 0.08, 5.4, 0) * CFrame.Angles(0, math.rad(-90), 0), 3.2, 2.8, true)
 
-	-- Snow-Capped Flat Roof (Photo 5 right house!)
 	makePart(m, "RoofEave", Vector3.new(w + 2.2, 0.9, d + 2.2), cf * CFrame.new(0, roofY + 0.4, 0), TIMBER_DARK, Enum.Material.Wood)
 	makePart(m, "RoofSlate", Vector3.new(w + 1.8, 1.4, d + 1.8), cf * CFrame.new(0, roofY + 1.4, 0), STONE_FORT_DARK, Enum.Material.Slate)
 	makePart(m, "RoofSnow", Vector3.new(w + 2.0, 1.3, d + 2.0), cf * CFrame.new(0, roofY + 2.6, 0), COLD_SNOW, Enum.Material.Snow)
 
-	-- Cozy Interior: Supply Counter, Shelves, Crates, Rug & Warm Lantern
 	makePart(m, "SupplyCounter", Vector3.new(10.5, 3.1, 2.2), cf * CFrame.new(0, 2.55, -1.6), TIMBER_DARK, Enum.Material.Wood)
 	makePart(m, "CounterTop", Vector3.new(11.0, 0.4, 2.6), cf * CFrame.new(0, 4.2, -1.6), TIMBER_PLANK, Enum.Material.WoodPlanks)
 	makePart(m, "CabinRug", Vector3.new(9.2, 0.12, 6.2), cf * CFrame.new(0, 1.06, 3.2), Color3.fromRGB(66, 92, 108), Enum.Material.Fabric, false)
@@ -675,11 +670,10 @@ local function buildOutpostCabin(parent: Instance): OutpostNpcRef
 	pl.Shadows = false
 	pl.Parent = lamp
 
-	-- Interior Quartermaster NPC behind Counter!
 	local qm = buildOutpostNpc(
 		m,
 		"outpost_quartermaster",
-		Vector3.new(-526.0, 180.0, -220.4),
+		Vector3.new(-526.0, 180.0, -220.4 + OUTPOST_Z_SHIFT),
 		180,
 		Color3.fromRGB(82, 62, 48),
 		Color3.fromRGB(46, 42, 40),
@@ -694,14 +688,14 @@ local function buildOutpostCabin(parent: Instance): OutpostNpcRef
 end
 
 -- ============================================================================
--- MASTER MOUNTAIN & MOUNTAIN OUTPOST BUILD ENTRYPOINT
+-- MASTER MOUNTAIN, ROCK-CLIMB PUZZLES, ENEMY ARENAS & OUTPOST ENTRYPOINT
 -- ============================================================================
 function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, natureFolder: Folder): MountainBuildResult
 	local mtn = Instance.new("Model")
 	mtn.Name = "ColossalWesternMountainRange"
 	mtn.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	-- Persistent lightweight skyline massif so the colossal 368-stud mountain peaks NEVER stream out when viewed from Havenbrook or The Prairie!
+	-- Persistent lightweight skyline massif so the colossal 368-stud peaks NEVER stream out from The Prairie!
 	local skylineMtn = Instance.new("Model")
 	skylineMtn.Name = "MountainSkylineMassif"
 	skylineMtn.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
@@ -711,115 +705,236 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 	local outpostNpcs: { OutpostNpcRef } = {}
 
 	-- ========================================================================
-	-- 1. COLOSSAL MULTI-TIER MOUNTAIN MASSIF (368 Studs High, 900+ Studs Wide! Photos 1 & 3)
+	-- 1. COLOSSAL MULTI-TIER MOUNTAIN MASSIF (368 Studs High, 900+ Studs Wide!)
 	--    Strictly clears Dead Man's Grotto (X=-358..-192, Y=14..49, Z=-64..64)
 	-- ========================================================================
-	-- Cave-massif seal plugs & lower mountain skirts
 	makePart(mtn, "WestMtnSeamPlugS", Vector3.new(178, 30, 56), CFrame.new(-305, 36, 90), MTN_SLATE, Enum.Material.Slate)
 	makePart(mtn, "WestMtnSeamPlugN", Vector3.new(178, 26, 48), CFrame.new(-305, 38, -86), MTN_SLATE, Enum.Material.Slate)
 	makePart(mtn, "WestMtnRearCore", Vector3.new(72, 54, 240), CFrame.new(-392, 24, 0), MTN_SLATE_DARK, Enum.Material.Slate)
 
-	-- Stepped Mid-Skyline Mountain Core ABOVE Dead Man's Grotto Roof (strictly clear of Leg 3 X=-402..-368!)
-	buildSnowPlateau(skylineMtn, "WestMtnCenterTier1", -415, -222, -112, 112, 49.0, 74.0, COLD_SNOW, MTN_SLATE)
-	buildSnowPlateau(skylineMtn, "WestMtnCenterTier2", -364, -258, -86, 86, 74.0, 108.0, COLD_SNOW, MTN_PEAK)
-	buildSnowPlateau(skylineMtn, "WestMtnCenterTier3", -472, -404, -112, 26, 74.0, 158.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(skylineMtn, "WestMtnCenterTier4", -472, -412, -94, 10, 158.0, 214.0, COLD_SNOW, MTN_PEAK)
+	-- Central Skyline Peaks ABOVE Dead Man's Grotto Roof (strictly clear of Arena 1/2/3 & Climb 2/3!)
+	buildSnowPlateau(skylineMtn, "WestMtnCenterTier1", -415, -222, -66, 112, 49.0, 74.0, COLD_SNOW, MTN_SLATE)
+	buildSnowPlateau(skylineMtn, "WestMtnCenterTier2", -318, -258, -66, 86, 74.0, 108.0, COLD_SNOW, MTN_PEAK)
+	buildSnowPlateau(skylineMtn, "WestMtnCenterTier3", -476, -424, -74, 10, 74.0, 158.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "WestMtnCenterTier4", -476, -430, -64, 4, 158.0, 216.0, COLD_SNOW, MTN_PEAK)
 
-	-- Towering Northern Mountain Range Wings (Z = -460..-148, strictly north of Outpost Courtyard Z=-282..-148!)
-	buildSnowPlateau(skylineMtn, "MtnNorthBase", -440, -188, -455, -148, -2.0, 44.0, COLD_SNOW_SHADOW, MTN_SLATE)
-	buildSnowPlateau(skylineMtn, "MtnNorthTier2", -474, -228, -430, -188, 44.0, 96.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(skylineMtn, "MtnNorthTier3", -530, -276, -415, -286, 96.0, 156.0, COLD_SNOW, MTN_PEAK)
-	buildSnowPlateau(skylineMtn, "MtnNorthTier4", -620, -334, -410, -288, 156.0, 218.0, COLD_SNOW, MTN_SLATE)
-	buildSnowPlateau(skylineMtn, "MtnNorthSpirePeak", -680, -405, -395, -296, 218.0, 282.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(skylineMtn, "MtnNorthCrown", -620, -470, -372, -312, 282.0, 316.0, COLD_SNOW, MTN_PEAK)
+	-- Towering Northern Mountain Range Wings (strictly East/North of shifted Outpost Courtyard Z=-360..-222!)
+	buildSnowPlateau(skylineMtn, "MtnNorthBase", -445, -188, -495, -182, -2.0, 44.0, COLD_SNOW_SHADOW, MTN_SLATE)
+	buildSnowPlateau(skylineMtn, "MtnNorthTier2", -474, -228, -475, -210, 44.0, 96.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "MtnNorthTier3", -530, -276, -485, -362, 96.0, 156.0, COLD_SNOW, MTN_PEAK)
+	buildSnowPlateau(skylineMtn, "MtnNorthTier4", -620, -334, -475, -364, 156.0, 218.0, COLD_SNOW, MTN_SLATE)
+	buildSnowPlateau(skylineMtn, "MtnNorthSpirePeak", -680, -405, -468, -370, 218.0, 282.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "MtnNorthCrown", -620, -470, -446, -384, 282.0, 316.0, COLD_SNOW, MTN_PEAK)
 
-	-- Towering Southern Mountain Range Wings (Z = 66..455, rising to Y = 368! Photo 3 left-center mega peaks!)
+	-- Towering Southern Mountain Range Wings (Z = 66..455, rising to Y = 368!)
 	buildSnowPlateau(skylineMtn, "MtnSouthBase", -445, -188, 66, 445, -2.0, 36.0, COLD_SNOW_SHADOW, MTN_SLATE)
-	buildSnowPlateau(skylineMtn, "MtnSouthTier2", -490, -228, 96, 415, 36.0, 88.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(skylineMtn, "MtnSouthTier3", -560, -276, 134, 385, 88.0, 148.0, COLD_SNOW, MTN_PEAK)
-	buildSnowPlateau(skylineMtn, "MtnSouthTier4", -640, -342, 162, 352, 148.0, 212.0, COLD_SNOW, MTN_SLATE)
-	buildSnowPlateau(skylineMtn, "MtnSouthPeakHigh", -710, -412, 188, 316, 212.0, 272.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(skylineMtn, "MtnSouthCrownSpire", -660, -482, 212, 288, 272.0, 308.0, COLD_SNOW, MTN_PEAK)
+	buildSnowPlateau(skylineMtn, "MtnSouthTier2", -490, -228, 120, 415, 36.0, 88.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "MtnSouthTier3", -560, -276, 160, 385, 88.0, 148.0, COLD_SNOW, MTN_PEAK)
+	buildSnowPlateau(skylineMtn, "MtnSouthTier4", -640, -342, 182, 352, 148.0, 212.0, COLD_SNOW, MTN_SLATE)
+	buildSnowPlateau(skylineMtn, "MtnSouthPeakHigh", -710, -412, 200, 316, 212.0, 272.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "MtnSouthCrownSpire", -660, -482, 222, 294, 272.0, 308.0, COLD_SNOW, MTN_PEAK)
 
-	-- Colossal Far-West Mountain Spine Behind Mountain Outpost (X = -810..-652, Z = -410..310, Y = 176..368!)
-	buildSnowPlateau(skylineMtn, "MtnFarWestWall", -810, -650, -410, 260, -2.0, 238.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(skylineMtn, "MtnFarWestRidge", -825, -692, -350, 180, 238.0, 288.0, COLD_SNOW, MTN_PEAK)
-	buildSnowPlateau(skylineMtn, "MtnFarWestSummit", -795, -720, -220, 60, 288.0, 326.0, COLD_SNOW, MTN_SLATE_DARK)
-	-- Jagged Iconic Stepped Pilgrammed Summit Spires breaking up the high mountain skyline (Photo 3!)
-	buildSnowPlateau(skylineMtn, "MtnSpireSouthPeakA", -618, -518, 224, 276, 308.0, 344.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(skylineMtn, "MtnSpireSouthPeakB", -596, -544, 236, 264, 344.0, 368.0, COLD_SNOW, MTN_PEAK)
-	buildSnowPlateau(skylineMtn, "MtnSpireNorthPeakA", -592, -496, -362, -322, 316.0, 348.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(skylineMtn, "MtnSpireCenterHorn", -780, -734, -120, -56, 326.0, 362.0, COLD_SNOW, MTN_PEAK)
-
-	-- ========================================================================
-	-- 2. LONG 5-LEG WALKABLE ALPINE ASCENT (Cold Trail Y=29 -> Mountain Outpost Y=176!)
-	-- ========================================================================
-	-- LEG 1: Cold Trail Balcony (Y=29) -> Lower Pine Shelf (Y=44)
-	buildSnowPlateau(terrainFolder, "WestShoulderButtress", -222, -182, -74, -38, 4.0, 44.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildMountainRamp(terrainFolder, "AscentRamp_Leg1", -182, -164, -74, -38, 4.0, 29.0, 44.0, "-Z", TRAIL_FROST, Enum.Material.Slate)
-	buildSnowPlateau(terrainFolder, "MtnTerrace1_PineShelf", -254, -154, -148, -74, 4.0, 44.0, COLD_SNOW, MTN_SLATE_DARK)
-	-- Secondary approach stairs from North Windmill Meadow (Y=10 -> Y=44)
-	buildMountainRamp(terrainFolder, "NorthFoothillAscent", -188, -160, -206, -148, 4.0, 10.0, 44.0, "+Z", TRAIL_FROST, Enum.Material.Cobblestone)
-	buildSignpost(landmarksFolder, "Sign_Leg1Start", Vector3.new(-165.5, 29.0, -34), 18, "MOUNTAIN OUTPOST ↑", "COLD TRAIL")
-	buildSignpost(landmarksFolder, "Sign_Leg1Top", Vector3.new(-244, 44.0, -112), 90, "THE MOUNTAIN ↑", "↓ COLD TRAIL")
-
-	-- LEG 2: Lower Pine Shelf (Y=44) -> Glacier Ledge Terrace (Y=74) climbing WEST
-	buildMountainRamp(terrainFolder, "AscentRamp_Leg2", -336, -254, -146, -118, 4.0, 44.0, 74.0, "-X", TRAIL_FROST, Enum.Material.Slate)
-	buildSnowPlateau(terrainFolder, "MtnTerrace2_GlacierLedge", -418, -336, -188, -78, 4.0, 74.0, COLD_SNOW, MTN_SLATE)
-	buildAlpineCampfire(landmarksFolder, "MountainCampfire_2", Vector3.new(-362, 74.0, -124), true)
-	buildFenceRun(natureFolder, Vector3.new(-338, 74.0, -112), Vector3.new(-338, 74.0, -82))
-	buildSignpost(landmarksFolder, "Sign_Leg2", Vector3.new(-368, 74.0, -86), 180, "SKYRIDGE TRAIL ↑", "↓ PINE SHELF")
-
-	-- LEG 3: Glacier Ledge (Y=74) -> Skyridge Overlook (Y=104) sweeping SOUTH across the high massif!
-	buildMountainRamp(terrainFolder, "AscentRamp_Leg3", -402, -368, -78, 18, 4.0, 74.0, 104.0, "+Z", TRAIL_FROST, Enum.Material.Slate)
-	buildSnowPlateau(terrainFolder, "MtnTerrace3_Skyridge", -444, -340, 18, 134, 52.0, 104.0, COLD_SNOW, MTN_SLATE_DARK)
-	-- Solid deep support under Skyridge strictly outside Dead Man's Grotto (X < -360 & Z > 66)
-	makePart(mtn, "SkyridgeSupportW", Vector3.new(84, 56, 116), CFrame.new(-402, 25, 76), MTN_SLATE_DARK, Enum.Material.Slate)
-	-- Dramatic High-Mountain Stone Archway spanning across Skyridge (Photo 2!)
-	makePart(mtn, "SkyridgeArchW", Vector3.new(7, 22, 7), CFrame.new(-406, 115, 34), MTN_SLATE_DARK, Enum.Material.Slate)
-	makePart(mtn, "SkyridgeArchE", Vector3.new(7, 22, 7), CFrame.new(-364, 115, 34), MTN_SLATE_DARK, Enum.Material.Slate)
-	makePart(mtn, "SkyridgeArchTop", Vector3.new(50, 6.2, 8.2), CFrame.new(-385, 127.5, 34), MTN_SLATE, Enum.Material.Slate)
-	makePart(mtn, "SkyridgeArchSnow", Vector3.new(51, 1.8, 8.8), CFrame.new(-385, 131.2, 34), COLD_SNOW, Enum.Material.Snow)
-	buildAlpineCampfire(landmarksFolder, "MountainCampfire_3", Vector3.new(-376, 104.0, 74), true)
-	buildFenceRun(natureFolder, Vector3.new(-342, 104.0, 24), Vector3.new(-342, 104.0, 126))
-	buildSignpost(landmarksFolder, "Sign_Leg3", Vector3.new(-436, 104.0, 34), 90, "BLIZZARD PASS ↑", "↓ SKYRIDGE")
-
-	-- LEG 4: Skyridge Overlook (Y=104) -> Blizzard Pass Terrace (Y=142) climbing deeper WEST!
-	buildMountainRamp(terrainFolder, "AscentRamp_Leg4", -540, -444, 36, 68, -2.0, 104.0, 142.0, "-X", TRAIL_FROST, Enum.Material.Slate)
-	buildSnowPlateau(terrainFolder, "MtnTerrace4_BlizzardPass", -616, -536, -12, 94, -2.0, 142.0, COLD_SNOW, MTN_SLATE)
-	buildAlpineCampfire(landmarksFolder, "MountainCampfire_4", Vector3.new(-564, 142.0, 52), true)
-	-- Weathered Alpine Timber Bridge decking leading toward the final Gorge Ascent!
-	makePart(mtn, "BlizzardPassPlanks", Vector3.new(18, 0.45, 30), CFrame.new(-565, 142.22, 12), TIMBER_WEATHERED, Enum.Material.WoodPlanks)
-	buildFenceRun(natureFolder, Vector3.new(-574, 142.0, -4), Vector3.new(-574, 142.0, 28))
-	buildFenceRun(natureFolder, Vector3.new(-556, 142.0, -4), Vector3.new(-556, 142.0, 28))
-	buildSignpost(landmarksFolder, "Sign_Leg4", Vector3.new(-553, 142.0, -8), 0, "MOUNTAIN OUTPOST ↑", "↓ BLIZZARD PASS")
-
-	-- LEG 5: Blizzard Pass (Y=142) -> Mountain Outpost Plateau (Y=176) through ICONIC OVERHANGING GORGE ARCH (Photo 4!)
-	buildMountainRamp(terrainFolder, "AscentRamp_Leg5", -584, -546, -102, -12, -2.0, 142.0, 176.0, "-Z", COLD_SNOW_SHADOW, Enum.Material.Snow)
-	-- Towering Left & Right Gorge Cliff Walls framing Leg 5 (Z=-102..-10) opening cleanly into the wide Approach Clearing at Z=-102!
-	buildSnowPlateau(terrainFolder, "OutpostGorgeWallW", -652, -584, -102, -10, 142.0, 246.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(terrainFolder, "OutpostGorgeWallE", -546, -472, -102, -10, 142.0, 242.0, COLD_SNOW, MTN_SLATE_DARK)
-	-- Wide Outer Cliffs framing the Outpost Approach Clearing (Z=-152..-102, strictly outside Palisades & Fortress Wall!)
-	buildSnowPlateau(terrainFolder, "OutpostApproachCliffW", -672, -632, -152, -102, 142.0, 246.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(terrainFolder, "OutpostApproachCliffE", -498, -448, -152, -102, 142.0, 242.0, COLD_SNOW, MTN_SLATE_DARK)
-	-- Massive overhanging rock bridge spanning the gorge at Z=-86..-62, Y=214..240 (clear 38-stud vertical opening!)
-	makePart(mtn, "GorgeArchMain", Vector3.new(68, 22, 26), CFrame.new(-565, 224, -74), MTN_SLATE_DARK, Enum.Material.Slate)
-	makePart(mtn, "GorgeArchDropL", Vector3.new(16, 14, 24), CFrame.new(-580, 210, -74), MTN_SLATE, Enum.Material.Slate)
-	makePart(mtn, "GorgeArchDropR", Vector3.new(16, 14, 24), CFrame.new(-550, 210, -74), MTN_SLATE, Enum.Material.Slate)
-	makePart(mtn, "GorgeArchSnow", Vector3.new(70, 2.5, 28), CFrame.new(-565, 236, -74), COLD_SNOW, Enum.Material.Snow)
-	-- Twin giant silhouetted Snow Pines perched above the gorge archway (exact Photo 4 skyline!)
-	buildSnowPine(natureFolder, Vector3.new(-590, 246.0, -84), 1.50)
-	buildSnowPine(natureFolder, Vector3.new(-540, 242.0, -84), 1.45)
+	-- Colossal Far-West Mountain Spine Behind Ice Gauntlet & Mountain Outpost (X = -820..-656, Y = 176..368!)
+	buildSnowPlateau(skylineMtn, "MtnFarWestWall", -820, -656, -480, 260, -2.0, 238.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "MtnFarWestRidge", -830, -692, -420, 180, 238.0, 288.0, COLD_SNOW, MTN_PEAK)
+	buildSnowPlateau(skylineMtn, "MtnFarWestSummit", -798, -720, -290, 60, 288.0, 326.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "MtnSpireSouthPeakA", -618, -518, 230, 284, 308.0, 344.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "MtnSpireSouthPeakB", -596, -544, 242, 270, 344.0, 368.0, COLD_SNOW, MTN_PEAK)
+	buildSnowPlateau(skylineMtn, "MtnSpireNorthPeakA", -592, -496, -436, -396, 316.0, 348.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(skylineMtn, "MtnSpireCenterHorn", -780, -734, -195, -125, 326.0, 362.0, COLD_SNOW, MTN_PEAK)
 
 	-- ========================================================================
-	-- 3. MOUNTAIN OUTPOST APPROACH & FRONT FORTIFICATION (Y = 176.0, EXACT PHOTO 4!)
+	-- 2. ENLARGED COMBAT ARENAS & ROCKY CLIFF-CLIMBING PUZZLES (ZERO WEDGE RAMPS!)
 	-- ========================================================================
-	buildSnowPlateau(terrainFolder, "MountainOutpostBase", -652, -476, -286, -102, -2.0, 176.0, COLD_SNOW, MTN_SLATE_DARK)
-	-- Enclosing Sheer Snowy Mountain Sanctuary Cliffs around West, North, & East of the Outpost Courtyard (Photo 5!)
-	buildSnowPlateau(terrainFolder, "OutpostCliffEast", -476, -422, -296, -138, 142.0, 244.0, COLD_SNOW, MTN_SLATE)
-	buildSnowPlateau(terrainFolder, "OutpostCliffNorth", -668, -422, -330, -284, 142.0, 258.0, COLD_SNOW, MTN_SLATE_DARK)
 
-	-- Jagged Angled Timber Palisade Barricades guarding the Outpost front approach (Photo 4 `WWWWWW`!)
+	-- -------- CLIMB 1 (Y = 29 -> 44): Jagged Cold Trail Rock Scramble onto Enlarged Arena 1 --------
+	buildSnowPlateau(terrainFolder, "WestShoulderButtress", -228, -188, -68, -38, 4.0, 44.0, COLD_SNOW, MTN_SLATE_DARK)
+	-- Winding rock-climb ledges (4..5 stud vertical hops + wall-climbable slate faces!)
+	buildRockLedge(terrainFolder, "Climb1_RockA", -174, -42, 13, 10, 4.0, 33.5, 10, false)
+	buildRockLedge(terrainFolder, "Climb1_RockB", -183, -50, 12, 10, 4.0, 38.0, -14, true)
+	buildRockLedge(terrainFolder, "Climb1_RockC", -172, -59, 14, 11, 4.0, 42.0, 8, false)
+	-- Puzzling East decoy rock spur (leads to scenic pine cliff perch; forces explorer to scan West!)
+	buildRockLedge(terrainFolder, "Climb1_DecoyA", -160, -45, 10, 9, 4.0, 34.5, -18, true)
+	buildRockLedge(terrainFolder, "Climb1_DecoyB", -154, -55, 10, 10, 4.0, 39.2, 22, false)
+	buildStoneCairn(landmarksFolder, "Cairn_Climb1", Vector3.new(-174, 33.5, -42))
+
+	-- Secondary rocky climb from North Windmill Meadow (Y = 10 -> 44, zero ramps!)
+	buildRockLedge(terrainFolder, "NorthClimb_1", -176, -214, 14, 12, 4.0, 15.0, 12, false)
+	buildRockLedge(terrainFolder, "NorthClimb_2", -164, -206, 13, 12, 4.0, 20.5, -15, true)
+	buildRockLedge(terrainFolder, "NorthClimb_3", -174, -198, 14, 11, 4.0, 26.0, 8, false)
+	buildRockLedge(terrainFolder, "NorthClimb_4", -184, -190, 13, 12, 4.0, 31.5, -10, true)
+	buildRockLedge(terrainFolder, "NorthClimb_5", -170, -186, 15, 11, 4.0, 37.5, 14, false)
+	buildRockLedge(terrainFolder, "NorthClimb_6", -158, -182, 14, 10, 4.0, 42.0, -8, true)
+
+	-- ENLARGED ARENA 1: Lower Pine Shelf (138 x 114 studs! Ready for Ice Assassin spawns)
+	buildSnowPlateau(terrainFolder, "MtnTerrace1_PineShelf", -280, -142, -182, -68, 4.0, 44.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildRockLedge(landmarksFolder, "Arena1_CoverRockA", -232, -124, 11, 9, 44.0, 49.5, 24, true)
+	buildRockLedge(landmarksFolder, "Arena1_CoverRockB", -196, -146, 10, 8, 44.0, 48.2, -18, false)
+
+	-- -------- CLIMB 2 (Y = 44 -> 74): Puzzling Zig-Zag Cliff Rock Wall onto Enlarged Arena 2 --------
+	-- Main hidden winding North-West rocky cliff path (6 stepped grounded ledges, max 5.5 stud rise!)
+	buildRockLedge(terrainFolder, "Climb2_RockA", -286, -112, 15, 14, 4.0, 49.0, -8, false)
+	buildRockLedge(terrainFolder, "Climb2_RockB", -296, -128, 15, 14, 4.0, 54.2, 14, true)
+	buildRockLedge(terrainFolder, "Climb2_RockC", -286, -146, 14, 14, 4.0, 59.4, -12, false)
+	buildRockLedge(terrainFolder, "Climb2_RockD", -298, -162, 16, 14, 4.0, 64.6, 18, true)
+	buildRockLedge(terrainFolder, "Climb2_RockE", -306, -146, 16, 14, 4.0, 69.5, -10, false)
+	buildRockLedge(terrainFolder, "Climb2_RockF", -308, -128, 14, 16, 4.0, 72.8, 6, true)
+	-- Puzzling South dead-end decoy crags (looks promising at first, ends at scenic icy spire!)
+	buildRockLedge(terrainFolder, "Climb2_DecoyA", -286, -88, 14, 12, 4.0, 49.5, 16, true)
+	buildRockLedge(terrainFolder, "Climb2_DecoyB", -298, -78, 14, 12, 4.0, 55.2, -20, false)
+	buildRockLedge(terrainFolder, "Climb2_DecoyC", -294, -68, 12, 10, 4.0, 61.0, 10, true)
+	buildStoneCairn(landmarksFolder, "Cairn_Climb2", Vector3.new(-286, 49.0, -112))
+
+	-- ENLARGED ARENA 2: Glacier Ledge Battlefield (140 x 140 studs! Ready for Ice Assassin & Ice Golem)
+	buildSnowPlateau(terrainFolder, "MtnTerrace2_GlacierLedge", -450, -310, -210, -70, 4.0, 74.0, COLD_SNOW, MTN_SLATE)
+	buildAlpineCampfire(landmarksFolder, "MountainCampfire_2", Vector3.new(-344, 74.0, -106), true)
+	buildGlacialCrystalCluster(landmarksFolder, "Arena2_IceCrystalA", Vector3.new(-418, 74.0, -168), 1.05, 32)
+	buildGlacialCrystalCluster(landmarksFolder, "Arena2_IceCrystalB", Vector3.new(-356, 74.0, -176), 0.90, -48)
+	buildFenceRun(natureFolder, Vector3.new(-312, 74.0, -108), Vector3.new(-312, 74.0, -76))
+
+	-- -------- CLIMB 3 (Y = 74 -> 104): Sheer Canyon Cliff Crag Scramble onto Enlarged Arena 3 --------
+	-- Strictly west of Dead Man's Grotto (X = -426..-368, Z = -70..+10), zig-zagging across rocky spires!
+	buildRockLedge(terrainFolder, "Climb3_RockA", -388, -62, 16, 14, 4.0, 79.2, 10, false)
+	buildRockLedge(terrainFolder, "Climb3_RockB", -404, -50, 15, 14, 4.0, 84.4, -14, true)
+	buildRockLedge(terrainFolder, "Climb3_RockC", -384, -36, 16, 14, 4.0, 89.6, 12, false)
+	buildRockLedge(terrainFolder, "Climb3_RockD", -400, -22, 16, 14, 4.0, 94.8, -16, true)
+	buildRockLedge(terrainFolder, "Climb3_RockE", -412, -8, 16, 14, 4.0, 99.6, 8, false)
+	buildRockLedge(terrainFolder, "Climb3_RockF", -398, 4, 18, 14, 4.0, 102.8, -6, true)
+	-- Puzzling East cliff-edge decoy ledges overlooking the tiny village far below!
+	buildRockLedge(terrainFolder, "Climb3_DecoyA", -372, -52, 12, 11, 4.0, 79.5, -22, true)
+	buildRockLedge(terrainFolder, "Climb3_DecoyB", -368, -38, 11, 11, 4.0, 85.0, 18, false)
+	buildStoneCairn(landmarksFolder, "Cairn_Climb3", Vector3.new(-388, 79.2, -62))
+
+	-- ENLARGED ARENA 3: Skyridge Overlook Arena (150 x 150 studs! Wide open combat terrace under Stone Arch)
+	buildSnowPlateau(terrainFolder, "MtnTerrace3_Skyridge", -470, -320, 10, 160, 52.0, 104.0, COLD_SNOW, MTN_SLATE_DARK)
+	-- Solid deep support strictly outside Dead Man's Grotto (X < -360 & Z > 66)
+	makePart(mtn, "SkyridgeSupportW", Vector3.new(108, 56, 150), CFrame.new(-416, 25, 85), MTN_SLATE_DARK, Enum.Material.Slate)
+	-- Iconic Skyridge Stone Archway
+	makePart(mtn, "SkyridgeArchW", Vector3.new(7.5, 24, 7.5), CFrame.new(-422, 116, 36), MTN_SLATE_DARK, Enum.Material.Slate)
+	makePart(mtn, "SkyridgeArchE", Vector3.new(7.5, 24, 7.5), CFrame.new(-372, 116, 36), MTN_SLATE_DARK, Enum.Material.Slate)
+	makePart(mtn, "SkyridgeArchTop", Vector3.new(58, 6.5, 8.6), CFrame.new(-397, 129.5, 36), MTN_SLATE, Enum.Material.Slate)
+	makePart(mtn, "SkyridgeArchSnow", Vector3.new(59, 1.8, 9.2), CFrame.new(-397, 133.4, 36), COLD_SNOW, Enum.Material.Snow)
+	buildAlpineCampfire(landmarksFolder, "MountainCampfire_3", Vector3.new(-360, 104.0, 62), true)
+	buildGlacialCrystalCluster(landmarksFolder, "Arena3_IceCrystalA", Vector3.new(-440, 104.0, 128), 1.15, -24)
+	buildGlacialCrystalCluster(landmarksFolder, "Arena3_IceCrystalB", Vector3.new(-348, 104.0, 134), 0.95, 40)
+	buildFenceRun(natureFolder, Vector3.new(-322, 104.0, 22), Vector3.new(-322, 104.0, 148))
+
+	-- -------- CLIMB 4 (Y = 104 -> 142): Epic 7-Ledge Alpine Crag Puzzle up to Snow Bridgehead --------
+	buildRockLedge(terrainFolder, "Climb4_RockA", -478, 68, 16, 14, -2.0, 109.5, 12, false)
+	buildRockLedge(terrainFolder, "Climb4_RockB", -490, 86, 16, 14, -2.0, 115.0, -16, true)
+	buildRockLedge(terrainFolder, "Climb4_RockC", -506, 98, 16, 15, -2.0, 120.4, 10, false)
+	buildRockLedge(terrainFolder, "Climb4_RockD", -520, 82, 16, 15, -2.0, 125.8, -14, true)
+	buildRockLedge(terrainFolder, "Climb4_RockE", -510, 62, 16, 14, -2.0, 131.2, 18, false)
+	buildRockLedge(terrainFolder, "Climb4_RockF", -526, 72, 16, 15, -2.0, 136.6, -8, true)
+	buildRockLedge(terrainFolder, "Climb4_RockG", -534, 86, 16, 16, -2.0, 140.8, 4, false)
+	-- Puzzling North decoy ledge hitting a tall sheer ice-crusted rock wall (guides explorer South!)
+	buildRockLedge(terrainFolder, "Climb4_DecoyA", -482, 46, 14, 12, -2.0, 110.0, -18, true)
+	buildRockLedge(terrainFolder, "Climb4_DecoyB", -498, 38, 14, 12, -2.0, 115.8, 15, false)
+	buildRockLedge(terrainFolder, "Climb4_DecoyBlocker", -516, 36, 16, 22, 104.0, 146.0, 6, true)
+	buildStoneCairn(landmarksFolder, "Cairn_Climb4", Vector3.new(-478, 109.5, 68))
+
+	-- -------- DRAMATIC SNOW BRIDGE & HUGE FROZEN GAUNTLET ARENA (Y = 142.0!) --------
+	-- Bridge South Approach Pad (Campfire recovery before crossing Snow Bridge!)
+	buildSnowPlateau(terrainFolder, "BridgeSouthPad", -602, -532, 58, 116, -2.0, 142.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildAlpineCampfire(landmarksFolder, "MountainCampfire_4", Vector3.new(-584, 142.0, 92), true)
+	buildFenceRun(natureFolder, Vector3.new(-600, 142.0, 60), Vector3.new(-576, 142.0, 60))
+	buildFenceRun(natureFolder, Vector3.new(-554, 142.0, 60), Vector3.new(-534, 142.0, 60))
+
+	-- REAL ELEVATED SNOW BRIDGE spanning cleanly across a 44-stud frosty chasm (Z = 14..58, X = -574..-556)!
+	local bridgeM = Instance.new("Model")
+	bridgeM.Name = "MountainSnowBridge"
+	bridgeM.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	makePart(bridgeM, "BridgeDeck", Vector3.new(18, 1.1, 46), CFrame.new(-565, 141.7, 36), TIMBER_WEATHERED, Enum.Material.WoodPlanks)
+	-- Crossbeams & snow patches dusted across the timber bridge deck
+	for bz = 18, 54, 6 do
+		makePart(bridgeM, "BridgeBeam", Vector3.new(19.2, 0.7, 1.2), CFrame.new(-565, 140.9, bz), TIMBER_DARK, Enum.Material.Wood)
+	end
+	makePart(bridgeM, "BridgeSnowA", Vector3.new(6.5, 0.25, 11.0), CFrame.new(-570, 142.32, 26) * CFrame.Angles(0, 0.12, 0), COLD_SNOW, Enum.Material.Snow, false)
+	makePart(bridgeM, "BridgeSnowB", Vector3.new(5.8, 0.25, 13.0), CFrame.new(-560, 142.32, 44) * CFrame.Angles(0, -0.15, 0), COLD_SNOW, Enum.Material.Snow, false)
+	-- Deep stone bridge support piers dropping down into the snowy ravine
+	for _, pierZ in { 24, 48 } do
+		makePart(bridgeM, "BridgePierW", Vector3.new(3.2, 54, 3.6), CFrame.new(-572.2, 114, pierZ), STONE_FORT_DARK, Enum.Material.Cobblestone)
+		makePart(bridgeM, "BridgePierE", Vector3.new(3.2, 54, 3.6), CFrame.new(-557.8, 114, pierZ), STONE_FORT_DARK, Enum.Material.Cobblestone)
+	end
+	buildFenceRun(bridgeM, Vector3.new(-573.8, 142.2, 14), Vector3.new(-573.8, 142.2, 58))
+	buildFenceRun(bridgeM, Vector3.new(-556.2, 142.2, 14), Vector3.new(-556.2, 142.2, 58))
+	bridgeM.Parent = landmarksFolder
+
+	-- HUGE ARENA 4 IMMEDIATELY AFTER THE SNOW BRIDGE: Frozen Glacier Gauntlet (176 x 128 studs!! Ice Golem & Ice Assassin Arena!)
+	buildSnowPlateau(terrainFolder, "IceGauntletArena", -656, -480, -114, 14, -2.0, 142.0, COLD_SNOW, MTN_SLATE)
+	-- Thematic glacial ice crystal clusters & ancient stone battle pillars framing the perimeter (leaving huge center open!)
+	buildGlacialCrystalCluster(landmarksFolder, "GauntletIce_NW", Vector3.new(-634, 142.0, -90), 1.45, 22)
+	buildGlacialCrystalCluster(landmarksFolder, "GauntletIce_NE", Vector3.new(-500, 142.0, -92), 1.35, -35)
+	buildGlacialCrystalCluster(landmarksFolder, "GauntletIce_SW", Vector3.new(-636, 142.0, -12), 1.30, 54)
+	buildGlacialCrystalCluster(landmarksFolder, "GauntletIce_SE", Vector3.new(-502, 142.0, -14), 1.25, -18)
+	buildGlacialCrystalCluster(landmarksFolder, "GauntletIce_W", Vector3.new(-642, 142.0, -52), 1.50, 8)
+	buildGlacialCrystalCluster(landmarksFolder, "GauntletIce_E", Vector3.new(-496, 142.0, -52), 1.40, -62)
+	-- Weathered sunken stone battle-ring tiles marking the grand Ice Golem / Ice Assassin fighting floor
+	for idx, tile in {
+		{ -565, -52, 28, 28, 0 },
+		{ -596, -52, 14, 16, 12 },
+		{ -534, -52, 14, 16, -12 },
+		{ -565, -20, 16, 14, 6 },
+		{ -565, -84, 16, 14, -6 },
+	} do
+		makePart(
+			landmarksFolder,
+			"GauntletArenaSlab_" .. tostring(idx),
+			Vector3.new(tile[3], 0.28, tile[4]),
+			CFrame.new(tile[1], 142.08, tile[2]) * CFrame.Angles(0, math.rad(tile[5]), 0),
+			STONE_FORT,
+			Enum.Material.Slate,
+			false
+		)
+	end
+	-- Broken ancient stone columns around the outer combat ring for Ice Assassin dodge/cover play
+	for idx, colPos in {
+		{ x = -606, z = -76, h = 11.5 },
+		{ x = -524, z = -76, h = 9.0 },
+		{ x = -608, z = -26, h = 8.5 },
+		{ x = -522, z = -26, h = 10.5 },
+	} do
+		makePart(landmarksFolder, "GauntletPillar_" .. tostring(idx), Vector3.new(4.2, colPos.h, 4.2), CFrame.new(colPos.x, 142.0 + colPos.h * 0.5, colPos.z), STONE_FORT_DARK, Enum.Material.Cobblestone)
+		makePart(landmarksFolder, "GauntletPillarSnow_" .. tostring(idx), Vector3.new(4.5, 0.9, 4.5), CFrame.new(colPos.x, 142.0 + colPos.h + 0.4, colPos.z), COLD_SNOW, Enum.Material.Snow)
+	end
+	buildFenceRun(natureFolder, Vector3.new(-652, 142.0, 12), Vector3.new(-576, 142.0, 12))
+	buildFenceRun(natureFolder, Vector3.new(-554, 142.0, 12), Vector3.new(-484, 142.0, 12))
+
+	-- -------- CLIMB 5 (Y = 142 -> 176): FINAL PUZZLING GORGE ROCK-CLIMB THROUGH OVERHANGING ARCH (Photo 4!) --------
+	-- Towering Gorge Cliff Walls framing a 58-stud-wide rocky canyon (Z = -176..-114)
+	buildSnowPlateau(terrainFolder, "OutpostGorgeWallW", -656, -594, -176, -114, 142.0, 246.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(terrainFolder, "OutpostGorgeWallE", -536, -472, -176, -114, 142.0, 242.0, COLD_SNOW, MTN_SLATE_DARK)
+	-- Wide Outer Cliffs framing the Outpost Approach Clearing (Z = -226..-176)
+	buildSnowPlateau(terrainFolder, "OutpostApproachCliffW", -672, -632, -226, -176, 142.0, 246.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(terrainFolder, "OutpostApproachCliffE", -498, -448, -226, -176, 142.0, 242.0, COLD_SNOW, MTN_SLATE_DARK)
+	-- Massive overhanging rock bridge spanning the gorge at Z = -160..-136 (clear 38-stud vertical opening!)
+	makePart(mtn, "GorgeArchMain", Vector3.new(72, 22, 26), CFrame.new(-565, 224, -148), MTN_SLATE_DARK, Enum.Material.Slate)
+	makePart(mtn, "GorgeArchDropL", Vector3.new(16, 14, 24), CFrame.new(-584, 210, -148), MTN_SLATE, Enum.Material.Slate)
+	makePart(mtn, "GorgeArchDropR", Vector3.new(16, 14, 24), CFrame.new(-546, 210, -148), MTN_SLATE, Enum.Material.Slate)
+	makePart(mtn, "GorgeArchSnow", Vector3.new(74, 2.5, 28), CFrame.new(-565, 236, -148), COLD_SNOW, Enum.Material.Snow)
+	-- Twin giant silhouetted Snow Pines perched above the gorge archway (Photo 4!)
+	buildSnowPine(natureFolder, Vector3.new(-598, 246.0, -158), 1.50)
+	buildSnowPine(natureFolder, Vector3.new(-532, 242.0, -158), 1.45)
+
+	-- Puzzling Zig-Zag Canyon Boulder Ascent (Y = 142 -> 176, ZERO ramps — climb East -> leap West under Arch -> crest North!)
+	buildRockLedge(terrainFolder, "Climb5_RockA", -546, -120, 15, 13, 140.0, 147.2, -10, false)
+	buildRockLedge(terrainFolder, "Climb5_RockB", -554, -132, 15, 13, 140.0, 152.5, 14, true)
+	buildRockLedge(terrainFolder, "Climb5_RockC", -570, -138, 16, 13, 140.0, 157.8, -12, false)
+	buildRockLedge(terrainFolder, "Climb5_RockD", -582, -150, 15, 14, 140.0, 163.0, 16, true)
+	buildRockLedge(terrainFolder, "Climb5_RockE", -566, -158, 16, 13, 140.0, 168.2, -8, false)
+	buildRockLedge(terrainFolder, "Climb5_RockF", -554, -168, 16, 13, 140.0, 173.0, 10, true)
+	-- West-side decoy rocky perch (forces explorer to spot the East start or cross mid-gorge!)
+	buildRockLedge(terrainFolder, "Climb5_DecoyA", -584, -122, 14, 12, 140.0, 147.8, 18, true)
+	buildRockLedge(terrainFolder, "Climb5_DecoyB", -586, -134, 12, 11, 140.0, 153.2, -15, false)
+	buildStoneCairn(landmarksFolder, "Cairn_Climb5", Vector3.new(-546, 147.2, -120))
+
+	-- ========================================================================
+	-- 3. MOUNTAIN OUTPOST APPROACH & FRONT FORTIFICATION (Y = 176.0, PHOTO 4!)
+	-- ========================================================================
+	buildSnowPlateau(terrainFolder, "MountainOutpostBase", -652, -476, -286 + OUTPOST_Z_SHIFT, -102 + OUTPOST_Z_SHIFT, -2.0, 176.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(terrainFolder, "OutpostCliffEast", -476, -422, -296 + OUTPOST_Z_SHIFT, -138 + OUTPOST_Z_SHIFT, 142.0, 244.0, COLD_SNOW, MTN_SLATE)
+	buildSnowPlateau(terrainFolder, "OutpostCliffNorth", -668, -422, -330 + OUTPOST_Z_SHIFT, -284 + OUTPOST_Z_SHIFT, 142.0, 258.0, COLD_SNOW, MTN_SLATE_DARK)
+
 	local frontModel = Instance.new("Model")
 	frontModel.Name = "MountainOutpostFrontGate"
 	frontModel.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
@@ -831,7 +946,7 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 		while x <= endX do
 			idx += 1
 			local tiltZ = if idx % 2 == 0 then math.rad(14) else math.rad(-12)
-			local tiltX = math.rad(18) -- leaning outward toward approaching climber!
+			local tiltX = math.rad(18)
 			local h = 5.4 + (idx % 3) * 0.9
 			makePart(
 				frontModel,
@@ -845,12 +960,11 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 		end
 		makePart(frontModel, "PalisadeCrossbar", Vector3.new(math.abs(endX - startX) + 1.5, 0.75, 0.75), CFrame.new((startX + endX) * 0.5, 178.4, zPos - 0.5), TIMBER_WEATHERED, Enum.Material.Wood)
 	end
-	buildPalisadeWing(-596, -574, -132)
-	buildPalisadeWing(-556, -534, -132)
+	buildPalisadeWing(-596, -574, -132 + OUTPOST_Z_SHIFT)
+	buildPalisadeWing(-556, -534, -132 + OUTPOST_Z_SHIFT)
 
-	-- Warm Glowing Entrance Torch Brazier in front of the left palisade (exact Photo 4 orange glow on snow!)
-	makePart(frontModel, "GateBrazierPost", Vector3.new(1.4, 4.4, 1.4), CFrame.new(-576.5, 178.2, -129.5), STONE_FORT_DARK, Enum.Material.Cobblestone)
-	local gateEmber = makePart(frontModel, "GateBrazierFlame", Vector3.new(1.2, 0.7, 1.2), CFrame.new(-576.5, 180.7, -129.5), Color3.fromRGB(255, 134, 34), Enum.Material.Neon, false)
+	makePart(frontModel, "GateBrazierPost", Vector3.new(1.4, 4.4, 1.4), CFrame.new(-576.5, 178.2, -129.5 + OUTPOST_Z_SHIFT), STONE_FORT_DARK, Enum.Material.Cobblestone)
+	local gateEmber = makePart(frontModel, "GateBrazierFlame", Vector3.new(1.2, 0.7, 1.2), CFrame.new(-576.5, 180.7, -129.5 + OUTPOST_Z_SHIFT), Color3.fromRGB(255, 134, 34), Enum.Material.Neon, false)
 	local gf = Instance.new("Fire")
 	gf.Size = 3.2
 	gf.Heat = 4.0
@@ -865,29 +979,27 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 	gpl.Parent = gateEmber
 	CollectionService:AddTag(gpl, "PilgrammedWarmFlame")
 
-	-- Tall Stepped Stone Fortress Wall & Iconic Narrow Tall Central Entryway (`Z = -148`, Photo 4!)
-	makePart(frontModel, "FortWallLeftOuter", Vector3.new(54, 22, 6.5), CFrame.new(-605, 187, -148), STONE_FORT, Enum.Material.Cobblestone)
-	makePart(frontModel, "FortWallRightOuter", Vector3.new(54, 22, 6.5), CFrame.new(-525, 187, -148), STONE_FORT, Enum.Material.Cobblestone)
-	makePart(frontModel, "FortWallSnowL", Vector3.new(55, 1.4, 7.0), CFrame.new(-605, 198.6, -148), COLD_SNOW, Enum.Material.Snow)
-	makePart(frontModel, "FortWallSnowR", Vector3.new(55, 1.4, 7.0), CFrame.new(-525, 198.6, -148), COLD_SNOW, Enum.Material.Snow)
-	-- Tall Stepped Gatehouse Bastion Pillars flanking the crisp 10-stud-wide x 18-stud-tall central portal
-	makePart(frontModel, "GatePillarL", Vector3.new(8.0, 28.0, 8.2), CFrame.new(-574, 190, -148), STONE_FORT_DARK, Enum.Material.Slate)
-	makePart(frontModel, "GatePillarR", Vector3.new(8.0, 28.0, 8.2), CFrame.new(-556, 190, -148), STONE_FORT_DARK, Enum.Material.Slate)
-	makePart(frontModel, "GateHeader", Vector3.new(28.0, 7.5, 8.6), CFrame.new(-565, 198.2, -148), STONE_FORT, Enum.Material.Slate)
-	makePart(frontModel, "GateCrown", Vector3.new(18.0, 4.5, 9.0), CFrame.new(-565, 204.2, -148), STONE_FORT_DARK, Enum.Material.Slate)
-	makePart(frontModel, "GateCrownSnow", Vector3.new(18.6, 1.4, 9.4), CFrame.new(-565, 207.1, -148), COLD_SNOW, Enum.Material.Snow)
-	local gateSign = makePart(frontModel, "OutpostGateSign", Vector3.new(13.5, 2.4, 0.45), CFrame.new(-565, 196.4, -143.4), TIMBER_DARK, Enum.Material.Wood, false)
+	local wallZ = -148 + OUTPOST_Z_SHIFT
+	makePart(frontModel, "FortWallLeftOuter", Vector3.new(54, 22, 6.5), CFrame.new(-605, 187, wallZ), STONE_FORT, Enum.Material.Cobblestone)
+	makePart(frontModel, "FortWallRightOuter", Vector3.new(54, 22, 6.5), CFrame.new(-525, 187, wallZ), STONE_FORT, Enum.Material.Cobblestone)
+	makePart(frontModel, "FortWallSnowL", Vector3.new(55, 1.4, 7.0), CFrame.new(-605, 198.6, wallZ), COLD_SNOW, Enum.Material.Snow)
+	makePart(frontModel, "FortWallSnowR", Vector3.new(55, 1.4, 7.0), CFrame.new(-525, 198.6, wallZ), COLD_SNOW, Enum.Material.Snow)
+	makePart(frontModel, "GatePillarL", Vector3.new(8.0, 28.0, 8.2), CFrame.new(-574, 190, wallZ), STONE_FORT_DARK, Enum.Material.Slate)
+	makePart(frontModel, "GatePillarR", Vector3.new(8.0, 28.0, 8.2), CFrame.new(-556, 190, wallZ), STONE_FORT_DARK, Enum.Material.Slate)
+	makePart(frontModel, "GateHeader", Vector3.new(28.0, 7.5, 8.6), CFrame.new(-565, 198.2, wallZ), STONE_FORT, Enum.Material.Slate)
+	makePart(frontModel, "GateCrown", Vector3.new(18.0, 4.5, 9.0), CFrame.new(-565, 204.2, wallZ), STONE_FORT_DARK, Enum.Material.Slate)
+	makePart(frontModel, "GateCrownSnow", Vector3.new(18.6, 1.4, 9.4), CFrame.new(-565, 207.1, wallZ), COLD_SNOW, Enum.Material.Snow)
+	local gateSign = makePart(frontModel, "OutpostGateSign", Vector3.new(13.5, 2.4, 0.45), CFrame.new(-565, 196.4, wallZ + 4.6), TIMBER_DARK, Enum.Material.Wood, false)
 	attachSignLabel(gateSign, Enum.NormalId.Back, "MOUNTAIN OUTPOST", Color3.fromRGB(238, 248, 255))
 	frontModel.Parent = landmarksFolder
 
 	-- ========================================================================
-	-- 4. INSIDE MOUNTAIN OUTPOST COURTYARD (Y = 176.0, EXACT PHOTO 5!)
+	-- 4. INSIDE MOUNTAIN OUTPOST COURTYARD (Y = 176.0, PHOTO 5!)
 	-- ========================================================================
 	local courtModel = Instance.new("Model")
 	courtModel.Name = "MountainOutpostCourtyard"
 	courtModel.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	-- Iconic Staggered Raised Weathered Wood-Plank Walkways on the Snow (Photo 5 foreground!)
 	for idx, plank in {
 		{ -565, -156, 12, 9, 0 },
 		{ -572, -166, 11, 7, 4 },
@@ -906,18 +1018,16 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 			courtModel,
 			"SnowPlank_" .. tostring(idx),
 			Vector3.new(plank[3], 0.52, plank[4]),
-			CFrame.new(plank[1], 176.22, plank[2]) * CFrame.Angles(0, math.rad(plank[5]), 0),
+			CFrame.new(plank[1], 176.22, plank[2] + OUTPOST_Z_SHIFT) * CFrame.Angles(0, math.rad(plank[5]), 0),
 			if idx % 2 == 0 then TIMBER_WEATHERED else TIMBER_PLANK,
 			Enum.Material.WoodPlanks
 		)
 	end
 
-	-- Central Warm Courtyard Hearth + Giant Iconic Centerpiece 5-Tier Snow Pine (Photo 5 center!)
-	buildAlpineCampfire(courtModel, "OutpostCentralHearth", Vector3.new(-565, 176.0, -186), true)
-	buildSnowPine(courtModel, Vector3.new(-552, 176.0, -206), 1.38)
+	buildAlpineCampfire(courtModel, "OutpostCentralHearth", Vector3.new(-565, 176.0, -186 + OUTPOST_Z_SHIFT), true)
+	buildSnowPine(courtModel, Vector3.new(-552, 176.0, -206 + OUTPOST_Z_SHIFT), 1.38)
 
-	-- Outdoor Left Courtyard Forge & Anvil Station + Crates (Photo 5 far-left!)
-	local forgeCF = CFrame.new(-614, 176.0, -194) * CFrame.Angles(0, math.rad(82), 0)
+	local forgeCF = CFrame.new(-614, 176.0, -194 + OUTPOST_Z_SHIFT) * CFrame.Angles(0, math.rad(82), 0)
 	makePart(courtModel, "OutpostForgePad", Vector3.new(13, 0.35, 11), forgeCF * CFrame.new(0, 0.16, 0), STONE_FORT, Enum.Material.Cobblestone)
 	makePart(courtModel, "AnvilBase", Vector3.new(2.2, 1.3, 1.5), forgeCF * CFrame.new(0, 1.0, -1.2), Color3.fromRGB(54, 58, 66), Enum.Material.Metal)
 	makePart(courtModel, "AnvilTop", Vector3.new(3.5, 0.78, 1.5), forgeCF * CFrame.new(0, 2.05, -1.2), Color3.fromRGB(76, 82, 92), Enum.Material.Metal)
@@ -934,17 +1044,16 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 	ofLight.Shadows = false
 	ofLight.Parent = ofCoal
 	CollectionService:AddTag(ofLight, "PilgrammedWarmFlame")
-	makePart(courtModel, "OutpostCrate1", Vector3.new(2.8, 2.8, 2.8), CFrame.new(-624, 177.4, -184), TIMBER_DARK, Enum.Material.WoodPlanks)
-	makePart(courtModel, "OutpostCrate2", Vector3.new(2.4, 2.4, 2.4), CFrame.new(-621, 177.2, -181) * CFrame.Angles(0, 0.35, 0), TIMBER_WEATHERED, Enum.Material.WoodPlanks)
-	makePart(courtModel, "OutpostCrate3", Vector3.new(2.6, 2.6, 2.6), CFrame.new(-572, 177.3, -215), TIMBER_DARK, Enum.Material.WoodPlanks)
+	makePart(courtModel, "OutpostCrate1", Vector3.new(2.8, 2.8, 2.8), CFrame.new(-624, 177.4, -184 + OUTPOST_Z_SHIFT), TIMBER_DARK, Enum.Material.WoodPlanks)
+	makePart(courtModel, "OutpostCrate2", Vector3.new(2.4, 2.4, 2.4), CFrame.new(-621, 177.2, -181 + OUTPOST_Z_SHIFT) * CFrame.Angles(0, 0.35, 0), TIMBER_WEATHERED, Enum.Material.WoodPlanks)
+	makePart(courtModel, "OutpostCrate3", Vector3.new(2.6, 2.6, 2.6), CFrame.new(-572, 177.3, -215 + OUTPOST_Z_SHIFT), TIMBER_DARK, Enum.Material.WoodPlanks)
 
-	-- Courtyard NPCs: Smith (far-left Anvil) + Frost Watchman (front of Lodge!)
 	table.insert(
 		outpostNpcs,
 		buildOutpostNpc(
 			courtModel,
 			"outpost_smith",
-			Vector3.new(-614.0, 179.4, -196.2),
+			Vector3.new(-614.0, 179.4, -196.2 + OUTPOST_Z_SHIFT),
 			-8,
 			Color3.fromRGB(68, 74, 84),
 			Color3.fromRGB(42, 44, 52),
@@ -959,7 +1068,7 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 		buildOutpostNpc(
 			courtModel,
 			"outpost_scout",
-			Vector3.new(-569.5, 179.2, -211.0),
+			Vector3.new(-569.5, 179.2, -211.0 + OUTPOST_Z_SHIFT),
 			-162,
 			Color3.fromRGB(58, 76, 86),
 			Color3.fromRGB(36, 42, 48),
@@ -970,7 +1079,6 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 		)
 	)
 
-	-- Enterable 2-Story Lodge (Center-Left) + Enterable Cabin (Right) + Interior NPCs & Bed!
 	local lodgeBedPrompt, lodgeNpcs = buildOutpostLodge(courtModel)
 	bedPrompts["mountain_outpost_bed"] = lodgeBedPrompt
 	for _, npcRef in lodgeNpcs do
@@ -981,66 +1089,68 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 	courtModel.Parent = landmarksFolder
 
 	-- ========================================================================
-	-- 5. DOZENS OF SKYLINE & ASCENT 5-TIER SNOW PINES (Exact Photos 1, 2, 3 Silhouette!)
+	-- 5. SKYLINE & PERIMETER 5-TIER SNOW PINES (Keeping Arena Centers Open!)
 	-- ========================================================================
 	local pineCoords: { { x: number, y: number, z: number, sc: number } } = {
-		-- Trail Ascent Pines (Leg 1 -> Leg 4)
-		{ x = -212, y = 44.0, z = -96, sc = 1.10 },
-		{ x = -172, y = 44.0, z = -126, sc = 1.15 },
-		{ x = -238, y = 44.0, z = -88, sc = 1.05 },
-		{ x = -346, y = 74.0, z = -168, sc = 1.20 },
-		{ x = -396, y = 74.0, z = -152, sc = 1.25 },
-		{ x = -404, y = 74.0, z = -98, sc = 1.10 },
-		{ x = -354, y = 104.0, z = 48, sc = 1.15 },
-		{ x = -426, y = 104.0, z = 88, sc = 1.30 },
-		{ x = -362, y = 104.0, z = 114, sc = 1.20 },
-		{ x = -418, y = 104.0, z = 118, sc = 1.15 },
-		{ x = -596, y = 142.0, z = 24, sc = 1.25 },
-		{ x = -546, y = 142.0, z = 74, sc = 1.20 },
-		{ x = -602, y = 142.0, z = 78, sc = 1.35 },
+		-- Arena 1 Perimeter Pines
+		{ x = -268, y = 44.0, z = -170, sc = 1.15 },
+		{ x = -152, y = 44.0, z = -168, sc = 1.15 },
+		{ x = -264, y = 44.0, z = -78, sc = 1.10 },
+		-- Arena 2 Perimeter Pines
+		{ x = -438, y = 74.0, z = -196, sc = 1.25 },
+		{ x = -324, y = 74.0, z = -198, sc = 1.20 },
+		{ x = -436, y = 74.0, z = -82, sc = 1.15 },
+		-- Arena 3 Perimeter Pines
+		{ x = -456, y = 104.0, z = 144, sc = 1.30 },
+		{ x = -336, y = 104.0, z = 146, sc = 1.20 },
+		{ x = -454, y = 104.0, z = 24, sc = 1.15 },
+		-- Bridgehead & Arena 4 Perimeter Pines
+		{ x = -594, y = 142.0, z = 106, sc = 1.25 },
+		{ x = -542, y = 142.0, z = 104, sc = 1.20 },
+		{ x = -646, y = 142.0, z = -104, sc = 1.35 },
+		{ x = -490, y = 142.0, z = -104, sc = 1.30 },
+		{ x = -646, y = 142.0, z = 4, sc = 1.25 },
+		{ x = -490, y = 142.0, z = 4, sc = 1.25 },
 		-- Outpost Courtyard Perimeter Pines
-		{ x = -628, y = 176.0, z = -256, sc = 1.25 },
-		{ x = -504, y = 176.0, z = -254, sc = 1.20 },
-		{ x = -618, y = 176.0, z = -124, sc = 1.15 },
-		{ x = -516, y = 176.0, z = -124, sc = 1.15 },
-		-- Colossal Skyline Ridge Pines visible from Havenbrook Village & The Prairie (Photos 1 & 3!)
+		{ x = -628, y = 176.0, z = -256 + OUTPOST_Z_SHIFT, sc = 1.25 },
+		{ x = -504, y = 176.0, z = -254 + OUTPOST_Z_SHIFT, sc = 1.20 },
+		{ x = -618, y = 176.0, z = -124 + OUTPOST_Z_SHIFT, sc = 1.15 },
+		{ x = -516, y = 176.0, z = -124 + OUTPOST_Z_SHIFT, sc = 1.15 },
+		-- Colossal Skyline Ridge Pines visible from Havenbrook Village & The Prairie!
 		{ x = -246, y = 74.0, z = -54, sc = 1.30 },
 		{ x = -252, y = 74.0, z = 54, sc = 1.35 },
 		{ x = -286, y = 108.0, z = -56, sc = 1.45 },
 		{ x = -284, y = 108.0, z = 44, sc = 1.50 },
-		{ x = -426, y = 158.0, z = -102, sc = 1.50 },
-		{ x = -432, y = 214.0, z = -42, sc = 1.65 },
-		{ x = -454, y = 214.0, z = -10, sc = 1.70 },
-		-- Northern Mega-Wing Skyline Pines
-		{ x = -248, y = 96.0, z = -236, sc = 1.35 },
-		{ x = -268, y = 96.0, z = -318, sc = 1.40 },
-		{ x = -318, y = 156.0, z = -278, sc = 1.55 },
-		{ x = -348, y = 156.0, z = -352, sc = 1.50 },
-		{ x = -382, y = 218.0, z = -322, sc = 1.65 },
-		{ x = -442, y = 218.0, z = -362, sc = 1.70 },
-		{ x = -456, y = 282.0, z = -336, sc = 1.80 },
-		{ x = -530, y = 282.0, z = -356, sc = 1.75 },
-		-- Southern Mega-Wing Skyline Pines
-		{ x = -248, y = 88.0, z = 148, sc = 1.35 },
-		{ x = -268, y = 88.0, z = 248, sc = 1.45 },
+		{ x = -448, y = 216.0, z = -42, sc = 1.65 },
+		{ x = -462, y = 216.0, z = -12, sc = 1.70 },
+		{ x = -248, y = 96.0, z = -256, sc = 1.35 },
+		{ x = -268, y = 96.0, z = -348, sc = 1.40 },
+		{ x = -318, y = 156.0, z = -388, sc = 1.55 },
+		{ x = -348, y = 156.0, z = -442, sc = 1.50 },
+		{ x = -382, y = 218.0, z = -402, sc = 1.65 },
+		{ x = -442, y = 218.0, z = -438, sc = 1.70 },
+		{ x = -456, y = 282.0, z = -412, sc = 1.80 },
+		{ x = -530, y = 282.0, z = -430, sc = 1.75 },
+		{ x = -248, y = 88.0, z = 178, sc = 1.35 },
+		{ x = -268, y = 88.0, z = 258, sc = 1.45 },
 		{ x = -254, y = 88.0, z = 342, sc = 1.35 },
-		{ x = -312, y = 148.0, z = 196, sc = 1.55 },
+		{ x = -312, y = 148.0, z = 206, sc = 1.55 },
 		{ x = -342, y = 148.0, z = 294, sc = 1.50 },
-		{ x = -386, y = 212.0, z = 228, sc = 1.65 },
+		{ x = -386, y = 212.0, z = 238, sc = 1.65 },
 		{ x = -452, y = 212.0, z = 304, sc = 1.70 },
-		{ x = -466, y = 272.0, z = 246, sc = 1.80 },
+		{ x = -466, y = 272.0, z = 252, sc = 1.80 },
 		{ x = -542, y = 272.0, z = 266, sc = 1.75 },
 	}
 	for _, p in pineCoords do
 		buildSnowPine(natureFolder, Vector3.new(p.x, p.y, p.z), p.sc)
 	end
 
-	-- Extra overhead snow canopies across open mountain ascent & open courtyard (strictly outside Lodge/Cabin roofs!)
+	-- Extra overhead snow canopies across open mountain arenas & open Outpost Courtyard (clear of Lodge/Cabin roofs!)
 	for idx, spec in {
-		{ pos = Vector3.new(-372, 108, -124), sz = Vector3.new(100, 2, 100) },
-		{ pos = Vector3.new(-386, 138, 66), sz = Vector3.new(100, 2, 100) },
-		{ pos = Vector3.new(-565, 174, 34), sz = Vector3.new(96, 2, 96) },
-		{ pos = Vector3.new(-565, 212, -168), sz = Vector3.new(86, 2, 42) },
+		{ pos = Vector3.new(-372, 108, -138), sz = Vector3.new(110, 2, 110) },
+		{ pos = Vector3.new(-394, 138, 84), sz = Vector3.new(110, 2, 110) },
+		{ pos = Vector3.new(-568, 174, -50), sz = Vector3.new(140, 2, 110) },
+		{ pos = Vector3.new(-565, 212, -168 + OUTPOST_Z_SHIFT), sz = Vector3.new(86, 2, 42) },
 	} do
 		local snowBox = makePart(natureFolder, "MountainSnowCanopy_" .. tostring(idx), spec.sz, CFrame.new(spec.pos), COLD_SNOW, Enum.Material.SmoothPlastic, false, false)
 		snowBox.Transparency = 1
