@@ -13,8 +13,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
 local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 
-local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
-local PILGRAMMED_FONT = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+
+local PILGRAMMED_FONT = InkTheme.FONT_BOLD
 
 local SLOT_SIZE = 58
 local SLOT_GAP = 6
@@ -32,8 +33,8 @@ export type HotbarHandle = {
 type SlotWidget = {
 	holder: Frame,
 	btn: TextButton,
-	rim: UIStroke,
-	outerRim: UIStroke,
+	fillImg: ImageLabel,
+	borderImg: ImageLabel,
 	numLbl: TextLabel,
 	nameLbl: TextLabel,
 	countLbl: TextLabel,
@@ -154,33 +155,30 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		local equipped = filled and (wid == equippedWeaponId)
 		local spec = if filled then WeaponCatalog.Get(wid) else nil
 
-		sw.btn.Position = if equipped then UDim2.fromOffset(0, -3) else UDim2.fromOffset(0, 0)
-		sw.btn.BackgroundTransparency = if equipped then 0.04 elseif filled then 0.10 else 0.24
+		sw.btn.Position = if equipped then UDim2.fromOffset(0, -4) else UDim2.fromOffset(0, 0)
+		sw.fillImg.ImageTransparency = if equipped then 0.03 elseif filled then 0.08 else 0.24
 		sw.numLbl.TextTransparency = if filled then 0 else 0.42
 
 		if equipped then
 			if wid == "MagicBranch" then
-				sw.rim.Color = Color3.fromRGB(128, 228, 255)
-				sw.btn.BackgroundColor3 = Color3.fromRGB(24, 34, 48)
+				sw.borderImg.ImageColor3 = Color3.fromRGB(128, 228, 255)
+				sw.fillImg.ImageColor3 = Color3.fromRGB(24, 34, 48)
 			elseif wid == "HealthPotion" then
-				sw.rim.Color = Color3.fromRGB(255, 134, 146)
-				sw.btn.BackgroundColor3 = Color3.fromRGB(44, 22, 28)
+				sw.borderImg.ImageColor3 = Color3.fromRGB(255, 134, 146)
+				sw.fillImg.ImageColor3 = Color3.fromRGB(44, 22, 28)
 			else
-				sw.rim.Color = Color3.fromRGB(255, 252, 236)
-				sw.btn.BackgroundColor3 = Color3.fromRGB(44, 44, 54)
+				sw.borderImg.ImageColor3 = Color3.fromRGB(255, 232, 132)
+				sw.fillImg.ImageColor3 = Color3.fromRGB(44, 44, 54)
 			end
-			sw.rim.Thickness = 2.4
-			sw.rim.Transparency = 0
+			sw.borderImg.ImageTransparency = 0
 		elseif spec then
-			sw.rim.Color = Color3.fromRGB(238, 238, 246)
-			sw.rim.Thickness = 1.8
-			sw.rim.Transparency = 0.08
-			sw.btn.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+			sw.borderImg.ImageColor3 = Color3.fromRGB(246, 244, 238)
+			sw.borderImg.ImageTransparency = 0.04
+			sw.fillImg.ImageColor3 = Color3.fromRGB(22, 22, 28)
 		else
-			sw.rim.Color = Color3.fromRGB(224, 224, 234)
-			sw.rim.Thickness = 1.6
-			sw.rim.Transparency = 0.22
-			sw.btn.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+			sw.borderImg.ImageColor3 = Color3.fromRGB(228, 226, 222)
+			sw.borderImg.ImageTransparency = 0.18
+			sw.fillImg.ImageColor3 = Color3.fromRGB(22, 22, 28)
 		end
 
 		if spec then
@@ -234,44 +232,17 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		holder.Active = false
 		holder.Parent = row
 
-		local btn = Instance.new("TextButton")
-		btn.Name = "Slot" .. tostring(i)
-		btn.Size = UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE)
-		btn.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-		btn.BackgroundTransparency = 0.24
-		btn.BorderSizePixel = 0
-		btn.AutoButtonColor = false
-		btn.Text = ""
-		btn.ClipsDescendants = false
-		btn.Parent = holder
-
-		-- Thick outer black ink outline (gives Pilgrammed hand-drawn silhouette against bright sky/grass!)
-		local outerRim = Instance.new("UIStroke")
-		outerRim.Name = "OuterBlackRim"
-		outerRim.Color = Color3.fromRGB(6, 6, 8)
-		outerRim.Thickness = 3.2
-		outerRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		outerRim.Parent = btn
-
-		-- Crisp white inner frame right inside the black outline
-		local innerFrame = Instance.new("Frame")
-		innerFrame.Name = "WhiteInnerFrame"
-		innerFrame.Position = UDim2.fromOffset(1, 1)
-		innerFrame.Size = UDim2.new(1, -2, 1, -2)
-		innerFrame.BackgroundTransparency = 1
-		innerFrame.Active = false
-		innerFrame.ZIndex = 4
-		innerFrame.Parent = btn
-
-		local rim = Instance.new("UIStroke")
-		rim.Name = "SlotRim"
-		rim.Color = Color3.fromRGB(234, 234, 242)
-		rim.Thickness = 1.6
-		rim.Transparency = 0.22
-		rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		rim.Parent = innerFrame
-
-		addSketchyCornerNotches(btn)
+		local btn, fillImg, borderImg = InkTheme.CreateWobblyCardButton(
+			holder,
+			"Slot" .. tostring(i),
+			UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE),
+			Color3.fromRGB(22, 22, 28),
+			Color3.fromRGB(238, 236, 232),
+			2,
+			0.40
+		)
+		fillImg.ImageTransparency = 0.24
+		borderImg.ImageTransparency = 0.18
 
 		-- Top-center crisp serif slot number (exact Pilgrammed mockup style: "1" above "Old Sword")
 		local numLbl = Instance.new("TextLabel")
@@ -377,8 +348,8 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		slots[i] = {
 			holder = holder,
 			btn = btn,
-			rim = rim,
-			outerRim = outerRim,
+			fillImg = fillImg,
+			borderImg = borderImg,
 			numLbl = numLbl,
 			nameLbl = nameLbl,
 			countLbl = countLbl,

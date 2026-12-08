@@ -194,7 +194,7 @@ local function buildElderTonModel(): (Model, BasePart, ProximityPrompt)
 	local marker = Instance.new("TextLabel")
 	marker.Size = UDim2.fromOffset(180, 28)
 	marker.BackgroundTransparency = 1
-	marker.Font = Enum.Font.Merriweather
+	marker.Font = Enum.Font.Bodoni
 	marker.TextSize = 24
 	marker.TextColor3 = Color3.fromRGB(132, 232, 255)
 	marker.Text = "!"
@@ -208,7 +208,7 @@ local function buildElderTonModel(): (Model, BasePart, ProximityPrompt)
 	nLbl.Position = UDim2.fromOffset(0, 26)
 	nLbl.Size = UDim2.fromOffset(180, 24)
 	nLbl.BackgroundTransparency = 1
-	nLbl.Font = Enum.Font.Merriweather
+	nLbl.Font = Enum.Font.Bodoni
 	nLbl.TextSize = 15
 	nLbl.TextColor3 = Color3.fromRGB(255, 226, 178)
 	nLbl.Text = spec.displayName .. " (Tutor)"
@@ -317,7 +317,7 @@ local function buildCaptainBramModel(): (Model, BasePart, ProximityPrompt)
 	local marker = Instance.new("TextLabel")
 	marker.Size = UDim2.fromOffset(170, 28)
 	marker.BackgroundTransparency = 1
-	marker.Font = Enum.Font.Merriweather
+	marker.Font = Enum.Font.Bodoni
 	marker.TextSize = 24
 	marker.TextColor3 = Color3.fromRGB(255, 220, 74)
 	marker.Text = "!"
@@ -331,7 +331,7 @@ local function buildCaptainBramModel(): (Model, BasePart, ProximityPrompt)
 	nLbl.Position = UDim2.fromOffset(0, 26)
 	nLbl.Size = UDim2.fromOffset(170, 24)
 	nLbl.BackgroundTransparency = 1
-	nLbl.Font = Enum.Font.Merriweather
+	nLbl.Font = Enum.Font.Bodoni
 	nLbl.TextSize = 15
 	nLbl.TextColor3 = Color3.fromRGB(238, 244, 255)
 	nLbl.Text = spec.displayName .. " (Quest)"

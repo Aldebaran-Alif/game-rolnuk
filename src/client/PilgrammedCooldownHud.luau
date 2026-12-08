@@ -7,8 +7,10 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+
 local ICON_GRID = 20
-local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Merriweather).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+local SERIF_FONT = InkTheme.FONT_BOLD
 
 local ROLL_MASK: { string } = {
 	"....................",

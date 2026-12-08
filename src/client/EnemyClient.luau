@@ -20,14 +20,14 @@ local R6Clips = require(Shared:WaitForChild("R6Clips"))
 local R6EnemyClips = require(Shared:WaitForChild("R6EnemyClips"))
 
 local CombatClient = require(script.Parent:WaitForChild("CombatClient"))
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 local PilgrammedStatusHud = require(script.Parent:WaitForChild("PilgrammedStatusHud"))
 local PilgrammedVFX = require(script.Parent:WaitForChild("PilgrammedVFX"))
 
 local LocalPlayer = Players.LocalPlayer
 
--- Classic Pilgrammed bold serif typography for combat numbers and enemy nameplates
-local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
-local PILGRAMMED_FONT = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+-- Classic Pilgrammed literary RPG serif typography for combat numbers and enemy nameplates
+local PILGRAMMED_FONT = InkTheme.FONT_BOLD
 
 type TrackedEnemy = {
 	model: Model,

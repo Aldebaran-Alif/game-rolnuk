@@ -16,9 +16,10 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 
 local LocalPlayer = Players.LocalPlayer
-local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Merriweather).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+local SERIF_FONT = InkTheme.FONT_BOLD
 
 type BlacksmithRig = {
 	model: Model,

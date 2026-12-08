@@ -52,7 +52,7 @@ local TIMBER_LIGHT = Color3.fromRGB(168, 126, 82)
 local COBBLE_MAIN = Color3.fromRGB(138, 140, 146)
 local COBBLE_DARK = Color3.fromRGB(96, 100, 108)
 local ROOF_SLATE = Color3.fromRGB(74, 80, 94)
-local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Merriweather).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Bodoni).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
 local terrainFolderRef: Folder? = nil
 

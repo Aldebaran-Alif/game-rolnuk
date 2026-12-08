@@ -14,13 +14,12 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 
 local LocalPlayer = Players.LocalPlayer
-local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
-local SANS_BASE = Font.fromEnum(Enum.Font.BuilderSans)
-local FONT_BOLD = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
-local FONT_ITALIC = Font.new(SERIF_BASE.Family, Enum.FontWeight.Regular, Enum.FontStyle.Italic)
-local FONT_SANS_BOLD = Font.new(SANS_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+local FONT_BOLD = InkTheme.FONT_BOLD
+local FONT_ITALIC = InkTheme.FONT_ITALIC_REG
+local FONT_SANS_BOLD = InkTheme.FONT_BOLD
 
 local TitleSaveController = {}
 

@@ -16,11 +16,11 @@ local Net = require(Shared:WaitForChild("Net"))
 local ShopCatalog = require(Shared:WaitForChild("ShopCatalog"))
 local SkillCatalog = require(Shared:WaitForChild("SkillCatalog"))
 local StatFormula = require(Shared:WaitForChild("StatFormula"))
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 
 local LocalPlayer = Players.LocalPlayer
-local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
-local FONT_BOLD = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
-local FONT_ITALIC = Font.new(SERIF_BASE.Family, Enum.FontWeight.Regular, Enum.FontStyle.Italic)
+local FONT_BOLD = InkTheme.FONT_BOLD
+local FONT_ITALIC = InkTheme.FONT_ITALIC_REG
 
 local PilgrammedMenusController = {}
 

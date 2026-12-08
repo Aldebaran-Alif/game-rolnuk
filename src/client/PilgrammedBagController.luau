@@ -30,16 +30,16 @@ local SkillCatalog = require(Shared:WaitForChild("SkillCatalog"))
 local StatFormula = require(Shared:WaitForChild("StatFormula"))
 local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 
 local LocalPlayer = Players.LocalPlayer
 
-local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
-local SANS_BASE = Font.fromEnum(Enum.Font.BuilderSans)
-local FONT_SERIF_REG = Font.new(SERIF_BASE.Family, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
-local FONT_SERIF_BOLD = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
-local FONT_SERIF_ITALIC = Font.new(SERIF_BASE.Family, Enum.FontWeight.Regular, Enum.FontStyle.Italic)
-local FONT_SANS_REG = Font.new(SANS_BASE.Family, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
-local FONT_SANS_BOLD = Font.new(SANS_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+-- Authentic Pilgrammed slender literary RPG serif (Bodoni) across all Bag, Backpack & Tooltip text
+local FONT_SERIF_REG = InkTheme.FONT_SERIF
+local FONT_SERIF_BOLD = InkTheme.FONT_BOLD
+local FONT_SERIF_ITALIC = InkTheme.FONT_ITALIC_REG
+local FONT_SANS_REG = InkTheme.FONT_SERIF
+local FONT_SANS_BOLD = InkTheme.FONT_BOLD
 
 local COLORS = table.freeze({
 	CloudFill = Color3.fromRGB(34, 40, 46),
@@ -112,13 +112,27 @@ local internalCloseAllFn: (() -> ())? = nil
 local internalToggleBagFn: (() -> ())? = nil
 local internalToggleBackpackFn: (() -> ())? = nil
 
--- ================================================================ Reusable Visual Primitives
+-- ================================================================ Reusable Visual Primitives (9-Slice Hand-Drawn Ink!)
 local function addTextStroke(lbl: GuiObject, thickness: number, transparency: number?)
-	local st = Instance.new("UIStroke")
-	st.Color = COLORS.BorderBlack
-	st.Thickness = thickness
-	st.Transparency = transparency or 0
-	st.Parent = lbl
+	InkTheme.AddInkTextStroke(lbl, thickness, transparency)
+end
+
+local function setBtnFill(btn: TextButton, color: Color3)
+	local fill = btn:FindFirstChild("WobblyFill")
+	if fill and fill:IsA("ImageLabel") then
+		fill.ImageColor3 = color
+	else
+		btn.BackgroundColor3 = color
+	end
+end
+
+local function setBtnText(btn: TextButton, text: string)
+	local lbl = btn:FindFirstChild("Label")
+	if lbl and lbl:IsA("TextLabel") then
+		lbl.Text = text
+	else
+		btn.Text = text
+	end
 end
 
 local function makePilgrammedButton(
@@ -130,123 +144,13 @@ local function makePilgrammedButton(
 	textSize: number,
 	zIndex: number
 ): TextButton
-	local btn = Instance.new("TextButton")
-	btn.Name = name
-	btn.Size = size
-	btn.BackgroundColor3 = bg
-	btn.BorderSizePixel = 0
-	btn.AutoButtonColor = false
-	btn.FontFace = FONT_SERIF_BOLD
-	btn.TextSize = textSize
-	btn.TextColor3 = COLORS.TextMain
-	btn.Text = text
-	btn.ZIndex = zIndex
-	btn.Parent = parent
-
-	local whiteRim = Instance.new("UIStroke")
-	whiteRim.Name = "WhiteRim"
-	whiteRim.Color = COLORS.BorderWhite
-	whiteRim.Thickness = 1.7
-	whiteRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	whiteRim.Parent = btn
-
-	addTextStroke(btn, 1.5)
+	local btn = InkTheme.CreateWobblyLabeledButton(parent, name, size, bg, text, textSize, zIndex)
 	return btn
 end
 
--- Soft dark ink-cloud silhouette merged inside one CanvasGroup (zero overlap seams, zero external asset IDs!)
+-- Genuine 9-Slice hand-drawn scalloped ink-cloud + curly doodle filigree overlay
 local function buildInkCloudBackdrop(parent: Instance, bgColor: Color3, transparency: number, baseZ: number, withFiligree: boolean)
-	local holder = Instance.new("CanvasGroup")
-	holder.Name = "InkCloudLayer"
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.fromScale(0.5, 0.5)
-	holder.Size = UDim2.new(1, 56, 1, 56)
-	holder.BackgroundTransparency = 1
-	holder.GroupTransparency = transparency
-	holder.BorderSizePixel = 0
-	holder.Active = false
-	holder.ZIndex = baseZ
-	holder.Parent = parent
-
-	-- Main opaque cloud core (CanvasGroup applies unified transparency across all overlapping shapes!)
-	local core = Instance.new("Frame")
-	core.Size = UDim2.new(1, -76, 1, -76)
-	core.Position = UDim2.fromOffset(38, 38)
-	core.BackgroundColor3 = bgColor
-	core.BackgroundTransparency = 0
-	core.BorderSizePixel = 0
-	core.Active = false
-	core.ZIndex = baseZ
-	core.Parent = holder
-	local coreCorner = Instance.new("UICorner")
-	coreCorner.CornerRadius = UDim.new(0, 28)
-	coreCorner.Parent = core
-
-	-- Organic scalloped ink cloud lobes around edges (seamlessly fused via CanvasGroup!)
-	local lobeDefs: { { x: number, y: number, w: number, h: number } } = {
-		-- Top edge puffs
-		{ x = 0.08, y = 0.04, w = 0.22, h = 0.16 },
-		{ x = 0.28, y = 0.01, w = 0.24, h = 0.18 },
-		{ x = 0.50, y = 0.00, w = 0.26, h = 0.19 },
-		{ x = 0.72, y = 0.02, w = 0.22, h = 0.18 },
-		{ x = 0.86, y = 0.07, w = 0.16, h = 0.20 },
-		-- Bottom edge puffs
-		{ x = 0.10, y = 0.86, w = 0.24, h = 0.15 },
-		{ x = 0.36, y = 0.87, w = 0.26, h = 0.16 },
-		{ x = 0.64, y = 0.86, w = 0.24, h = 0.16 },
-		{ x = 0.84, y = 0.82, w = 0.18, h = 0.18 },
-		-- Left & Right side puffs
-		{ x = 0.02, y = 0.22, w = 0.12, h = 0.28 },
-		{ x = 0.02, y = 0.54, w = 0.12, h = 0.30 },
-		{ x = 0.88, y = 0.24, w = 0.12, h = 0.30 },
-		{ x = 0.87, y = 0.56, w = 0.13, h = 0.28 },
-	}
-	for idx, l in lobeDefs do
-		local puff = Instance.new("Frame")
-		puff.Name = "CloudLobe_" .. tostring(idx)
-		puff.AnchorPoint = Vector2.new(0.5, 0.5)
-		puff.Position = UDim2.fromScale(l.x + l.w * 0.5, l.y + l.h * 0.5)
-		puff.Size = UDim2.fromScale(l.w, l.h)
-		puff.BackgroundColor3 = bgColor
-		puff.BackgroundTransparency = 0
-		puff.BorderSizePixel = 0
-		puff.Active = false
-		puff.ZIndex = baseZ
-		puff.Parent = holder
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(1, 0)
-		c.Parent = puff
-	end
-
-	-- Subtle curly Pilgrammed filigree rings in the right/background area (very low alpha so text pops!)
-	if withFiligree then
-		local loops: { { x: number, y: number, sz: number } } = {
-			{ x = 0.72, y = 0.34, sz = 78 },
-			{ x = 0.81, y = 0.45, sz = 64 },
-			{ x = 0.70, y = 0.56, sz = 88 },
-			{ x = 0.82, y = 0.68, sz = 72 },
-			{ x = 0.73, y = 0.78, sz = 58 },
-		}
-		for i, lp in loops do
-			local ring = Instance.new("Frame")
-			ring.Name = "FiligreeLoop_" .. tostring(i)
-			ring.AnchorPoint = Vector2.new(0.5, 0.5)
-			ring.Position = UDim2.fromScale(lp.x, lp.y)
-			ring.Size = UDim2.fromOffset(lp.sz, lp.sz)
-			ring.BackgroundTransparency = 1
-			ring.Active = false
-			ring.ZIndex = baseZ + 1
-			ring.Parent = holder
-			local rc = Instance.new("UICorner")
-			rc.CornerRadius = UDim.new(1, 0)
-			rc.Parent = ring
-			local rs = Instance.new("UIStroke")
-			rs.Color = Color3.fromRGB(165, 178, 192)
-			rs.Thickness = 4
-			rs.Transparency = 0.86
-			rs.Parent = ring
-		end
-	end
+	InkTheme.CreateInkCloudBackdrop(parent, bgColor, transparency, baseZ, withFiligree, 0.84)
 end
 
 -- Crisp procedural vector silhouettes for Bag cards (100% font-independent, zero [X] missing glyphs!)
@@ -362,75 +266,22 @@ local function renderBagVectorIcon(card: Instance, itemId: string, tint: Color3,
 end
 
 local function makeRedCloseButton(parent: Instance, pos: UDim2, zIndex: number): TextButton
-	local btn = Instance.new("TextButton")
-	btn.Name = "CloseCircleBtn"
-	btn.AnchorPoint = Vector2.new(0.5, 0.5)
-	btn.Position = pos
-	btn.Size = UDim2.fromOffset(44, 44)
-	btn.BackgroundColor3 = COLORS.CloseCoral
-	btn.BorderSizePixel = 0
-	btn.AutoButtonColor = false
-	btn.FontFace = FONT_SERIF_BOLD
-	btn.TextSize = 24
-	btn.TextColor3 = COLORS.BorderBlack
-	btn.Text = "X"
-	btn.ZIndex = zIndex
-	btn.Parent = parent
-
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(1, 0)
-	c.Parent = btn
-
-	local rim = Instance.new("UIStroke")
-	rim.Color = COLORS.BorderBlack
-	rim.Thickness = 2.8
-	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rim.Parent = btn
-
-	local scale = Instance.new("UIScale")
-	scale.Scale = 1
-	scale.Parent = btn
-
-	local popIn = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	local popOut = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	btn.MouseEnter:Connect(function()
-		if not GuiService.ReducedMotionEnabled then
-			TweenService:Create(scale, popIn, { Scale = 1.10 }):Play()
-		end
-	end)
-	btn.MouseLeave:Connect(function()
-		if not GuiService.ReducedMotionEnabled then
-			TweenService:Create(scale, popOut, { Scale = 1.0 }):Play()
-		end
-	end)
-	return btn
+	return InkTheme.CreateSketchCloseButton(parent, pos, 46, zIndex)
 end
 
--- Pilgrammed dark square item card with crisp white inner border & black outer frame
-local function makeItemSquareCard(parent: Instance, name: string, layoutOrder: number, zIndex: number): (TextButton, UIStroke, UIScale)
-	local card = Instance.new("TextButton")
-	card.Name = name
+-- Genuine 9-Slice hand-drawn wobbly ink square item card (with white inner ink rim & black sketch outline!)
+local function makeItemSquareCard(parent: Instance, name: string, layoutOrder: number, zIndex: number): (TextButton, ImageLabel, ImageLabel, UIScale)
+	local card, fillImg, borderImg, sc = InkTheme.CreateWobblyCardButton(
+		parent,
+		name,
+		UDim2.fromOffset(92, 92),
+		COLORS.CardBg,
+		COLORS.BorderWhite,
+		zIndex,
+		0.48
+	)
 	card.LayoutOrder = layoutOrder
-	card.BackgroundColor3 = COLORS.CardBg
-	card.BorderSizePixel = 2
-	card.BorderColor3 = COLORS.BorderBlack
-	card.AutoButtonColor = false
-	card.Text = ""
-	card.ZIndex = zIndex
-	card.Parent = parent
-
-	local rim = Instance.new("UIStroke")
-	rim.Name = "CardRim"
-	rim.Color = COLORS.BorderWhite
-	rim.Thickness = 2.0
-	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rim.Parent = card
-
-	local sc = Instance.new("UIScale")
-	sc.Scale = 1
-	sc.Parent = card
-
-	return card, rim, sc
+	return card, fillImg, borderImg, sc
 end
 
 -- ================================================================ Public API
@@ -577,77 +428,15 @@ function PilgrammedBagController.Start(
 	tipRoot.Name = "WeaponTooltipCard"
 	tipRoot.Size = UDim2.fromOffset(296, 294)
 	tipRoot.Position = UDim2.fromOffset(-999, -999)
-	tipRoot.BackgroundColor3 = COLORS.TooltipBlack
-	tipRoot.BackgroundTransparency = 0.02
+	tipRoot.BackgroundTransparency = 1
 	tipRoot.BorderSizePixel = 0
 	tipRoot.Visible = false
 	tipRoot.Active = false
 	tipRoot.ZIndex = 10
 	tipRoot.Parent = tipGui
 
-	local tipCorner = Instance.new("UICorner")
-	tipCorner.CornerRadius = UDim.new(0, 14)
-	tipCorner.Parent = tipRoot
-
-	-- Scalloped outer black ink puffs to match Pilgrammed's ragged hand-drawn tooltip silhouette
-	local tipPuffs: { { x: number, y: number, w: number, h: number } } = {
-		{ x = 0.16, y = -0.02, w = 0.34, h = 0.14 },
-		{ x = 0.50, y = -0.03, w = 0.38, h = 0.15 },
-		{ x = 0.84, y = -0.02, w = 0.34, h = 0.14 },
-		{ x = 0.18, y = 1.02, w = 0.36, h = 0.14 },
-		{ x = 0.52, y = 1.03, w = 0.40, h = 0.15 },
-		{ x = 0.84, y = 1.02, w = 0.34, h = 0.14 },
-		{ x = -0.02, y = 0.25, w = 0.12, h = 0.36 },
-		{ x = -0.02, y = 0.72, w = 0.12, h = 0.38 },
-		{ x = 1.02, y = 0.28, w = 0.12, h = 0.36 },
-		{ x = 1.02, y = 0.74, w = 0.12, h = 0.38 },
-	}
-	for idx, pf in tipPuffs do
-		local p = Instance.new("Frame")
-		p.Name = "InkPuff_" .. tostring(idx)
-		p.AnchorPoint = Vector2.new(0.5, 0.5)
-		p.Position = UDim2.fromScale(pf.x, pf.y)
-		p.Size = UDim2.fromScale(pf.w, pf.h)
-		p.BackgroundColor3 = COLORS.TooltipBlack
-		p.BackgroundTransparency = 0.03
-		p.BorderSizePixel = 0
-		p.Active = false
-		p.ZIndex = 9
-		p.Parent = tipRoot
-		local pc = Instance.new("UICorner")
-		pc.CornerRadius = UDim.new(1, 0)
-		pc.Parent = p
-	end
-
-	-- Subtle dark curly filigree swirls inside the black tooltip (exact Screenshot 3 texture!)
-	local tipSwirls: { { x: number, y: number, sz: number } } = {
-		{ x = 0.18, y = 0.26, sz = 46 },
-		{ x = 0.36, y = 0.44, sz = 54 },
-		{ x = 0.66, y = 0.40, sz = 58 },
-		{ x = 0.84, y = 0.56, sz = 48 },
-		{ x = 0.26, y = 0.72, sz = 56 },
-		{ x = 0.58, y = 0.76, sz = 62 },
-		{ x = 0.80, y = 0.84, sz = 44 },
-	}
-	for idx, sw in tipSwirls do
-		local ring = Instance.new("Frame")
-		ring.Name = "TipSwirl_" .. tostring(idx)
-		ring.AnchorPoint = Vector2.new(0.5, 0.5)
-		ring.Position = UDim2.fromScale(sw.x, sw.y)
-		ring.Size = UDim2.fromOffset(sw.sz, sw.sz)
-		ring.BackgroundTransparency = 1
-		ring.Active = false
-		ring.ZIndex = 11
-		ring.Parent = tipRoot
-		local rc = Instance.new("UICorner")
-		rc.CornerRadius = UDim.new(1, 0)
-		rc.Parent = ring
-		local rs = Instance.new("UIStroke")
-		rs.Color = COLORS.FiligreeInk
-		rs.Thickness = 2.6
-		rs.Transparency = 0.32
-		rs.Parent = ring
-	end
+	-- Genuine 9-Slice hand-drawn ragged jet-black dry-brush tooltip card with charcoal filigree vines!
+	InkTheme.CreateTooltipInkBackdrop(tipRoot, 10)
 
 	-- Tooltip Text Elements (faithful to Screenshot 3: Title -> Icon|Scaling -> Lore -> Big 2x2 Stats -> Footer)
 	local tipTitle = Instance.new("TextLabel")
@@ -1038,15 +827,8 @@ function PilgrammedBagController.Start(
 	bagTitle.Parent = bagWin
 	addTextStroke(bagTitle, 2.2)
 
-	-- Crisp white horizontal divider beneath header (Screenshot 1 signature!)
-	local bagHLine = Instance.new("Frame")
-	bagHLine.Name = "HeaderDivider"
-	bagHLine.Position = UDim2.fromOffset(24, 62)
-	bagHLine.Size = UDim2.new(0.84, 0, 0, 2)
-	bagHLine.BackgroundColor3 = COLORS.BorderWhite
-	bagHLine.BorderSizePixel = 0
-	bagHLine.ZIndex = 6
-	bagHLine.Parent = bagWin
+	-- Hand-drawn wavy white ink horizontal divider beneath header (Screenshot 1 signature!)
+	InkTheme.CreateSketchDivider(bagWin, UDim2.fromOffset(22, 58), UDim2.new(0.84, 0, 0, 10), 6)
 
 	-- Right edge close button + Sort By + Name + Descending + Search column
 	local bagCloseBtn = makeRedCloseButton(bagWin, UDim2.new(0.92, 0, 0, 22), 8)
@@ -1069,26 +851,8 @@ function PilgrammedBagController.Start(
 	local bagSortDirBtn = makePilgrammedButton(bagWin, "BagSortDir", UDim2.fromOffset(104, 30), COLORS.CardBg, "Ascending", 13, 6)
 	bagSortDirBtn.Position = UDim2.new(0.86, 6, 0, 118)
 
-	local bagSearchBox = Instance.new("TextBox")
-	bagSearchBox.Name = "BagSearchBox"
-	bagSearchBox.Position = UDim2.new(0.86, 4, 0, 158)
-	bagSearchBox.Size = UDim2.fromOffset(108, 32)
-	bagSearchBox.BackgroundColor3 = COLORS.SearchBg
-	bagSearchBox.BorderSizePixel = 0
-	bagSearchBox.ClearTextOnFocus = false
-	bagSearchBox.FontFace = FONT_SERIF_REG
-	bagSearchBox.TextSize = 14
-	bagSearchBox.TextColor3 = COLORS.TextMain
-	bagSearchBox.PlaceholderColor3 = Color3.fromRGB(162, 166, 178)
-	bagSearchBox.PlaceholderText = "Search"
-	bagSearchBox.Text = ""
-	bagSearchBox.ZIndex = 6
-	bagSearchBox.Parent = bagWin
-	local bsRim = Instance.new("UIStroke")
-	bsRim.Color = Color3.fromRGB(78, 82, 92)
-	bsRim.Thickness = 1.2
-	bsRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	bsRim.Parent = bagSearchBox
+	local bagSearchHolder, bagSearchBox = InkTheme.CreateBrushSearchBox(bagWin, "BagSearchBox", UDim2.fromOffset(112, 34), "Search", 6)
+	bagSearchHolder.Position = UDim2.new(0.86, 2, 0, 158)
 
 	-- Left 5-column scrollable grid
 	local bagScroll = Instance.new("ScrollingFrame")
@@ -1245,27 +1009,9 @@ function PilgrammedBagController.Start(
 	wepTitle.Parent = wepWin
 	addTextStroke(wepTitle, 2.4)
 
-	local wepSearchBox = Instance.new("TextBox")
-	wepSearchBox.Name = "WepSearchBox"
-	wepSearchBox.AnchorPoint = Vector2.new(1, 0)
-	wepSearchBox.Position = UDim2.new(1, -66, 0, 14)
-	wepSearchBox.Size = UDim2.fromOffset(188, 34)
-	wepSearchBox.BackgroundColor3 = COLORS.SearchBg
-	wepSearchBox.BorderSizePixel = 0
-	wepSearchBox.ClearTextOnFocus = false
-	wepSearchBox.FontFace = FONT_SERIF_REG
-	wepSearchBox.TextSize = 15
-	wepSearchBox.TextColor3 = COLORS.TextMain
-	wepSearchBox.PlaceholderColor3 = Color3.fromRGB(162, 166, 178)
-	wepSearchBox.PlaceholderText = "Search"
-	wepSearchBox.Text = ""
-	wepSearchBox.ZIndex = 6
-	wepSearchBox.Parent = wepWin
-	local wsRim = Instance.new("UIStroke")
-	wsRim.Color = Color3.fromRGB(76, 80, 92)
-	wsRim.Thickness = 1.2
-	wsRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	wsRim.Parent = wepSearchBox
+	local wepSearchHolder, wepSearchBox = InkTheme.CreateBrushSearchBox(wepWin, "WepSearchBox", UDim2.fromOffset(192, 36), "Search", 6)
+	wepSearchHolder.AnchorPoint = Vector2.new(1, 0)
+	wepSearchHolder.Position = UDim2.new(1, -66, 0, 14)
 
 	local wepCloseBtn = makeRedCloseButton(wepWin, UDim2.new(1, -24, 0, 30), 8)
 
@@ -1279,21 +1025,19 @@ function PilgrammedBagController.Start(
 	local openBagShortcutBtn = makePilgrammedButton(wepWin, "MaterialsBagBtn", UDim2.fromOffset(92, 36), COLORS.TabMaterialsOff, "Materials", 13, 6)
 	openBagShortcutBtn.Position = UDim2.fromOffset(14, 164)
 
-	-- Collapsible Loadout Drawer (shown when View Loadout is toggled ON!)
-	local loadoutDrawer = Instance.new("Frame")
-	loadoutDrawer.Name = "LoadoutDrawer"
+	-- Collapsible Loadout Drawer (hand-drawn 9-Slice wobbly ink frame!)
+	local loadoutDrawer = InkTheme.CreateWobblyFrame(
+		wepWin,
+		"LoadoutDrawer",
+		UDim2.new(1, -138, 0, 86),
+		Color3.fromRGB(16, 17, 22),
+		0.04,
+		COLORS.BorderWhite,
+		6,
+		0.50
+	)
 	loadoutDrawer.Position = UDim2.fromOffset(118, 62)
-	loadoutDrawer.Size = UDim2.new(1, -138, 0, 86)
-	loadoutDrawer.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
-	loadoutDrawer.BorderSizePixel = 0
 	loadoutDrawer.Visible = false
-	loadoutDrawer.ZIndex = 6
-	loadoutDrawer.Parent = wepWin
-	local ldRim = Instance.new("UIStroke")
-	ldRim.Color = COLORS.BorderWhite
-	ldRim.Thickness = 1.6
-	ldRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	ldRim.Parent = loadoutDrawer
 
 	local loadoutSlotsRow = Instance.new("Frame")
 	loadoutSlotsRow.Position = UDim2.fromOffset(8, 6)
@@ -1515,10 +1259,10 @@ function PilgrammedBagController.Start(
 
 		local isMat = (bagTab == "Materials")
 		bagTitle.Text = if isMat then "Materials" else "Key Items"
-		tabMaterialsBtn.BackgroundColor3 = if isMat then COLORS.TabMaterialsOn else COLORS.TabMaterialsOff
-		tabKeyItemsBtn.BackgroundColor3 = if isMat then COLORS.TabKeyOff else COLORS.TabKeyOn
-		bagSortKeyBtn.Text = bagSortKey
-		bagSortDirBtn.Text = if bagDescending then "Descending" else "Ascending"
+		setBtnFill(tabMaterialsBtn, if isMat then COLORS.TabMaterialsOn else COLORS.TabMaterialsOff)
+		setBtnFill(tabKeyItemsBtn, if isMat then COLORS.TabKeyOff else COLORS.TabKeyOn)
+		setBtnText(bagSortKeyBtn, bagSortKey)
+		setBtnText(bagSortDirBtn, if bagDescending then "Descending" else "Ascending")
 
 		local entries = buildBagEntries()
 		local selectedEntry: BagItemEntry? = nil
@@ -1538,9 +1282,9 @@ function PilgrammedBagController.Start(
 
 		for idx, item in entries do
 			local isSel = (selectedEntry ~= nil and selectedEntry.id == item.id)
-			local card, rim, sc = makeItemSquareCard(bagScroll, "BagItem_" .. item.id, idx, 6)
-			card.BackgroundColor3 = if isSel then COLORS.CardSelected else COLORS.CardBg
-			rim.Color = if isSel then COLORS.BorderGold else COLORS.BorderWhite
+			local card, fillImg, borderImg, sc = makeItemSquareCard(bagScroll, "BagItem_" .. item.id, idx, 6)
+			fillImg.ImageColor3 = if isSel then COLORS.CardSelected else COLORS.CardBg
+			borderImg.ImageColor3 = if isSel then COLORS.BorderGold else COLORS.BorderWhite
 
 			-- Subtle centered vector silhouette icon behind text (like Pilgrammed Materials icons!)
 			renderBagVectorIcon(card, item.id, item.iconTint, item.count > 0)
@@ -1575,14 +1319,14 @@ function PilgrammedBagController.Start(
 
 			card.MouseEnter:Connect(function()
 				if not isSel then
-					card.BackgroundColor3 = COLORS.CardHover
+					fillImg.ImageColor3 = COLORS.CardHover
 				end
 				if not GuiService.ReducedMotionEnabled then
 					TweenService:Create(sc, popIn, { Scale = 1.04 }):Play()
 				end
 			end)
 			card.MouseLeave:Connect(function()
-				card.BackgroundColor3 = if isSel then COLORS.CardSelected else COLORS.CardBg
+				fillImg.ImageColor3 = if isSel then COLORS.CardSelected else COLORS.CardBg
 				if not GuiService.ReducedMotionEnabled then
 					TweenService:Create(sc, popOut, { Scale = 1.0 }):Play()
 				end
@@ -1600,7 +1344,7 @@ function PilgrammedBagController.Start(
 			detailSub.Text = selectedEntry.subNote
 			if selectedEntry.actionLabel and selectedEntry.onAction then
 				detailActionBtn.Visible = true
-				detailActionBtn.Text = selectedEntry.actionLabel
+				setBtnText(detailActionBtn, selectedEntry.actionLabel)
 				currentDetailAction = selectedEntry.onAction
 			else
 				detailActionBtn.Visible = false
@@ -1661,25 +1405,31 @@ function PilgrammedBagController.Start(
 
 		for idx, sd in slots do
 			local gd = if sd.itemId then EquipmentCatalog.Get(sd.itemId) else nil
-			local b = Instance.new("TextButton")
-			b.Name = "LoadoutSlot_" .. tostring(idx)
+			local b = InkTheme.CreateWobblyCardButton(
+				loadoutSlotsRow,
+				"LoadoutSlot_" .. tostring(idx),
+				UDim2.fromOffset(152, 46),
+				if gd then Color3.fromRGB(32, 42, 56) else COLORS.CardBg,
+				if gd then gd.rarityColor else Color3.fromRGB(122, 126, 140),
+				7,
+				0.42
+			)
 			b.LayoutOrder = idx
-			b.Size = UDim2.fromOffset(152, 46)
-			b.BackgroundColor3 = if gd then Color3.fromRGB(32, 42, 56) else COLORS.CardBg
-			b.BorderSizePixel = 0
-			b.AutoButtonColor = false
-			b.FontFace = FONT_SERIF_BOLD
-			b.TextSize = 12
-			b.TextWrapped = true
-			b.TextColor3 = if gd then gd.rarityColor else COLORS.TextMuted
-			b.Text = sd.label .. "\n" .. (if gd then gd.name else "(Empty)")
-			b.ZIndex = 7
-			b.Parent = loadoutSlotsRow
-			local rim = Instance.new("UIStroke")
-			rim.Color = if gd then gd.rarityColor else Color3.fromRGB(92, 96, 110)
-			rim.Thickness = 1.4
-			rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-			rim.Parent = b
+
+			local bLbl = Instance.new("TextLabel")
+			bLbl.Size = UDim2.new(1, -8, 1, -4)
+			bLbl.Position = UDim2.fromOffset(4, 2)
+			bLbl.BackgroundTransparency = 1
+			bLbl.FontFace = FONT_SERIF_BOLD
+			bLbl.TextSize = 12
+			bLbl.TextWrapped = true
+			bLbl.TextColor3 = if gd then gd.rarityColor else COLORS.TextMuted
+			bLbl.Text = sd.label .. "\n" .. (if gd then gd.name else "(Empty)")
+			bLbl.Active = false
+			bLbl.ZIndex = 9
+			bLbl.Parent = b
+			addTextStroke(bLbl, 1.3)
+
 			if gd then
 				local gid = gd.id
 				b.MouseEnter:Connect(function()
@@ -1712,11 +1462,11 @@ function PilgrammedBagController.Start(
 		hideTooltip()
 		clearGridChildren(wepScroll)
 
-		wepSortKeyBtn.Text = wepSortKey
-		wepSortDirBtn.Text = if wepDescending then "Descending" else "Ascending"
-		lockModeBtn.Text = if lockModeEnabled then "Locking" else "Unlocked"
-		lockModeBtn.BackgroundColor3 = if lockModeEnabled then COLORS.LockActive else COLORS.LockMaroon
-		viewLoadoutBtn.BackgroundColor3 = if showLoadoutDrawer then COLORS.LoadoutActive else COLORS.LoadoutOlive
+		setBtnText(wepSortKeyBtn, wepSortKey)
+		setBtnText(wepSortDirBtn, if wepDescending then "Descending" else "Ascending")
+		setBtnText(lockModeBtn, if lockModeEnabled then "Locking" else "Unlocked")
+		setBtnFill(lockModeBtn, if lockModeEnabled then COLORS.LockActive else COLORS.LockMaroon)
+		setBtnFill(viewLoadoutBtn, if showLoadoutDrawer then COLORS.LoadoutActive else COLORS.LoadoutOlive)
 
 		local stats = computeLivePlayerStats()
 		loadoutDrawer.Visible = showLoadoutDrawer
@@ -1837,10 +1587,10 @@ function PilgrammedBagController.Start(
 		local popOut = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 		for idx, entry in entries do
-			local card, rim, sc = makeItemSquareCard(wepScroll, "BP_" .. entry.id, idx, 6)
+			local card, fillImg, borderImg, sc = makeItemSquareCard(wepScroll, "BP_" .. entry.id, idx, 6)
 			local isLocked = lockedWeapons[entry.id] == true
-			card.BackgroundColor3 = if entry.equipped then COLORS.CardSelected else COLORS.CardBg
-			rim.Color = if entry.equipped then COLORS.BorderWhite else COLORS.BorderWhite
+			fillImg.ImageColor3 = if entry.equipped then COLORS.CardSelected else COLORS.CardBg
+			borderImg.ImageColor3 = COLORS.BorderWhite
 
 			-- Centered rarity-colored serif weapon name (exact Screenshot 2 typography!)
 			local nameLbl = Instance.new("TextLabel")
@@ -1910,8 +1660,8 @@ function PilgrammedBagController.Start(
 
 			-- Hover -> Floating Black Ink Pilgrammed Weapon / Gear Tooltip (Screenshot 3!)
 			card.MouseEnter:Connect(function()
-				card.BackgroundColor3 = COLORS.CardHover
-				rim.Color = COLORS.BorderGold
+				fillImg.ImageColor3 = COLORS.CardHover
+				borderImg.ImageColor3 = COLORS.BorderGold
 				if not GuiService.ReducedMotionEnabled then
 					TweenService:Create(sc, popIn, { Scale = 1.05 }):Play()
 				end
@@ -1922,8 +1672,8 @@ function PilgrammedBagController.Start(
 				end
 			end)
 			card.MouseLeave:Connect(function()
-				card.BackgroundColor3 = if entry.equipped then COLORS.CardSelected else COLORS.CardBg
-				rim.Color = COLORS.BorderWhite
+				fillImg.ImageColor3 = if entry.equipped then COLORS.CardSelected else COLORS.CardBg
+				borderImg.ImageColor3 = COLORS.BorderWhite
 				if not GuiService.ReducedMotionEnabled then
 					TweenService:Create(sc, popOut, { Scale = 1.0 }):Play()
 				end

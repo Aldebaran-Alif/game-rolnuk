@@ -41,7 +41,7 @@ local TIMBER_LIGHT = Color3.fromRGB(164, 118, 74)
 local SIGN_WOOD = Color3.fromRGB(128, 76, 46)
 local ROOF_TERRACOTTA = Color3.fromRGB(166, 78, 56)
 local ROOF_SLATE = Color3.fromRGB(64, 76, 96)
-local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Merriweather).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Bodoni).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
 local function makePart(
 	parent: Instance,

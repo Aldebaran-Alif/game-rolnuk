@@ -15,10 +15,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+
 local LocalPlayer = Players.LocalPlayer
-local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
-local PILGRAMMED_FONT = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
-local PILGRAMMED_ITALIC = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Italic)
+local PILGRAMMED_FONT = InkTheme.FONT_BOLD
+local PILGRAMMED_SERIF = InkTheme.FONT_SERIF
+local PILGRAMMED_ITALIC = InkTheme.FONT_ITALIC
 
 local QuestHudController = {}
 
@@ -58,17 +60,20 @@ function QuestHudController.Start()
 	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	gui.Parent = playerGui
 
-	-- 1. Compact Pilgrammed Quest Tracker (Top-Right safe area)
-	local tracker = Instance.new("Frame")
-	tracker.Name = "QuestTracker"
+	-- 1. Hand-Drawn Pilgrammed Quest Tracker Scroll (Top-Right safe area, 9-Slice wobbly ink border)
+	local tracker, _tFill, _tBord = InkTheme.CreateWobblyFrame(
+		gui,
+		"QuestTracker",
+		UDim2.fromOffset(252, 86),
+		Color3.fromRGB(16, 14, 20),
+		0.14,
+		Color3.fromRGB(238, 214, 146),
+		4,
+		0.50
+	)
 	tracker.AnchorPoint = Vector2.new(1, 0)
-	tracker.Position = UDim2.new(1, -14, 0, 14)
-	tracker.Size = UDim2.fromOffset(236, 74)
-	tracker.BackgroundColor3 = Color3.fromRGB(16, 14, 20)
-	tracker.BackgroundTransparency = 0.16
-	tracker.BorderSizePixel = 0
+	tracker.Position = UDim2.new(1, -16, 0, 14)
 	tracker.Active = false
-	tracker.Parent = gui
 
 	local trackerScale = Instance.new("UIScale")
 	trackerScale.Scale = 1
@@ -77,7 +82,7 @@ function QuestHudController.Start()
 		local cam = workspace.CurrentCamera
 		if cam then
 			local userScale = math.clamp((LocalPlayer:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.40)
-			trackerScale.Scale = math.clamp((cam.ViewportSize.Y / 1080) * userScale, 0.68, 1.38)
+			trackerScale.Scale = math.clamp((cam.ViewportSize.Y / 1080) * userScale, 0.70, 1.38)
 		end
 	end
 	updateTrackerScale()
@@ -87,141 +92,127 @@ function QuestHudController.Start()
 		qCam:GetPropertyChangedSignal("ViewportSize"):Connect(updateTrackerScale)
 	end
 
-	local tRim = Instance.new("UIStroke")
-	tRim.Color = Color3.fromRGB(224, 204, 142)
-	tRim.Thickness = 1.6
-	tRim.Transparency = 0.16
-	tRim.Parent = tracker
-
 	local tTitle = Instance.new("TextLabel")
-	tTitle.Position = UDim2.fromOffset(10, 6)
-	tTitle.Size = UDim2.new(1, -20, 0, 20)
+	tTitle.Position = UDim2.fromOffset(12, 7)
+	tTitle.Size = UDim2.new(1, -24, 0, 22)
 	tTitle.BackgroundTransparency = 1
 	tTitle.FontFace = PILGRAMMED_FONT
-	tTitle.TextSize = 14
+	tTitle.TextSize = 16
 	tTitle.TextXAlignment = Enum.TextXAlignment.Left
 	tTitle.TextColor3 = Color3.fromRGB(255, 226, 118)
 	tTitle.Text = "Quest: Bandit Trouble"
 	tTitle.Active = false
+	tTitle.ZIndex = 6
 	tTitle.Parent = tracker
+	InkTheme.AddInkTextStroke(tTitle, 1.6)
+
+	InkTheme.CreateSketchDivider(tracker, UDim2.fromOffset(10, 27), UDim2.new(1, -20, 0, 8), 6)
 
 	local tObj = Instance.new("TextLabel")
-	tObj.Position = UDim2.fromOffset(10, 26)
-	tObj.Size = UDim2.new(1, -20, 0, 18)
+	tObj.Position = UDim2.fromOffset(12, 35)
+	tObj.Size = UDim2.new(1, -24, 0, 20)
 	tObj.BackgroundTransparency = 1
-	tObj.FontFace = PILGRAMMED_FONT
-	tObj.TextSize = 12
+	tObj.FontFace = PILGRAMMED_SERIF
+	tObj.TextSize = 14
 	tObj.TextXAlignment = Enum.TextXAlignment.Left
-	tObj.TextColor3 = Color3.fromRGB(238, 240, 246)
+	tObj.TextColor3 = Color3.fromRGB(242, 240, 236)
 	tObj.Text = "Talk to Captain Bram"
 	tObj.Active = false
+	tObj.ZIndex = 6
 	tObj.Parent = tracker
+	InkTheme.AddInkTextStroke(tObj, 1.4)
 
-	local barBg = Instance.new("Frame")
-	barBg.Position = UDim2.fromOffset(10, 50)
-	barBg.Size = UDim2.new(1, -20, 0, 14)
-	barBg.BackgroundColor3 = Color3.fromRGB(28, 24, 34)
-	barBg.BorderSizePixel = 0
+	local barBg, _bFill, _bBord = InkTheme.CreateWobblyFrame(
+		tracker,
+		"QuestProgressBar",
+		UDim2.new(1, -24, 0, 16),
+		Color3.fromRGB(24, 20, 30),
+		0.05,
+		Color3.fromRGB(224, 218, 208),
+		6,
+		0.28
+	)
+	barBg.Position = UDim2.fromOffset(12, 59)
 	barBg.Active = false
-	barBg.Parent = tracker
-
-	local barRim = Instance.new("UIStroke")
-	barRim.Color = Color3.new(0, 0, 0)
-	barRim.Thickness = 1.3
-	barRim.Parent = barBg
 
 	local barFill = Instance.new("Frame")
-	barFill.Size = UDim2.fromScale(0, 1)
+	barFill.Position = UDim2.fromOffset(2, 2)
+	barFill.Size = UDim2.new(0, 0, 1, -4)
 	barFill.BackgroundColor3 = Color3.fromRGB(246, 198, 72)
 	barFill.BorderSizePixel = 0
 	barFill.Active = false
+	barFill.ZIndex = 6
 	barFill.Parent = barBg
 
 	local barText = Instance.new("TextLabel")
 	barText.Size = UDim2.fromScale(1, 1)
 	barText.BackgroundTransparency = 1
 	barText.FontFace = PILGRAMMED_FONT
-	barText.TextSize = 10
+	barText.TextSize = 12
 	barText.TextColor3 = Color3.new(1, 1, 1)
 	barText.Text = "0 / 5"
-	barText.ZIndex = 2
+	barText.ZIndex = 8
 	barText.Active = false
 	barText.Parent = barBg
+	InkTheme.AddInkTextStroke(barText, 1.4)
 
-	local bStroke = Instance.new("UIStroke")
-	bStroke.Color = Color3.new(0, 0, 0)
-	bStroke.Thickness = 1.2
-	bStroke.Parent = barText
-
-	-- 2. Pilgrammed Ink-Cloud NPC Dialogue Modal (#0E0D10, italicized serif speaker, crisp choices)
+	-- 2. Authentic Pilgrammed Hand-Drawn Ink-Cloud NPC Dialogue Modal (painted cloud + filigree + wobbly choices!)
 	local dlgFrame = Instance.new("Frame")
 	dlgFrame.Name = "DialogueBox"
 	dlgFrame.AnchorPoint = Vector2.new(0.5, 1)
-	dlgFrame.Position = UDim2.new(0.5, 0, 1, -138)
-	dlgFrame.Size = UDim2.fromOffset(560, 186)
-	dlgFrame.BackgroundColor3 = Color3.fromRGB(14, 13, 16)
-	dlgFrame.BackgroundTransparency = 0.04
+	dlgFrame.Position = UDim2.new(0.5, 0, 1, -134)
+	dlgFrame.Size = UDim2.fromOffset(600, 204)
+	dlgFrame.BackgroundTransparency = 1
 	dlgFrame.BorderSizePixel = 0
 	dlgFrame.Visible = false
 	dlgFrame.ZIndex = 12
 	dlgFrame.Parent = gui
 
-	local dRim = Instance.new("UIStroke")
-	dRim.Color = Color3.fromRGB(238, 236, 242)
-	dRim.Thickness = 2.0
-	dRim.Parent = dlgFrame
-
-	local innerInk = Instance.new("Frame")
-	innerInk.Position = UDim2.fromOffset(4, 4)
-	innerInk.Size = UDim2.new(1, -8, 1, -8)
-	innerInk.BackgroundTransparency = 1
-	innerInk.Active = false
-	innerInk.ZIndex = 12
-	innerInk.Parent = dlgFrame
-	local innerRim = Instance.new("UIStroke")
-	innerRim.Color = Color3.fromRGB(82, 76, 94)
-	innerRim.Thickness = 1.1
-	innerRim.Parent = innerInk
+	InkTheme.CreateInkCloudBackdrop(dlgFrame, Color3.fromRGB(13, 12, 16), 0.08, 12, true, 0.84)
 
 	local speakerLbl = Instance.new("TextLabel")
-	speakerLbl.Position = UDim2.fromOffset(16, 10)
-	speakerLbl.Size = UDim2.new(1, -32, 0, 24)
+	speakerLbl.Position = UDim2.fromOffset(26, 10)
+	speakerLbl.Size = UDim2.new(1, -52, 0, 28)
 	speakerLbl.BackgroundTransparency = 1
 	speakerLbl.FontFace = PILGRAMMED_ITALIC
-	speakerLbl.TextSize = 17
+	speakerLbl.TextSize = 22
 	speakerLbl.TextXAlignment = Enum.TextXAlignment.Left
-	speakerLbl.TextColor3 = Color3.fromRGB(255, 226, 124)
+	speakerLbl.TextColor3 = Color3.fromRGB(255, 228, 128)
 	speakerLbl.Text = "Elder-ton"
-	speakerLbl.ZIndex = 13
+	speakerLbl.ZIndex = 15
 	speakerLbl.Parent = dlgFrame
+	InkTheme.AddInkTextStroke(speakerLbl, 2.0)
+
+	InkTheme.CreateSketchDivider(dlgFrame, UDim2.fromOffset(22, 38), UDim2.new(1, -44, 0, 10), 15)
 
 	local bodyBtn = Instance.new("TextButton")
-	bodyBtn.Position = UDim2.fromOffset(14, 36)
-	bodyBtn.Size = UDim2.new(1, -28, 0, 60)
+	bodyBtn.Position = UDim2.fromOffset(26, 50)
+	bodyBtn.Size = UDim2.new(1, -52, 0, 66)
 	bodyBtn.BackgroundTransparency = 1
-	bodyBtn.FontFace = PILGRAMMED_FONT
-	bodyBtn.TextSize = 14
+	bodyBtn.FontFace = PILGRAMMED_SERIF
+	bodyBtn.TextSize = 17
 	bodyBtn.TextXAlignment = Enum.TextXAlignment.Left
 	bodyBtn.TextYAlignment = Enum.TextYAlignment.Top
 	bodyBtn.TextWrapped = true
-	bodyBtn.TextColor3 = Color3.fromRGB(242, 244, 250)
+	bodyBtn.TextColor3 = Color3.fromRGB(246, 244, 238)
 	bodyBtn.Text = ""
 	bodyBtn.AutoButtonColor = false
-	bodyBtn.ZIndex = 13
+	bodyBtn.ZIndex = 15
 	bodyBtn.Parent = dlgFrame
+	InkTheme.AddInkTextStroke(bodyBtn, 1.5)
 
 	local choicesBox = Instance.new("Frame")
-	choicesBox.Position = UDim2.fromOffset(14, 102)
-	choicesBox.Size = UDim2.new(1, -28, 0, 64)
+	choicesBox.Position = UDim2.fromOffset(26, 124)
+	choicesBox.Size = UDim2.new(1, -52, 0, 56)
 	choicesBox.BackgroundTransparency = 1
-	choicesBox.ZIndex = 13
+	choicesBox.ZIndex = 15
 	choicesBox.Parent = dlgFrame
 
 	local cLayout = Instance.new("UIListLayout")
 	cLayout.FillDirection = Enum.FillDirection.Horizontal
 	cLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	cLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	cLayout.Padding = UDim.new(0, 10)
+	cLayout.Padding = UDim.new(0, 12)
 	cLayout.Parent = choicesBox
 
 	-- Typewriter state (MaxVisibleGraphemes, tap-to-finish before choosing)
@@ -263,27 +254,31 @@ function QuestHudController.Start()
 
 		local choices = screenData.choices :: { { id: string, label: string } }?
 		if choices then
-			local btnW = if #choices == 1 then 340 else 258
+			local btnW = if #choices == 1 then 352 else 264
 			for idx, c in choices do
-				local btn = Instance.new("TextButton")
+				local fillCol = if idx == 1 then Color3.fromRGB(48, 72, 46) else Color3.fromRGB(30, 29, 40)
+				local rimCol = if idx == 1 then Color3.fromRGB(178, 244, 158) else Color3.fromRGB(238, 236, 230)
+				local btn, fillImg, rimImg = InkTheme.CreateWobblyLabeledButton(
+					choicesBox,
+					"Choice_" .. tostring(idx),
+					UDim2.fromOffset(btnW, 46),
+					fillCol,
+					c.label,
+					16,
+					16
+				)
 				btn.LayoutOrder = idx
-				btn.Size = UDim2.fromOffset(btnW, 44)
-				btn.BackgroundColor3 = if idx == 1 then Color3.fromRGB(40, 58, 42) else Color3.fromRGB(30, 28, 40)
-				btn.BorderSizePixel = 0
-				btn.FontFace = PILGRAMMED_FONT
-				btn.TextSize = 13
-				btn.TextWrapped = true
-				btn.TextColor3 = Color3.new(1, 1, 1)
-				btn.Text = c.label
 				btn.Visible = false
-				btn.ZIndex = 14
-				btn.Parent = choicesBox
+				rimImg.ImageColor3 = rimCol
 
-				local st = Instance.new("UIStroke")
-				st.Color = if idx == 1 then Color3.fromRGB(168, 240, 148) else Color3.fromRGB(174, 174, 190)
-				st.Thickness = 1.4
-				st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-				st.Parent = btn
+				btn.MouseEnter:Connect(function()
+					fillImg.ImageColor3 = if idx == 1 then Color3.fromRGB(66, 98, 62) else Color3.fromRGB(46, 46, 62)
+					rimImg.ImageColor3 = InkTheme.COLORS.InkGold
+				end)
+				btn.MouseLeave:Connect(function()
+					fillImg.ImageColor3 = fillCol
+					rimImg.ImageColor3 = rimCol
+				end)
 
 				btn.Activated:Connect(function()
 					if not typingDone then
@@ -557,7 +552,7 @@ function QuestHudController.Start()
 		if st.required > 0 then
 			barBg.Visible = true
 			local frac = math.clamp(st.progress / st.required, 0, 1)
-			barFill.Size = UDim2.fromScale(frac, 1)
+			barFill.Size = UDim2.new(frac, -4 * frac, 1, -4)
 			barFill.BackgroundColor3 = if st.mode == "ReadyToTurnIn"
 				then Color3.fromRGB(118, 232, 118)
 				else Color3.fromRGB(246, 198, 72)

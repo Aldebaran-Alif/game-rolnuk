@@ -15,12 +15,13 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+
 local BAR_WIDTH = 224
 local BAR_HEIGHT = 22
 local BAR_GAP = 14
 
-local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
-local PILGRAMMED_FONT = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+local PILGRAMMED_FONT = InkTheme.FONT_BOLD
 
 local PilgrammedStatusHud = {}
 

@@ -21,15 +21,14 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AppearanceCatalog = require(Shared:WaitForChild("AppearanceCatalog"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
+local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 
 local LocalPlayer = Players.LocalPlayer
 
-local SERIF_BASE = Font.fromEnum(Enum.Font.Merriweather)
-local SANS_BASE = Font.fromEnum(Enum.Font.BuilderSans)
-local FONT_SERIF_REG = Font.new(SERIF_BASE.Family, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
-local FONT_SERIF_BOLD = Font.new(SERIF_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
-local FONT_SERIF_ITALIC = Font.new(SERIF_BASE.Family, Enum.FontWeight.Regular, Enum.FontStyle.Italic)
-local FONT_SANS_BOLD = Font.new(SANS_BASE.Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+local FONT_SERIF_REG = InkTheme.FONT_SERIF
+local FONT_SERIF_BOLD = InkTheme.FONT_BOLD
+local FONT_SERIF_ITALIC = InkTheme.FONT_ITALIC_REG
+local FONT_SANS_BOLD = InkTheme.FONT_BOLD
 
 local COLORS = table.freeze({
 	CloudWarm = Color3.fromRGB(28, 21, 16),

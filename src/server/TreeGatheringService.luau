@@ -340,7 +340,7 @@ local function spawnDropPickup(kind: "wood" | "apple", amount: number, pos: Vect
 	local lbl = Instance.new("TextLabel")
 	lbl.Size = UDim2.fromScale(1, 1)
 	lbl.BackgroundTransparency = 1
-	lbl.Font = Enum.Font.Merriweather
+	lbl.Font = Enum.Font.Bodoni
 	lbl.TextSize = 13
 	lbl.TextColor3 = if kind == "wood" then Color3.fromRGB(246, 212, 146) else Color3.fromRGB(255, 134, 134)
 	lbl.Text = if kind == "wood"
