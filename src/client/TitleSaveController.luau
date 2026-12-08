@@ -176,45 +176,14 @@ local function positionRibbonSegment(seg: Frame, a: Vector2, b: Vector2, thickne
 	seg.Rotation = math.deg(math.atan2(diff.Y, diff.X))
 end
 
-local function makeBorderedFrame(parent: Instance, name: string, bg: Color3, rimCol: Color3, rimThick: number): Frame
-	local f = Instance.new("Frame")
-	f.Name = name
-	f.BackgroundColor3 = bg
-	f.BorderSizePixel = 0
-	f.Parent = parent
-
-	local st = Instance.new("UIStroke")
-	st.Color = rimCol
-	st.Thickness = rimThick
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = f
+local function makeBorderedFrame(parent: Instance, name: string, bg: Color3, rimCol: Color3, _rimThick: number): Frame
+	local f = InkTheme.CreateWobblyFrame(parent, name, UDim2.fromOffset(100, 40), bg, 0.04, rimCol, 5, 0.44)
 	return f
 end
 
 local function makeCloseCircle(parent: Instance, zIndex: number): TextButton
-	local btn = Instance.new("TextButton")
+	local btn = InkTheme.CreateSketchCloseButton(parent, UDim2.new(1, -8, 0, 10), 44, zIndex)
 	btn.Name = "CloseBtn"
-	btn.AnchorPoint = Vector2.new(1, 0)
-	btn.Position = UDim2.new(1, -10, 0, 10)
-	btn.Size = UDim2.fromOffset(32, 32)
-	btn.BackgroundColor3 = PALETTE.CloseCoral
-	btn.BorderSizePixel = 0
-	btn.FontFace = FONT_BOLD
-	btn.TextSize = 16
-	btn.TextColor3 = Color3.fromRGB(16, 12, 16)
-	btn.Text = "X"
-	btn.ZIndex = zIndex
-	btn.Parent = parent
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(1, 0)
-	corner.Parent = btn
-
-	local rim = Instance.new("UIStroke")
-	rim.Color = Color3.new(0, 0, 0)
-	rim.Thickness = 2
-	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rim.Parent = btn
 	return btn
 end
 
@@ -703,13 +672,9 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	btStroke.Thickness = 2.8
 	btStroke.Parent = brandTitle
 
-	local brandRule = Instance.new("Frame")
-	brandRule.Position = UDim2.fromOffset(0, 41)
-	brandRule.Size = UDim2.fromOffset(230, 2)
-	brandRule.BackgroundColor3 = PALETTE.InkWhite
-	brandRule.BorderSizePixel = 0
-	brandRule.ZIndex = 10
-	brandRule.Parent = brandFrame
+	-- Artistic dark ink splatter accent + hand-drawn wavy ivory rule beneath HAVENBROOK logo!
+	InkTheme.CreateInkSplatter(brandFrame, UDim2.fromOffset(18, 22), 92, InkTheme.COLORS.InkBlack, 0.58, -14, 9)
+	InkTheme.CreateSketchDivider(brandFrame, UDim2.fromOffset(-4, 38), UDim2.fromOffset(244, 10), 10)
 
 	local splashIndex = math.random(1, #SPLASH_TEXTS)
 	local splashBtn = Instance.new("TextButton")
@@ -918,14 +883,20 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	drawerBackdrop.ZIndex = 20
 	drawerBackdrop.Parent = titleGui
 
-	-- Save Files Drawer (preserves full 5 Save Slots + Details + Play + Reset)
-	local filesWin = makeBorderedFrame(drawerBackdrop, "SaveFilesWindow", PALETTE.InkSurface, PALETTE.InkWhite, 1.8)
+	-- Save Files Drawer (Pilgrammed Ink Cloud + Filigree + Ink Splatter + 5 Save Slots!)
+	local filesWin = Instance.new("Frame")
+	filesWin.Name = "SaveFilesWindow"
 	filesWin.AnchorPoint = Vector2.new(0.5, 0.5)
-	filesWin.Position = UDim2.fromScale(0.5, 0.5)
-	filesWin.Size = UDim2.fromOffset(690, 384)
-	filesWin.BackgroundTransparency = 0.06
+	filesWin.Position = UDim2.fromScale(0.5, 0.52)
+	filesWin.Size = UDim2.fromOffset(694, 392)
+	filesWin.BackgroundTransparency = 1
+	filesWin.BorderSizePixel = 0
 	filesWin.Visible = false
 	filesWin.ZIndex = 21
+	filesWin.Parent = drawerBackdrop
+
+	InkTheme.CreateInkCloudBackdrop(filesWin, InkTheme.COLORS.CloudDeep, 0.10, 21, true, 0.78, true)
+	InkTheme.CreateSketchDivider(filesWin, UDim2.fromOffset(16, 42), UDim2.new(1, -32, 0, 10), 22)
 
 	local filesWinScale = Instance.new("UIScale")
 	filesWinScale.Parent = filesWin
@@ -1035,38 +1006,37 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	resetRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	resetRim.Parent = resetBtn
 
-	-- Info Drawer (shared cleanly between Controls & Havenbrook Lore)
-	local infoWin = makeBorderedFrame(drawerBackdrop, "InfoWindow", PALETTE.InkSurface, PALETTE.InkWhite, 1.8)
+	-- Info Drawer (Controls & Havenbrook Lore — Pilgrammed Ink Cloud!)
+	local infoWin = Instance.new("Frame")
+	infoWin.Name = "InfoWindow"
 	infoWin.AnchorPoint = Vector2.new(0.5, 0.5)
-	infoWin.Position = UDim2.fromScale(0.5, 0.5)
-	infoWin.Size = UDim2.fromOffset(480, 318)
-	infoWin.BackgroundTransparency = 0.06
+	infoWin.Position = UDim2.fromScale(0.5, 0.52)
+	infoWin.Size = UDim2.fromOffset(490, 326)
+	infoWin.BackgroundTransparency = 1
+	infoWin.BorderSizePixel = 0
 	infoWin.Visible = false
 	infoWin.ZIndex = 21
+	infoWin.Parent = drawerBackdrop
+
+	InkTheme.CreateInkCloudBackdrop(infoWin, InkTheme.COLORS.CloudDeep, 0.10, 21, true, 0.78, true)
 
 	local infoWinScale = Instance.new("UIScale")
 	infoWinScale.Parent = infoWin
 
 	local infoTitle = Instance.new("TextLabel")
-	infoTitle.Position = UDim2.fromOffset(18, 14)
-	infoTitle.Size = UDim2.new(1, -68, 0, 28)
+	infoTitle.Position = UDim2.fromOffset(18, 12)
+	infoTitle.Size = UDim2.new(1, -68, 0, 30)
 	infoTitle.BackgroundTransparency = 1
 	infoTitle.FontFace = FONT_BOLD
-	infoTitle.TextSize = 22
+	infoTitle.TextSize = 24
 	infoTitle.TextXAlignment = Enum.TextXAlignment.Left
 	infoTitle.TextColor3 = Color3.fromRGB(255, 228, 134)
 	infoTitle.Text = "CONTROLS"
 	infoTitle.ZIndex = 22
 	infoTitle.Parent = infoWin
+	InkTheme.AddInkTextStroke(infoTitle, 2.0)
 
-	local infoDivider = Instance.new("Frame")
-	infoDivider.Position = UDim2.fromOffset(18, 48)
-	infoDivider.Size = UDim2.new(1, -36, 0, 1)
-	infoDivider.BackgroundColor3 = PALETTE.InkWhite
-	infoDivider.BackgroundTransparency = 0.4
-	infoDivider.BorderSizePixel = 0
-	infoDivider.ZIndex = 22
-	infoDivider.Parent = infoWin
+	InkTheme.CreateSketchDivider(infoWin, UDim2.fromOffset(16, 44), UDim2.new(1, -32, 0, 10), 22)
 
 	local infoBody = Instance.new("TextLabel")
 	infoBody.Position = UDim2.fromOffset(18, 60)
@@ -1346,11 +1316,18 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	settingsOverlay.ZIndex = 20
 	settingsOverlay.Parent = utilGui
 
-	local settingsWin = makeBorderedFrame(settingsOverlay, "SettingsWindow", PALETTE.InkSurface, PALETTE.InkWhite, 1.8)
+	local settingsWin = Instance.new("Frame")
+	settingsWin.Name = "SettingsWindow"
 	settingsWin.AnchorPoint = Vector2.new(0.5, 0.5)
-	settingsWin.Position = UDim2.fromScale(0.5, 0.5)
-	settingsWin.Size = UDim2.fromOffset(440, 424)
+	settingsWin.Position = UDim2.fromScale(0.5, 0.52)
+	settingsWin.Size = UDim2.fromOffset(452, 434)
+	settingsWin.BackgroundTransparency = 1
+	settingsWin.BorderSizePixel = 0
 	settingsWin.ZIndex = 21
+	settingsWin.Parent = settingsOverlay
+
+	InkTheme.CreateInkCloudBackdrop(settingsWin, InkTheme.COLORS.CloudSlate, 0.12, 21, true, 0.78, true)
+	InkTheme.CreateSketchDivider(settingsWin, UDim2.fromOffset(14, 42), UDim2.new(1, -28, 0, 10), 22)
 
 	local settingsWinScale = Instance.new("UIScale")
 	settingsWinScale.Scale = 1

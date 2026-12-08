@@ -304,48 +304,14 @@ local function renderMonochromeIcon(parent: Instance, mask: { string })
 	end
 end
 
--- ================================================================ Pure Helpers
-local function makeBorderBox(parent: Instance, name: string, bg: Color3, rimCol: Color3, rimThick: number): Frame
-	local f = Instance.new("Frame")
-	f.Name = name
-	f.BackgroundColor3 = bg
-	f.BorderSizePixel = 0
-	f.Parent = parent
-
-	local st = Instance.new("UIStroke")
-	st.Color = rimCol
-	st.Thickness = rimThick
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = f
+-- ================================================================ Pure Helpers (Powered by PilgrammedInkTheme Global Design System!)
+local function makeBorderBox(parent: Instance, name: string, bg: Color3, rimCol: Color3, _rimThick: number): Frame
+	local f = InkTheme.CreateWobblyFrame(parent, name, UDim2.fromOffset(100, 40), bg, 0.04, rimCol, 5, 0.42)
 	return f
 end
 
 local function makeCloseCircle(parent: Instance, zIndex: number): TextButton
-	local btn = Instance.new("TextButton")
-	btn.Name = "CloseBtn"
-	btn.AnchorPoint = Vector2.new(1, 0)
-	btn.Position = UDim2.new(1, -10, 0, 10)
-	btn.Size = UDim2.fromOffset(30, 30)
-	btn.BackgroundColor3 = PALETTE.CloseCoral
-	btn.BorderSizePixel = 0
-	btn.AutoButtonColor = false
-	btn.FontFace = FONT_SERIF_BOLD
-	btn.TextSize = 15
-	btn.TextColor3 = Color3.fromRGB(16, 12, 16)
-	btn.Text = "X"
-	btn.ZIndex = zIndex
-	btn.Parent = parent
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(1, 0)
-	corner.Parent = btn
-
-	local rim = Instance.new("UIStroke")
-	rim.Color = Color3.new(0, 0, 0)
-	rim.Thickness = 2
-	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rim.Parent = btn
-	return btn
+	return InkTheme.CreateSketchCloseButton(parent, UDim2.new(1, -8, 0, 10), 44, zIndex)
 end
 
 local function clearListItems(container: Instance)
@@ -522,46 +488,20 @@ function PilgrammedRightHud.Start(
 	hintsLayout.Padding = UDim.new(0, 6)
 	hintsLayout.Parent = hintsFrame
 
-	-- Pre-allocate 6 crisp move-hint rows with Pilgrammed fading black pill backing (zero per-frame allocations)
-	local HINT_FADE_SEQ = NumberSequence.new({
-		NumberSequenceKeypoint.new(0.00, 1.00),
-		NumberSequenceKeypoint.new(0.26, 0.88),
-		NumberSequenceKeypoint.new(0.56, 0.44),
-		NumberSequenceKeypoint.new(0.84, 0.24),
-		NumberSequenceKeypoint.new(1.00, 0.20),
-	})
-
 	type HintRowWidgets = { row: Frame, moveLbl: TextLabel, keyLbl: TextLabel }
 	local hintRows: { HintRowWidgets } = {}
 	for i = 1, 6 do
 		local row = Instance.new("Frame")
 		row.Name = "HintRow_" .. tostring(i)
 		row.LayoutOrder = i
-		row.Size = UDim2.fromOffset(278, 31)
+		row.Size = UDim2.fromOffset(286, 32)
 		row.BackgroundTransparency = 1
 		row.Visible = false
 		row.Active = false
 		row.Parent = hintsFrame
 
-		-- Authentic Pilgrammed dark ribbon: richest black behind right keybind, smoothly fading to transparent leftward
-		local fadeRibbon = Instance.new("Frame")
-		fadeRibbon.Name = "FadeRibbon"
-		fadeRibbon.Size = UDim2.fromScale(1, 1)
-		fadeRibbon.BackgroundColor3 = Color3.new(0, 0, 0)
-		fadeRibbon.BackgroundTransparency = 0
-		fadeRibbon.BorderSizePixel = 0
-		fadeRibbon.Active = false
-		fadeRibbon.ZIndex = 1
-		fadeRibbon.Parent = row
-
-		local ribbonCorner = Instance.new("UICorner")
-		ribbonCorner.CornerRadius = UDim.new(0.5, 0)
-		ribbonCorner.Parent = fadeRibbon
-
-		local ribbonGrad = Instance.new("UIGradient")
-		ribbonGrad.Rotation = 0
-		ribbonGrad.Transparency = HINT_FADE_SEQ
-		ribbonGrad.Parent = fadeRibbon
+		-- Authentic Pilgrammed Screenshot 2 ragged dry-brush fading black keybind streak!
+		InkTheme.CreateKeybindBrushPill(row, "FadeRibbon", UDim2.fromScale(1, 1), 1)
 
 		local keyLbl = Instance.new("TextLabel")
 		keyLbl.Name = "KeyTag"
@@ -666,13 +606,19 @@ function PilgrammedRightHud.Start(
 	backdrop.ZIndex = 1
 	backdrop.Parent = modalGui
 
-	-- Main RPG Modal Window (used by Map, Book, Backpack)
-	local mainWin = makeBorderBox(backdrop, "PilgrammedWindow", PALETTE.InkBg, PALETTE.BorderWhite, 2.2)
+	-- Main RPG Modal Window (World Atlas & Adventurer's Book — Screenshot 9 hand-painted Ink Cloud + Filigree + Splatter!)
+	local mainWin = Instance.new("Frame")
+	mainWin.Name = "PilgrammedWindow"
 	mainWin.AnchorPoint = Vector2.new(0.5, 0.5)
-	mainWin.Position = UDim2.fromScale(0.5, 0.5)
-	mainWin.Size = UDim2.fromOffset(660, 444)
+	mainWin.Position = UDim2.fromScale(0.5, 0.52)
+	mainWin.Size = UDim2.fromOffset(680, 456)
+	mainWin.BackgroundTransparency = 1
+	mainWin.BorderSizePixel = 0
 	mainWin.ZIndex = 3
 	mainWin.Visible = false
+	mainWin.Parent = backdrop
+
+	InkTheme.CreateInkCloudBackdrop(mainWin, InkTheme.COLORS.CloudSlate, 0.14, 3, true, 0.78, true)
 
 	local mainWinScale = Instance.new("UIScale")
 	mainWinScale.Scale = 1
@@ -680,73 +626,53 @@ function PilgrammedRightHud.Start(
 
 	local mainTitle = Instance.new("TextLabel")
 	mainTitle.Name = "Title"
-	mainTitle.Position = UDim2.fromOffset(18, 12)
-	mainTitle.Size = UDim2.new(1, -180, 0, 28)
+	mainTitle.Position = UDim2.fromOffset(18, 10)
+	mainTitle.Size = UDim2.new(1, -180, 0, 32)
 	mainTitle.BackgroundTransparency = 1
 	mainTitle.FontFace = FONT_SERIF_BOLD
-	mainTitle.TextSize = 21
+	mainTitle.TextSize = 26
 	mainTitle.TextXAlignment = Enum.TextXAlignment.Left
-	mainTitle.TextColor3 = PALETTE.Gold
+	mainTitle.TextColor3 = InkTheme.COLORS.InkWhite
 	mainTitle.Text = ""
-	mainTitle.ZIndex = 5
+	mainTitle.ZIndex = 6
 	mainTitle.Parent = mainWin
+	InkTheme.AddInkTextStroke(mainTitle, 2.2)
 
 	local mainSub = Instance.new("TextLabel")
 	mainSub.Name = "Subtitle"
-	mainSub.Position = UDim2.fromOffset(18, 40)
+	mainSub.Position = UDim2.fromOffset(18, 42)
 	mainSub.Size = UDim2.new(1, -180, 0, 18)
 	mainSub.BackgroundTransparency = 1
 	mainSub.FontFace = FONT_SERIF_ITALIC
-	mainSub.TextSize = 13
+	mainSub.TextSize = 14
 	mainSub.TextXAlignment = Enum.TextXAlignment.Left
 	mainSub.TextColor3 = PALETTE.TextMuted
 	mainSub.Text = ""
-	mainSub.ZIndex = 5
+	mainSub.ZIndex = 6
 	mainSub.Parent = mainWin
+	InkTheme.AddInkTextStroke(mainSub, 1.3)
 
-	local mainHeaderRule = Instance.new("Frame")
-	mainHeaderRule.Position = UDim2.fromOffset(16, 62)
-	mainHeaderRule.Size = UDim2.new(1, -32, 0, 1)
-	mainHeaderRule.BackgroundColor3 = PALETTE.BorderDim
-	mainHeaderRule.BorderSizePixel = 0
-	mainHeaderRule.ZIndex = 5
-	mainHeaderRule.Parent = mainWin
+	InkTheme.CreateSketchDivider(mainWin, UDim2.fromOffset(16, 62), UDim2.new(1, -32, 0, 10), 6)
 
-	local mainCloseBtn = makeCloseCircle(mainWin, 7)
+	local mainCloseBtn = makeCloseCircle(mainWin, 8)
 
-	-- Backpack Sort Toggle (visible only in Backpack modal)
-	local sortBtn = Instance.new("TextButton")
-	sortBtn.Name = "SortToggleBtn"
+	-- Backpack Sort Toggle (visible only in fallback list)
+	local sortBtn = InkTheme.CreateWobblyLabeledButton(mainWin, "SortToggleBtn", UDim2.fromOffset(122, 32), PALETTE.InkCardAlt, "Sort: By Tier", 13, 7)
 	sortBtn.AnchorPoint = Vector2.new(1, 0)
-	sortBtn.Position = UDim2.new(1, -50, 0, 12)
-	sortBtn.Size = UDim2.fromOffset(118, 28)
-	sortBtn.BackgroundColor3 = PALETTE.InkCardAlt
-	sortBtn.BorderSizePixel = 0
-	sortBtn.AutoButtonColor = false
-	sortBtn.FontFace = FONT_SANS_BOLD
-	sortBtn.TextSize = 12
-	sortBtn.TextColor3 = PALETTE.TextMain
-	sortBtn.Text = "Sort: By Tier"
+	sortBtn.Position = UDim2.new(1, -54, 0, 10)
 	sortBtn.Visible = false
-	sortBtn.ZIndex = 6
-	sortBtn.Parent = mainWin
-	local sbRim = Instance.new("UIStroke")
-	sbRim.Color = PALETTE.BorderDim
-	sbRim.Thickness = 1.2
-	sbRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	sbRim.Parent = sortBtn
 
 	local mainScroll = Instance.new("ScrollingFrame")
 	mainScroll.Name = "BodyScroll"
-	mainScroll.Position = UDim2.fromOffset(16, 72)
-	mainScroll.Size = UDim2.new(1, -32, 1, -86)
+	mainScroll.Position = UDim2.fromOffset(16, 76)
+	mainScroll.Size = UDim2.new(1, -32, 1, -90)
 	mainScroll.BackgroundTransparency = 1
 	mainScroll.BorderSizePixel = 0
 	mainScroll.ScrollBarThickness = 6
-	mainScroll.ScrollBarImageColor3 = PALETTE.BorderDim
+	mainScroll.ScrollBarImageColor3 = InkTheme.COLORS.InkWhite
 	mainScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	mainScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	mainScroll.ZIndex = 4
+	mainScroll.ZIndex = 5
 	mainScroll.Parent = mainWin
 
 	local mainListLayout = Instance.new("UIListLayout")
@@ -755,47 +681,48 @@ function PilgrammedRightHud.Start(
 	mainListLayout.Padding = UDim.new(0, 8)
 	mainListLayout.Parent = mainScroll
 
-	-- Classic Pilgrammed Pure-Black #000000 Help Modal (with left sidebar tabs!)
-	local helpWin = makeBorderBox(backdrop, "PilgrammedHelpWindow", PALETTE.PureBlack, PALETTE.BorderWhite, 2.2)
+	-- Authentic Pilgrammed Ink-Cloud Help & Codex Modal (Screenshot 9 style!)
+	local helpWin = Instance.new("Frame")
+	helpWin.Name = "PilgrammedHelpWindow"
 	helpWin.AnchorPoint = Vector2.new(0.5, 0.5)
-	helpWin.Position = UDim2.fromScale(0.5, 0.5)
-	helpWin.Size = UDim2.fromOffset(640, 410)
+	helpWin.Position = UDim2.fromScale(0.5, 0.52)
+	helpWin.Size = UDim2.fromOffset(660, 424)
+	helpWin.BackgroundTransparency = 1
+	helpWin.BorderSizePixel = 0
 	helpWin.ZIndex = 3
 	helpWin.Visible = false
+	helpWin.Parent = backdrop
+
+	InkTheme.CreateInkCloudBackdrop(helpWin, InkTheme.COLORS.CloudDeep, 0.10, 3, true, 0.80, true)
 
 	local helpWinScale = Instance.new("UIScale")
 	helpWinScale.Scale = 1
 	helpWinScale.Parent = helpWin
 
 	local helpHeader = Instance.new("TextLabel")
-	helpHeader.Position = UDim2.fromOffset(18, 12)
-	helpHeader.Size = UDim2.new(1, -70, 0, 28)
+	helpHeader.Position = UDim2.fromOffset(18, 10)
+	helpHeader.Size = UDim2.new(1, -70, 0, 32)
 	helpHeader.BackgroundTransparency = 1
 	helpHeader.FontFace = FONT_SERIF_BOLD
-	helpHeader.TextSize = 20
+	helpHeader.TextSize = 26
 	helpHeader.TextXAlignment = Enum.TextXAlignment.Left
-	helpHeader.TextColor3 = Color3.new(1, 1, 1)
-	helpHeader.Text = "HELP & CODEX"
-	helpHeader.ZIndex = 5
+	helpHeader.TextColor3 = InkTheme.COLORS.InkWhite
+	helpHeader.Text = "Help & Codex"
+	helpHeader.ZIndex = 6
 	helpHeader.Parent = helpWin
+	InkTheme.AddInkTextStroke(helpHeader, 2.2)
 
-	local helpTopRule = Instance.new("Frame")
-	helpTopRule.Position = UDim2.fromOffset(0, 48)
-	helpTopRule.Size = UDim2.new(1, 0, 0, 1)
-	helpTopRule.BackgroundColor3 = PALETTE.BorderWhite
-	helpTopRule.BorderSizePixel = 0
-	helpTopRule.ZIndex = 5
-	helpTopRule.Parent = helpWin
+	InkTheme.CreateSketchDivider(helpWin, UDim2.fromOffset(14, 46), UDim2.new(1, -28, 0, 10), 6)
 
 	local helpVertRule = Instance.new("Frame")
-	helpVertRule.Position = UDim2.fromOffset(162, 48)
-	helpVertRule.Size = UDim2.new(0, 1, 1, -48)
-	helpVertRule.BackgroundColor3 = PALETTE.BorderWhite
+	helpVertRule.Position = UDim2.fromOffset(166, 58)
+	helpVertRule.Size = UDim2.new(0, 2, 1, -72)
+	helpVertRule.BackgroundColor3 = InkTheme.COLORS.InkWhite
 	helpVertRule.BorderSizePixel = 0
-	helpVertRule.ZIndex = 5
+	helpVertRule.ZIndex = 6
 	helpVertRule.Parent = helpWin
 
-	local helpCloseBtn = makeCloseCircle(helpWin, 7)
+	local helpCloseBtn = makeCloseCircle(helpWin, 8)
 
 	local helpSidebar = Instance.new("Frame")
 	helpSidebar.Name = "HelpSidebar"
@@ -890,30 +817,18 @@ function PilgrammedRightHud.Start(
 	local function refreshHelpTabStyles()
 		for id, btn in helpTabButtons do
 			local sel = (id == activeHelpTab)
-			btn.BackgroundColor3 = if sel then Color3.fromRGB(36, 36, 44) else PALETTE.PureBlack
-			btn.TextColor3 = if sel then PALETTE.Gold else Color3.new(1, 1, 1)
+			InkTheme.SetButtonFill(btn, if sel then InkTheme.COLORS.InkSelected else InkTheme.COLORS.InkCharcoal)
+			InkTheme.SetButtonBorder(btn, if sel then InkTheme.COLORS.InkGold else InkTheme.COLORS.InkWhite)
+			local lbl = btn:FindFirstChild("Label")
+			if lbl and lbl:IsA("TextLabel") then
+				lbl.TextColor3 = if sel then InkTheme.COLORS.InkGold else InkTheme.COLORS.InkWhite
+			end
 		end
 	end
 
 	for idx, sec in HELP_SECTIONS do
-		local tb = Instance.new("TextButton")
-		tb.Name = "Tab_" .. sec.id
+		local tb = InkTheme.CreateWobblyLabeledButton(helpSidebar, "Tab_" .. sec.id, UDim2.new(1, 0, 0, 36), InkTheme.COLORS.InkCharcoal, sec.id, 15, 6)
 		tb.LayoutOrder = idx
-		tb.Size = UDim2.new(1, 0, 0, 34)
-		tb.BackgroundColor3 = PALETTE.PureBlack
-		tb.BorderSizePixel = 0
-		tb.AutoButtonColor = false
-		tb.FontFace = FONT_SERIF_BOLD
-		tb.TextSize = 14
-		tb.TextColor3 = Color3.new(1, 1, 1)
-		tb.Text = sec.id
-		tb.ZIndex = 6
-		tb.Parent = helpSidebar
-		local st = Instance.new("UIStroke")
-		st.Color = PALETTE.BorderDim
-		st.Thickness = 1.0
-		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		st.Parent = tb
 
 		local tabId = sec.id
 		tb.Activated:Connect(function()
@@ -1339,7 +1254,7 @@ function PilgrammedRightHud.Start(
 		clearListItems(mainScroll)
 		livePlayerPin = nil
 		sortBtn.Visible = true
-		sortBtn.Text = if sortByTier then "Sort: By Tier" else "Sort: By Name"
+		InkTheme.SetButtonText(sortBtn, if sortByTier then "Sort: By Tier" else "Sort: By Name")
 
 		local potions = getSlotNumber("potions", "Potions", 0)
 		local wood = (LocalPlayer:GetAttribute("Mat_Wood") :: number?) or 0
@@ -1688,14 +1603,15 @@ function PilgrammedRightHud.Start(
 		btnScale.Scale = 1
 		btnScale.Parent = btn
 
-		local iconLayer = Instance.new("Frame")
-		iconLayer.Name = "PixelIcon"
-		iconLayer.Size = UDim2.fromScale(1, 1)
-		iconLayer.BackgroundTransparency = 1
-		iconLayer.Active = false
-		iconLayer.ZIndex = 3
-		iconLayer.Parent = btn
-		renderMonochromeIcon(iconLayer, spec.mask)
+		-- Authentic Pilgrammed Screenshot 2 hand-doodled white/black ink rail icon PNG!
+		local iconMap: { [string]: "Map" | "Book" | "Bag" | "Gear" | "Help" } = {
+			Map = "Map",
+			Book = "Book",
+			Backpack = "Bag",
+			Settings = "Gear",
+			Help = "Help",
+		}
+		InkTheme.CreateDoodleIcon(btn, iconMap[spec.id] or "Help", 40, 3)
 
 		local tip = makeBorderBox(slotHolder, "Tooltip", PALETTE.InkBg, PALETTE.BorderWhite, 1.3)
 		tip.AnchorPoint = Vector2.new(1, 0.5)

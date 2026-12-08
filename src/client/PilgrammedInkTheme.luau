@@ -28,16 +28,26 @@ PilgrammedInkTheme.COLORS = table.freeze({
 	InkSelected = Color3.fromRGB(46, 50, 62),
 	CloudSlate = Color3.fromRGB(28, 33, 39),
 	CloudDeep = Color3.fromRGB(16, 19, 24),
+	CloudWarm = Color3.fromRGB(34, 24, 16),
 	CloudDialogue = Color3.fromRGB(13, 12, 16),
 	CloudQuest = Color3.fromRGB(17, 15, 22),
 	InkWhite = Color3.fromRGB(248, 246, 240),
 	InkMuted = Color3.fromRGB(190, 194, 206),
 	InkGold = Color3.fromRGB(255, 224, 104),
 	InkCoral = Color3.fromRGB(228, 76, 84),
+	BuyGreen = Color3.fromRGB(74, 120, 68),
+	BuyGreenHover = Color3.fromRGB(94, 148, 86),
+	DangerRed = Color3.fromRGB(154, 52, 58),
+	TabQuest = Color3.fromRGB(108, 112, 66),
+	TabBestiary = Color3.fromRGB(114, 68, 76),
+	TabAchieve = Color3.fromRGB(74, 116, 78),
+	TabGuild = Color3.fromRGB(102, 68, 118),
+	TabStatus = Color3.fromRGB(72, 74, 120),
+	TabStats = Color3.fromRGB(74, 98, 138),
 })
 
--- Uploaded high-resolution hand-drawn Pilgrammed 9-Slice PNG assets (assets/ui/*.png -> Roblox Asset Server)
-local ASSET_OVERRIDES: { [string]: string } = {
+-- Uploaded high-resolution hand-drawn Pilgrammed PNG assets (assets/ui/*.png -> Roblox Asset Server)
+local ASSET_OVERRIDES: { [string]: string } = table.freeze({
 	WobblyFill = "rbxassetid://95782978779720",
 	WobblyBorder = "rbxassetid://115357922445194",
 	InkCloud = "rbxassetid://108624545157927",
@@ -46,7 +56,18 @@ local ASSET_OVERRIDES: { [string]: string } = {
 	BrushRibbon = "rbxassetid://84879543579420",
 	SketchCloseX = "rbxassetid://101963279741569",
 	SketchDivider = "rbxassetid://95513245478995",
-}
+	BarFiligreeLeft = "rbxassetid://118553005332907",
+	BarFiligreeRight = "rbxassetid://78492775794759",
+	KeybindBrushFade = "rbxassetid://100198990162074",
+	DialogueBannerInk = "rbxassetid://102098325399200",
+	InkSplatterAccent = "rbxassetid://115349367713391",
+	IconMap = "rbxassetid://136923028249105",
+	IconBook = "rbxassetid://123899485736532",
+	IconBag = "rbxassetid://90879898171698",
+	IconGear = "rbxassetid://139073334560645",
+	IconHelp = "rbxassetid://139655438505482",
+})
+PilgrammedInkTheme.ASSETS = ASSET_OVERRIDES
 -- Guard against Roblox's default-disabled EditableImage security gate (which silently renders cyan/magenta checkerboards!)
 local ENABLE_RUNTIME_EDITABLE_IMAGE = false
 
@@ -362,6 +383,30 @@ local function ensureTextures()
 				strokePolyline(ei, pts, 3.2, black, 0.08, false)
 				strokePolyline(ei, pts, 1.5, ivory, 0, false)
 			end),
+	}
+
+	-- 9. DialogueBannerInk (760x200, horizontal ragged jet-black brush banner with cursive filigree — Screenshot 5!)
+	textures.DialogueBannerInk = {
+		imageUrl = ASSET_OVERRIDES.DialogueBannerInk,
+		sliceCenter = nil,
+		scaleMult = 1.0,
+		content = nil,
+	}
+
+	-- 10. KeybindBrushFade (320x48, fading left-to-right brush stroke streak — Screenshot 2!)
+	textures.KeybindBrushFade = {
+		imageUrl = ASSET_OVERRIDES.KeybindBrushFade,
+		sliceCenter = nil,
+		scaleMult = 1.0,
+		content = nil,
+	}
+
+	-- 11. InkSplatterAccent (256x256, artistic brush splatter & ink droplets!)
+	textures.InkSplatterAccent = {
+		imageUrl = ASSET_OVERRIDES.InkSplatterAccent,
+		sliceCenter = nil,
+		scaleMult = 1.0,
+		content = nil,
 	}
 end
 
@@ -764,7 +809,8 @@ function PilgrammedInkTheme.CreateInkCloudBackdrop(
 	transparency: number,
 	zIndex: number,
 	withFiligree: boolean,
-	filigreeTransparency: number?
+	filigreeTransparency: number?,
+	withSplatter: boolean?
 ): ImageLabel
 	local cloud = Instance.new("ImageLabel")
 	cloud.Name = "InkCloudBg"
@@ -794,6 +840,38 @@ function PilgrammedInkTheme.CreateInkCloudBackdrop(
 			fil.Parent = cloud
 			applyTextureToImage(fil, "FiligreeSwirls", nil)
 			fil.ScaleType = Enum.ScaleType.Fit
+		end
+		if withSplatter ~= false then
+			-- Subtle hand-painted ink splatter droplets accenting top-left & bottom-right outer rim
+			local sp1 = Instance.new("ImageLabel")
+			sp1.Name = "InkSplatterTL"
+			sp1.AnchorPoint = Vector2.new(0.5, 0.5)
+			sp1.Position = UDim2.new(0.03, 0, 0.07, 0)
+			sp1.Size = UDim2.fromOffset(72, 72)
+			sp1.Rotation = -18
+			sp1.BackgroundTransparency = 1
+			sp1.Image = ASSET_OVERRIDES.InkSplatterAccent
+			sp1.ImageColor3 = color
+			sp1.ImageTransparency = math.min(0.92, transparency + 0.14)
+			sp1.ScaleType = Enum.ScaleType.Fit
+			sp1.Active = false
+			sp1.ZIndex = zIndex
+			sp1.Parent = cloud
+
+			local sp2 = Instance.new("ImageLabel")
+			sp2.Name = "InkSplatterBR"
+			sp2.AnchorPoint = Vector2.new(0.5, 0.5)
+			sp2.Position = UDim2.new(0.97, 0, 0.92, 0)
+			sp2.Size = UDim2.fromOffset(82, 82)
+			sp2.Rotation = 142
+			sp2.BackgroundTransparency = 1
+			sp2.Image = ASSET_OVERRIDES.InkSplatterAccent
+			sp2.ImageColor3 = color
+			sp2.ImageTransparency = math.min(0.92, transparency + 0.14)
+			sp2.ScaleType = Enum.ScaleType.Fit
+			sp2.Active = false
+			sp2.ZIndex = zIndex
+			sp2.Parent = cloud
 		end
 	else
 		attachProceduralCloud(cloud, color, transparency, zIndex, withFiligree, filigreeTransparency)
@@ -1259,6 +1337,187 @@ function PilgrammedInkTheme.CreateSketchDivider(parent: Instance, pos: UDim2, si
 		end
 	end
 	return line
+end
+
+-- ================================================================ Extended Universal Design System Helpers
+function PilgrammedInkTheme.SetButtonFill(btn: TextButton, color: Color3)
+	local fill = btn:FindFirstChild("WobblyFill")
+	if fill and fill:IsA("ImageLabel") then
+		fill.ImageColor3 = color
+	else
+		btn.BackgroundColor3 = color
+	end
+end
+
+function PilgrammedInkTheme.SetButtonBorder(btn: TextButton, color: Color3)
+	local rim = btn:FindFirstChild("WobblyBorder")
+	if rim and rim:IsA("ImageLabel") then
+		rim.ImageColor3 = color
+	end
+end
+
+function PilgrammedInkTheme.SetButtonText(btn: TextButton, text: string)
+	local lbl = btn:FindFirstChild("Label")
+	if lbl and lbl:IsA("TextLabel") then
+		lbl.Text = text
+	else
+		btn.Text = text
+	end
+end
+
+function PilgrammedInkTheme.CreateDialogueBanner(parent: Instance, zIndex: number, transparency: number?): ImageLabel
+	local banner = Instance.new("ImageLabel")
+	banner.Name = "DialogueInkBanner"
+	banner.AnchorPoint = Vector2.new(0.5, 0.5)
+	banner.Position = UDim2.fromScale(0.5, 0.5)
+	banner.Size = UDim2.new(1, 34, 1, 28)
+	banner.BackgroundTransparency = 1
+	banner.ImageColor3 = Color3.new(1, 1, 1)
+	banner.ImageTransparency = transparency or 0.12
+	banner.Active = false
+	banner.ZIndex = zIndex
+	banner.Parent = parent
+
+	local ok = applyTextureToImage(banner, "DialogueBannerInk", nil)
+	if not ok then
+		banner.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
+		banner.BackgroundTransparency = transparency or 0.14
+	end
+	return banner
+end
+
+function PilgrammedInkTheme.CreateKeybindBrushPill(parent: Instance, name: string, size: UDim2, zIndex: number): ImageLabel
+	local pill = Instance.new("ImageLabel")
+	pill.Name = name
+	pill.Size = size
+	pill.BackgroundTransparency = 1
+	pill.ImageColor3 = Color3.new(1, 1, 1)
+	pill.ImageTransparency = 0.08
+	pill.Active = false
+	pill.ZIndex = zIndex
+	pill.Parent = parent
+
+	local ok = applyTextureToImage(pill, "KeybindBrushFade", nil)
+	if not ok then
+		pill.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+		pill.BackgroundTransparency = 0.35
+	end
+	return pill
+end
+
+function PilgrammedInkTheme.CreateBarFiligree(
+	parent: Instance,
+	side: "Left" | "Right",
+	size: UDim2,
+	pos: UDim2,
+	zIndex: number
+): ImageLabel
+	local img = Instance.new("ImageLabel")
+	img.Name = "BarFiligree_" .. side
+	img.Position = pos
+	img.Size = size
+	img.BackgroundTransparency = 1
+	img.Image = if side == "Left" then ASSET_OVERRIDES.BarFiligreeLeft else ASSET_OVERRIDES.BarFiligreeRight
+	img.ScaleType = Enum.ScaleType.Fit
+	img.Active = false
+	img.ZIndex = zIndex
+	img.Parent = parent
+	return img
+end
+
+function PilgrammedInkTheme.CreateDoodleIcon(
+	parent: Instance,
+	iconKey: "Map" | "Book" | "Bag" | "Gear" | "Help",
+	sizePx: number,
+	zIndex: number
+): ImageLabel
+	local map: { [string]: string } = {
+		Map = ASSET_OVERRIDES.IconMap,
+		Book = ASSET_OVERRIDES.IconBook,
+		Bag = ASSET_OVERRIDES.IconBag,
+		Gear = ASSET_OVERRIDES.IconGear,
+		Help = ASSET_OVERRIDES.IconHelp,
+	}
+	local img = Instance.new("ImageLabel")
+	img.Name = "DoodleIcon_" .. iconKey
+	img.AnchorPoint = Vector2.new(0.5, 0.5)
+	img.Position = UDim2.fromScale(0.5, 0.5)
+	img.Size = UDim2.fromOffset(sizePx, sizePx)
+	img.BackgroundTransparency = 1
+	img.Image = map[iconKey] or ASSET_OVERRIDES.IconHelp
+	img.ScaleType = Enum.ScaleType.Fit
+	img.Active = false
+	img.ZIndex = zIndex
+	img.Parent = parent
+	return img
+end
+
+function PilgrammedInkTheme.CreateInkSplatter(
+	parent: Instance,
+	pos: UDim2,
+	sizePx: number,
+	color: Color3,
+	transparency: number,
+	rotation: number,
+	zIndex: number
+): ImageLabel
+	local sp = Instance.new("ImageLabel")
+	sp.Name = "InkSplatter"
+	sp.AnchorPoint = Vector2.new(0.5, 0.5)
+	sp.Position = pos
+	sp.Size = UDim2.fromOffset(sizePx, sizePx)
+	sp.Rotation = rotation
+	sp.BackgroundTransparency = 1
+	sp.Image = ASSET_OVERRIDES.InkSplatterAccent
+	sp.ImageColor3 = color
+	sp.ImageTransparency = transparency
+	sp.ScaleType = Enum.ScaleType.Fit
+	sp.Active = false
+	sp.ZIndex = zIndex
+	sp.Parent = parent
+	return sp
+end
+
+-- Turnkey 1-call Pilgrammed Modal Window (for any existing or future RPG menu — zero manual styling needed!)
+function PilgrammedInkTheme.CreateWobblyModalWindow(
+	parent: Instance,
+	name: string,
+	size: UDim2,
+	cloudColor: Color3,
+	title: string,
+	zIndex: number
+): (Frame, TextButton, TextLabel, ImageLabel)
+	local win = Instance.new("Frame")
+	win.Name = name
+	win.AnchorPoint = Vector2.new(0.5, 0.5)
+	win.Position = UDim2.fromScale(0.5, 0.52)
+	win.Size = size
+	win.BackgroundTransparency = 1
+	win.BorderSizePixel = 0
+	win.Visible = false
+	win.ZIndex = zIndex
+	win.Parent = parent
+
+	PilgrammedInkTheme.CreateInkCloudBackdrop(win, cloudColor, 0.14, zIndex, true, 0.80, true)
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Name = "ModalTitle"
+	titleLbl.AnchorPoint = Vector2.new(0.5, 0)
+	titleLbl.Position = UDim2.new(0.5, 0, 0, 10)
+	titleLbl.Size = UDim2.new(0.76, 0, 0, 38)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.FontFace = PilgrammedInkTheme.FONT_TITLE
+	titleLbl.TextSize = 30
+	titleLbl.TextColor3 = PilgrammedInkTheme.COLORS.InkWhite
+	titleLbl.Text = title
+	titleLbl.ZIndex = zIndex + 3
+	titleLbl.Parent = win
+	PilgrammedInkTheme.AddInkTextStroke(titleLbl, 2.2)
+
+	local closeBtn = PilgrammedInkTheme.CreateSketchCloseButton(win, UDim2.new(1, -10, 0, 8), 46, zIndex + 6)
+	local divider = PilgrammedInkTheme.CreateSketchDivider(win, UDim2.fromOffset(18, 52), UDim2.new(1, -36, 0, 10), zIndex + 3)
+
+	return win, closeBtn, titleLbl, divider
 end
 
 function PilgrammedInkTheme.Warmup()

@@ -105,112 +105,13 @@ local function renderColorPixelArt(parent: Instance, rows: { string }, palette: 
 	end
 end
 
--- Ornate white-on-black Pilgrammed filigree scrollwork flourishing around outer edges of HP & Mana bars
-local function addOrnateFiligree(parent: Frame, side: "Left" | "Right", accentCol: Color3)
-	local isLeft = (side == "Left")
-	local sign = if isLeft then -1 else 1
-	local edgeX = if isLeft then 0 else 1
-
-	local holder = Instance.new("Frame")
-	holder.Name = "Filigree_" .. side
-	holder.AnchorPoint = Vector2.new(if isLeft then 1 else 0, 0.5)
-	holder.Position = UDim2.new(edgeX, sign * -2, 0.5, 4)
-	holder.Size = UDim2.fromOffset(48, 34)
-	holder.BackgroundTransparency = 1
-	holder.Active = false
-	holder.ZIndex = 7
-	holder.Parent = parent
-
-	-- Helper: white stroke with black outline border/curl
-	local function makeCurl(name: string, px: number, py: number, w: number, h: number, rot: number, round: boolean, col: Color3, z: number)
-		local f = Instance.new("Frame")
-		f.Name = name
-		f.AnchorPoint = Vector2.new(0.5, 0.5)
-		f.Position = UDim2.fromOffset(if isLeft then px else (48 - px), py)
-		f.Size = UDim2.fromOffset(w, h)
-		f.Rotation = if isLeft then rot else -rot
-		f.BackgroundColor3 = col
-		f.BorderSizePixel = 0
-		f.Active = false
-		f.ZIndex = z
-		f.Parent = holder
-		if round then
-			local c = Instance.new("UICorner")
-			c.CornerRadius = UDim.new(1, 0)
-			c.Parent = f
-		end
-		local st = Instance.new("UIStroke")
-		st.Color = Color3.fromRGB(10, 10, 14)
-		st.Thickness = 1.6
-		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		st.Parent = f
-		return f
+-- Authentic Pilgrammed curly white + crimson/cobalt bar filigree vines (Screenshot 1!)
+local function addOrnateFiligree(parent: Frame, side: "Left" | "Right", _accentCol: Color3)
+	if side == "Left" then
+		InkTheme.CreateBarFiligree(parent, "Left", UDim2.fromOffset(162, 56), UDim2.new(0, -48, 0.5, -18), 8)
+	else
+		InkTheme.CreateBarFiligree(parent, "Right", UDim2.fromOffset(162, 56), UDim2.new(1, -114, 0.5, -18), 8)
 	end
-
-	local function makeHollowRing(name: string, px: number, py: number, sz: number, col: Color3, thick: number, z: number)
-		-- Black shadow ring underneath + crisp white curl ring on top
-		local outer = Instance.new("Frame")
-		outer.Name = name .. "_Rim"
-		outer.AnchorPoint = Vector2.new(0.5, 0.5)
-		outer.Position = UDim2.fromOffset(if isLeft then px else (48 - px), py)
-		outer.Size = UDim2.fromOffset(sz, sz)
-		outer.BackgroundTransparency = 1
-		outer.Active = false
-		outer.ZIndex = z
-		outer.Parent = holder
-		local oc = Instance.new("UICorner")
-		oc.CornerRadius = UDim.new(1, 0)
-		oc.Parent = outer
-		local os = Instance.new("UIStroke")
-		os.Color = Color3.fromRGB(10, 10, 14)
-		os.Thickness = thick + 2.2
-		os.Parent = outer
-
-		local inner = Instance.new("Frame")
-		inner.Name = name
-		inner.AnchorPoint = Vector2.new(0.5, 0.5)
-		inner.Position = outer.Position
-		inner.Size = UDim2.fromOffset(sz, sz)
-		inner.BackgroundTransparency = 1
-		inner.Active = false
-		inner.ZIndex = z + 1
-		inner.Parent = holder
-		local ic = Instance.new("UICorner")
-		ic.CornerRadius = UDim.new(1, 0)
-		ic.Parent = inner
-		local is = Instance.new("UIStroke")
-		is.Color = col
-		is.Thickness = thick
-		is.Parent = inner
-	end
-
-	local ivory = Color3.fromRGB(246, 246, 252)
-	-- Sweeping underline vine running under the outer bottom corner of the bar
-	local underline = Instance.new("Frame")
-	underline.Name = "FiligreeUnderline"
-	underline.AnchorPoint = Vector2.new(if isLeft then 0 else 1, 0.5)
-	underline.Position = UDim2.new(edgeX, sign * 10, 1, 2)
-	underline.Size = UDim2.fromOffset(76, 3)
-	underline.BackgroundColor3 = ivory
-	underline.BorderSizePixel = 0
-	underline.Active = false
-	underline.ZIndex = 7
-	underline.Parent = parent
-	local ulStroke = Instance.new("UIStroke")
-	ulStroke.Color = Color3.fromRGB(10, 10, 14)
-	ulStroke.Thickness = 1.5
-	ulStroke.Parent = underline
-
-	-- Subtle colored petal wisps behind the white swirls (red on HP, blue on Mana — matches mockup!)
-	makeCurl("AccentWispA", 20, 19, 10, 5, -24, true, accentCol, 6)
-	makeCurl("AccentWispB", 33, 10, 8, 4, 34, true, accentCol, 6)
-
-	-- Double hand-inked white spiral loops curling elegantly off the bar corner
-	makeHollowRing("OuterSpiral", 16, 21, 13, ivory, 2.0, 8)
-	makeHollowRing("UpperSpiral", 30, 12, 11, ivory, 1.9, 8)
-	makeCurl("ConnectingVine", 28, 22, 22, 3, -14, true, ivory, 10)
-	makeCurl("TipCurl", 9, 24, 5, 5, 0, true, ivory, 11)
-	makeCurl("CornerDiamond", 43, 13, 8, 8, 45, false, ivory, 11)
 end
 
 local function buildPilgrammedBar(

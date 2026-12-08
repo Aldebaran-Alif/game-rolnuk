@@ -59,17 +59,8 @@ local function formatDeltaSummary(d: EquipmentCatalog.StatDelta): string
 	return table.concat(parts, "  ")
 end
 
-local function makeBox(parent: Instance, name: string, bg: Color3, rimCol: Color3, rimThick: number): Frame
-	local f = Instance.new("Frame")
-	f.Name = name
-	f.BackgroundColor3 = bg
-	f.BorderSizePixel = 0
-	f.Parent = parent
-	local st = Instance.new("UIStroke")
-	st.Color = rimCol
-	st.Thickness = rimThick
-	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	st.Parent = f
+local function makeBox(parent: Instance, name: string, bg: Color3, rimCol: Color3, _rimThick: number): Frame
+	local f = InkTheme.CreateWobblyFrame(parent, name, UDim2.fromOffset(100, 40), bg, 0.04, rimCol, 4, 0.44)
 	return f
 end
 
@@ -123,101 +114,85 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 	backdrop.ZIndex = 1
 	backdrop.Parent = gui
 
-	local win = makeBox(backdrop, "ModalWindow", Color3.fromRGB(16, 16, 22), Color3.fromRGB(234, 234, 242), 2.0)
+	local win = Instance.new("Frame")
+	win.Name = "ModalWindow"
 	win.AnchorPoint = Vector2.new(0.5, 0.5)
-	win.Position = UDim2.fromScale(0.5, 0.5)
-	win.Size = UDim2.fromOffset(680, 444)
+	win.Position = UDim2.fromScale(0.5, 0.52)
+	win.Size = UDim2.fromOffset(700, 464)
+	win.BackgroundTransparency = 1
+	win.BorderSizePixel = 0
 	win.ZIndex = 2
+	win.Parent = backdrop
+
+	InkTheme.CreateInkCloudBackdrop(win, InkTheme.COLORS.CloudSlate, 0.14, 2, true, 0.78, true)
 
 	local winScale = Instance.new("UIScale")
 	winScale.Scale = 1
 	winScale.Parent = win
 
 	local headerTitle = Instance.new("TextLabel")
-	headerTitle.Position = UDim2.fromOffset(16, 12)
-	headerTitle.Size = UDim2.new(1, -180, 0, 28)
+	headerTitle.Position = UDim2.fromOffset(18, 10)
+	headerTitle.Size = UDim2.new(1, -210, 0, 32)
 	headerTitle.BackgroundTransparency = 1
 	headerTitle.FontFace = FONT_BOLD
-	headerTitle.TextSize = 21
+	headerTitle.TextSize = 26
 	headerTitle.TextXAlignment = Enum.TextXAlignment.Left
-	headerTitle.TextColor3 = Color3.fromRGB(255, 228, 134)
-	headerTitle.Text = "CABINET"
-	headerTitle.ZIndex = 3
+	headerTitle.TextColor3 = InkTheme.COLORS.InkWhite
+	headerTitle.Text = "Cabinet"
+	headerTitle.ZIndex = 5
 	headerTitle.Parent = win
+	InkTheme.AddInkTextStroke(headerTitle, 2.2)
 
 	local headerSub = Instance.new("TextLabel")
 	headerSub.AnchorPoint = Vector2.new(1, 0)
-	headerSub.Position = UDim2.new(1, -52, 0, 14)
-	headerSub.Size = UDim2.fromOffset(210, 24)
+	headerSub.Position = UDim2.new(1, -56, 0, 14)
+	headerSub.Size = UDim2.fromOffset(220, 26)
 	headerSub.BackgroundTransparency = 1
 	headerSub.FontFace = FONT_BOLD
-	headerSub.TextSize = 14
+	headerSub.TextSize = 16
 	headerSub.TextXAlignment = Enum.TextXAlignment.Right
-	headerSub.TextColor3 = Color3.fromRGB(255, 226, 98)
+	headerSub.TextColor3 = InkTheme.COLORS.InkGold
 	headerSub.Text = ""
-	headerSub.ZIndex = 3
+	headerSub.ZIndex = 5
 	headerSub.Parent = win
+	InkTheme.AddInkTextStroke(headerSub, 1.6)
 
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Name = "CloseModalBtn"
-	closeBtn.AnchorPoint = Vector2.new(1, 0)
-	closeBtn.Position = UDim2.new(1, -10, 0, 10)
-	closeBtn.Size = UDim2.fromOffset(30, 30)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(224, 72, 86)
-	closeBtn.BorderSizePixel = 0
-	closeBtn.FontFace = FONT_BOLD
-	closeBtn.TextSize = 16
-	closeBtn.TextColor3 = Color3.new(1, 1, 1)
-	closeBtn.Text = "X"
-	closeBtn.ZIndex = 4
-	closeBtn.Parent = win
+	local closeBtn = InkTheme.CreateSketchCloseButton(win, UDim2.new(1, -8, 0, 10), 46, 7)
+	InkTheme.CreateSketchDivider(win, UDim2.fromOffset(16, 44), UDim2.new(1, -32, 0, 10), 5)
 
-	-- Tab bar (visible only for Cabinet)
+	-- Tab bar (visible only for Cabinet — Screenshot 9 colored wobbly tabs!)
 	local tabBar = Instance.new("Frame")
-	tabBar.Position = UDim2.fromOffset(16, 48)
-	tabBar.Size = UDim2.new(1, -32, 0, 32)
+	tabBar.Position = UDim2.fromOffset(16, 56)
+	tabBar.Size = UDim2.new(1, -32, 0, 34)
 	tabBar.BackgroundTransparency = 1
-	tabBar.ZIndex = 3
+	tabBar.ZIndex = 5
 	tabBar.Parent = win
 
 	local tabLayout = Instance.new("UIListLayout")
 	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 8)
+	tabLayout.Padding = UDim.new(0, 10)
 	tabLayout.Parent = tabBar
 
-	local function makeTabBtn(label: string): TextButton
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.fromOffset(154, 30)
-		b.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
-		b.BorderSizePixel = 0
-		b.FontFace = FONT_BOLD
-		b.TextSize = 14
-		b.TextColor3 = Color3.new(1, 1, 1)
-		b.Text = label
-		b.ZIndex = 3
-		b.Parent = tabBar
-		local st = Instance.new("UIStroke")
-		st.Color = Color3.fromRGB(210, 214, 228)
-		st.Thickness = 1.3
-		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		st.Parent = b
+	local function makeTabBtn(label: string, col: Color3): TextButton
+		local b = InkTheme.CreateWobblyLabeledButton(tabBar, "Tab_" .. label, UDim2.fromOffset(154, 32), col, label, 15, 5)
 		return b
 	end
 
-	local skillsTabBtn = makeTabBtn("Skill Tree")
-	local equipTabBtn = makeTabBtn("Equipment")
+	local skillsTabBtn = makeTabBtn("Skill Tree", InkTheme.COLORS.TabStatus)
+	local equipTabBtn = makeTabBtn("Equipment", InkTheme.COLORS.TabQuest)
 
-	-- Body scrolling region
+	-- Body scrolling region (transparent so painted ink cloud & cursive filigree shine through!)
 	local bodyScroll = Instance.new("ScrollingFrame")
 	bodyScroll.Name = "ContentScroll"
-	bodyScroll.Position = UDim2.fromOffset(16, 88)
-	bodyScroll.Size = UDim2.new(1, -32, 1, -148)
-	bodyScroll.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+	bodyScroll.Position = UDim2.fromOffset(16, 94)
+	bodyScroll.Size = UDim2.new(1, -32, 1, -156)
+	bodyScroll.BackgroundTransparency = 1
 	bodyScroll.BorderSizePixel = 0
 	bodyScroll.ScrollBarThickness = 6
+	bodyScroll.ScrollBarImageColor3 = InkTheme.COLORS.InkWhite
 	bodyScroll.CanvasSize = UDim2.fromOffset(0, 0)
 	bodyScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	bodyScroll.ZIndex = 3
+	bodyScroll.ZIndex = 4
 	bodyScroll.Parent = win
 
 	local scrollPad = Instance.new("UIPadding")
@@ -232,38 +207,30 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 	scrollList.SortOrder = Enum.SortOrder.LayoutOrder
 	scrollList.Parent = bodyScroll
 
-	-- Footer summary strip (Stats preview / Reset SP / Tips)
-	local footer = makeBox(win, "FooterBar", Color3.fromRGB(22, 22, 30), Color3.fromRGB(120, 124, 142), 1.2)
+	-- Footer summary strip (hand-drawn wobbly ink bar!)
+	local footer = makeBox(win, "FooterBar", InkTheme.COLORS.InkCharcoal, InkTheme.COLORS.InkWhite, 1.2)
 	footer.AnchorPoint = Vector2.new(0, 1)
 	footer.Position = UDim2.new(0, 16, 1, -12)
-	footer.Size = UDim2.new(1, -32, 0, 42)
-	footer.ZIndex = 3
+	footer.Size = UDim2.new(1, -32, 0, 44)
+	footer.ZIndex = 4
 
 	local footerLbl = Instance.new("TextLabel")
-	footerLbl.Position = UDim2.fromOffset(10, 0)
-	footerLbl.Size = UDim2.new(1, -146, 1, 0)
+	footerLbl.Position = UDim2.fromOffset(12, 0)
+	footerLbl.Size = UDim2.new(1, -150, 1, 0)
 	footerLbl.BackgroundTransparency = 1
 	footerLbl.FontFace = FONT_BOLD
-	footerLbl.TextSize = 12
+	footerLbl.TextSize = 13
 	footerLbl.TextXAlignment = Enum.TextXAlignment.Left
 	footerLbl.TextWrapped = true
-	footerLbl.TextColor3 = Color3.fromRGB(226, 232, 244)
+	footerLbl.TextColor3 = Color3.fromRGB(234, 236, 244)
 	footerLbl.Text = ""
-	footerLbl.ZIndex = 4
+	footerLbl.ZIndex = 6
 	footerLbl.Parent = footer
+	InkTheme.AddInkTextStroke(footerLbl, 1.3)
 
-	local resetSkillsBtn = Instance.new("TextButton")
+	local resetSkillsBtn = InkTheme.CreateWobblyLabeledButton(footer, "ResetSkillsBtn", UDim2.fromOffset(124, 30), InkTheme.COLORS.DangerRed, "Reset Skills", 13, 6)
 	resetSkillsBtn.AnchorPoint = Vector2.new(1, 0.5)
-	resetSkillsBtn.Position = UDim2.new(1, -8, 0.5, 0)
-	resetSkillsBtn.Size = UDim2.fromOffset(124, 28)
-	resetSkillsBtn.BackgroundColor3 = Color3.fromRGB(92, 36, 44)
-	resetSkillsBtn.BorderSizePixel = 0
-	resetSkillsBtn.FontFace = FONT_BOLD
-	resetSkillsBtn.TextSize = 12
-	resetSkillsBtn.TextColor3 = Color3.fromRGB(255, 224, 226)
-	resetSkillsBtn.Text = "Reset Skills"
-	resetSkillsBtn.ZIndex = 4
-	resetSkillsBtn.Parent = footer
+	resetSkillsBtn.Position = UDim2.new(1, -10, 0.5, 0)
 
 	-- Cached profile slot state synced from PlayerDataService
 	local activeMenu: ActiveMenu = "None"
@@ -336,14 +303,16 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 
 		if activeMenu == "Cabinet" then
 			tabBar.Visible = true
-			bodyScroll.Position = UDim2.fromOffset(16, 88)
-			bodyScroll.Size = UDim2.new(1, -32, 1, -148)
-			headerTitle.Text = "CABINET — Skills & Gear"
+			bodyScroll.Position = UDim2.fromOffset(16, 94)
+			bodyScroll.Size = UDim2.new(1, -32, 1, -156)
+			headerTitle.Text = "Cabinet — Skills & Gear"
 			headerSub.Text = string.format("Free SP: %d / %d", freeSP, totalSP)
-			headerSub.TextColor3 = if freeSP > 0 then Color3.fromRGB(255, 228, 96) else Color3.fromRGB(190, 198, 214)
+			headerSub.TextColor3 = if freeSP > 0 then InkTheme.COLORS.InkGold else Color3.fromRGB(190, 198, 214)
 
-			skillsTabBtn.BackgroundColor3 = if cabinetTab == "Skills" then Color3.fromRGB(48, 72, 118) else Color3.fromRGB(26, 26, 36)
-			equipTabBtn.BackgroundColor3 = if cabinetTab == "Equipment" then Color3.fromRGB(48, 72, 118) else Color3.fromRGB(26, 26, 36)
+			InkTheme.SetButtonFill(skillsTabBtn, if cabinetTab == "Skills" then InkTheme.COLORS.TabStatus else InkTheme.COLORS.InkCharcoal)
+			InkTheme.SetButtonBorder(skillsTabBtn, if cabinetTab == "Skills" then InkTheme.COLORS.InkGold else InkTheme.COLORS.InkWhite)
+			InkTheme.SetButtonFill(equipTabBtn, if cabinetTab == "Equipment" then InkTheme.COLORS.TabQuest else InkTheme.COLORS.InkCharcoal)
+			InkTheme.SetButtonBorder(equipTabBtn, if cabinetTab == "Equipment" then InkTheme.COLORS.InkGold else InkTheme.COLORS.InkWhite)
 
 			resetSkillsBtn.Visible = (cabinetTab == "Skills")
 			footerLbl.Text = string.format(
@@ -403,32 +372,30 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 					desc.ZIndex = 5
 					desc.Parent = card
 
-					-- Base button (Toggle 0 <-> 1)
-					local baseBtn = Instance.new("TextButton")
+					-- Base & Ace wobbly ink buttons
+					local baseBtn = InkTheme.CreateWobblyLabeledButton(
+						card,
+						"BaseBtn",
+						UDim2.fromOffset(88, 36),
+						if tier >= 1 then InkTheme.COLORS.BuyGreen else Color3.fromRGB(36, 44, 62),
+						if tier == 1 then "Remove" else string.format("Base (%d SP)", def.baseCost),
+						12,
+						6
+					)
 					baseBtn.AnchorPoint = Vector2.new(1, 0.5)
 					baseBtn.Position = UDim2.new(1, -104, 0.5, 0)
-					baseBtn.Size = UDim2.fromOffset(88, 36)
-					baseBtn.BackgroundColor3 = if tier >= 1 then Color3.fromRGB(48, 118, 66) else Color3.fromRGB(36, 44, 62)
-					baseBtn.BorderSizePixel = 0
-					baseBtn.FontFace = FONT_BOLD
-					baseBtn.TextSize = 11
-					baseBtn.TextColor3 = Color3.new(1, 1, 1)
-					baseBtn.Text = if tier == 1 then "Remove" else string.format("Base (%d SP)", def.baseCost)
-					baseBtn.ZIndex = 5
-					baseBtn.Parent = card
 
-					local aceBtn = Instance.new("TextButton")
+					local aceBtn = InkTheme.CreateWobblyLabeledButton(
+						card,
+						"AceBtn",
+						UDim2.fromOffset(88, 36),
+						if tier == 2 then Color3.fromRGB(168, 120, 32) else Color3.fromRGB(46, 38, 64),
+						if tier == 2 then "ACED!" else string.format("Ace (%d SP)", def.baseCost + def.acedCost),
+						12,
+						6
+					)
 					aceBtn.AnchorPoint = Vector2.new(1, 0.5)
 					aceBtn.Position = UDim2.new(1, -8, 0.5, 0)
-					aceBtn.Size = UDim2.fromOffset(88, 36)
-					aceBtn.BackgroundColor3 = if tier == 2 then Color3.fromRGB(178, 128, 32) else Color3.fromRGB(44, 38, 60)
-					aceBtn.BorderSizePixel = 0
-					aceBtn.FontFace = FONT_BOLD
-					aceBtn.TextSize = 11
-					aceBtn.TextColor3 = Color3.new(1, 1, 1)
-					aceBtn.Text = if tier == 2 then "ACED!" else string.format("Ace (%d SP)", def.baseCost + def.acedCost)
-					aceBtn.ZIndex = 5
-					aceBtn.Parent = card
 
 					baseBtn.Activated:Connect(function()
 						local nextT = if tier == 1 then 0 else 1
@@ -462,22 +429,17 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 				}
 				for _, sd in slotDefs do
 					local gDef = if sd.itemId then EquipmentCatalog.Get(sd.itemId) else nil
-					local sb = Instance.new("TextButton")
-					sb.Size = UDim2.fromOffset(114, 56)
-					sb.BackgroundColor3 = if gDef then Color3.fromRGB(36, 46, 62) else Color3.fromRGB(20, 20, 28)
-					sb.BorderSizePixel = 0
-					sb.FontFace = FONT_BOLD
-					sb.TextSize = 11
-					sb.TextWrapped = true
-					sb.TextColor3 = if gDef then gDef.rarityColor else Color3.fromRGB(150, 156, 172)
-					sb.Text = sd.label .. "\n" .. (if gDef then gDef.name else "(Empty)")
-					sb.ZIndex = 5
-					sb.Parent = loadoutBox
-					local sRim = Instance.new("UIStroke")
-					sRim.Color = if gDef then gDef.rarityColor else Color3.fromRGB(96, 100, 116)
-					sRim.Thickness = 1.2
-					sRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-					sRim.Parent = sb
+					local sb, _, sRim, sLbl = InkTheme.CreateWobblyLabeledButton(
+						loadoutBox,
+						"Slot_" .. sd.label,
+						UDim2.fromOffset(114, 56),
+						if gDef then Color3.fromRGB(36, 46, 62) else InkTheme.COLORS.InkCharcoal,
+						sd.label .. "\n" .. (if gDef then gDef.name else "(Empty)"),
+						12,
+						6
+					)
+					sRim.ImageColor3 = if gDef then gDef.rarityColor else Color3.fromRGB(142, 146, 162)
+					sLbl.TextColor3 = if gDef then gDef.rarityColor else Color3.fromRGB(166, 172, 188)
 					if gDef then
 						sb.Activated:Connect(function()
 							cabinetAction:FireServer("UnequipSlot", sd.slotKind, sd.slotKey)
@@ -532,18 +494,17 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 					stLbl.ZIndex = 5
 					stLbl.Parent = card
 
-					local eqBtn = Instance.new("TextButton")
+					local eqBtn = InkTheme.CreateWobblyLabeledButton(
+						card,
+						"EquipBtn",
+						UDim2.fromOffset(102, 34),
+						if equipped then InkTheme.COLORS.DangerRed else InkTheme.COLORS.BuyGreen,
+						if equipped then "Unequip" else "Equip",
+						14,
+						6
+					)
 					eqBtn.AnchorPoint = Vector2.new(1, 0.5)
 					eqBtn.Position = UDim2.new(1, -10, 0.5, 0)
-					eqBtn.Size = UDim2.fromOffset(102, 34)
-					eqBtn.BackgroundColor3 = if equipped then Color3.fromRGB(116, 48, 52) else Color3.fromRGB(48, 128, 72)
-					eqBtn.BorderSizePixel = 0
-					eqBtn.FontFace = FONT_BOLD
-					eqBtn.TextSize = 13
-					eqBtn.TextColor3 = Color3.new(1, 1, 1)
-					eqBtn.Text = if equipped then "Unequip" else "Equip"
-					eqBtn.ZIndex = 5
-					eqBtn.Parent = card
 
 					eqBtn.Activated:Connect(function()
 						cabinetAction:FireServer("EquipGear", gid)
@@ -596,34 +557,32 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 			matLbl.ZIndex = 5
 			matLbl.Parent = matCard
 
-			local sellWoodBtn = Instance.new("TextButton")
+			local sellWoodBtn = InkTheme.CreateWobblyLabeledButton(
+				matCard,
+				"SellWoodBtn",
+				UDim2.fromOffset(132, 34),
+				if woodCount > 0 then Color3.fromRGB(132, 86, 42) else InkTheme.COLORS.InkCharcoal,
+				if woodCount > 0 then string.format("Sell Wood (+%dG)", woodCount * 5) else "Sell Wood (5G)",
+				12,
+				6
+			)
 			sellWoodBtn.AnchorPoint = Vector2.new(1, 0.5)
-			sellWoodBtn.Position = UDim2.new(1, -148, 0.5, 0)
-			sellWoodBtn.Size = UDim2.fromOffset(130, 34)
-			sellWoodBtn.BackgroundColor3 = if woodCount > 0 then Color3.fromRGB(132, 86, 42) else Color3.fromRGB(48, 48, 56)
-			sellWoodBtn.BorderSizePixel = 0
-			sellWoodBtn.FontFace = FONT_BOLD
-			sellWoodBtn.TextSize = 12
-			sellWoodBtn.TextColor3 = Color3.new(1, 1, 1)
-			sellWoodBtn.Text = if woodCount > 0 then string.format("Sell Wood (+%dG)", woodCount * 5) else "Sell Wood (5G)"
-			sellWoodBtn.ZIndex = 5
-			sellWoodBtn.Parent = matCard
+			sellWoodBtn.Position = UDim2.new(1, -150, 0.5, 0)
 			sellWoodBtn.Activated:Connect(function()
 				shopAction:FireServer("SellMaterial", "wood")
 			end)
 
-			local sellAppleBtn = Instance.new("TextButton")
+			local sellAppleBtn = InkTheme.CreateWobblyLabeledButton(
+				matCard,
+				"SellAppleBtn",
+				UDim2.fromOffset(132, 34),
+				if appleCount > 0 then InkTheme.COLORS.DangerRed else InkTheme.COLORS.InkCharcoal,
+				if appleCount > 0 then string.format("Sell Apples (+%dG)", appleCount * 4) else "Sell Apples (4G)",
+				12,
+				6
+			)
 			sellAppleBtn.AnchorPoint = Vector2.new(1, 0.5)
 			sellAppleBtn.Position = UDim2.new(1, -10, 0.5, 0)
-			sellAppleBtn.Size = UDim2.fromOffset(130, 34)
-			sellAppleBtn.BackgroundColor3 = if appleCount > 0 then Color3.fromRGB(154, 48, 52) else Color3.fromRGB(48, 48, 56)
-			sellAppleBtn.BorderSizePixel = 0
-			sellAppleBtn.FontFace = FONT_BOLD
-			sellAppleBtn.TextSize = 12
-			sellAppleBtn.TextColor3 = Color3.new(1, 1, 1)
-			sellAppleBtn.Text = if appleCount > 0 then string.format("Sell Apples (+%dG)", appleCount * 4) else "Sell Apples (4G)"
-			sellAppleBtn.ZIndex = 5
-			sellAppleBtn.Parent = matCard
 			sellAppleBtn.Activated:Connect(function()
 				shopAction:FireServer("SellMaterial", "apple")
 			end)
@@ -634,11 +593,12 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 					or (offer.kind == "Equipment" and ownedGear[offer.itemId] == true)
 				local canAfford = gold >= offer.price
 
+				local offerColor = offer.rarityColor or InkTheme.COLORS.InkWhite
 				local card = makeBox(
 					bodyScroll,
 					"Offer_" .. offer.id,
 					Color3.fromRGB(22, 22, 30),
-					offer.rarityColor,
+					offerColor,
 					1.3
 				)
 				card.LayoutOrder = idx
@@ -652,10 +612,11 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 				nm.FontFace = FONT_BOLD
 				nm.TextSize = 15
 				nm.TextXAlignment = Enum.TextXAlignment.Left
-				nm.TextColor3 = offer.rarityColor
+				nm.TextColor3 = offerColor
 				nm.Text = string.format("[%s] %s", offer.kind, offer.name)
-				nm.ZIndex = 5
+				nm.ZIndex = 6
 				nm.Parent = card
+				InkTheme.AddInkTextStroke(nm, 1.4)
 
 				local ds = Instance.new("TextLabel")
 				ds.Position = UDim2.fromOffset(10, 28)
@@ -666,24 +627,25 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 				ds.TextXAlignment = Enum.TextXAlignment.Left
 				ds.TextColor3 = Color3.fromRGB(204, 212, 226)
 				ds.Text = offer.description
-				ds.ZIndex = 5
+				ds.ZIndex = 6
 				ds.Parent = card
+				InkTheme.AddInkTextStroke(ds, 1.2)
 
-				local buyBtn = Instance.new("TextButton")
+				-- Authentic Screenshot 6 mossy-green Pilgrammed wobbly Buy button!
+				local buyBtn = InkTheme.CreateWobblyLabeledButton(
+					card,
+					"BuyBtn",
+					UDim2.fromOffset(118, 36),
+					if alreadyOwned
+						then InkTheme.COLORS.InkCharcoal
+						elseif canAfford then InkTheme.COLORS.BuyGreen
+						else InkTheme.COLORS.DangerRed,
+					if alreadyOwned then "OWNED" else string.format("Buy %d G", offer.price),
+					14,
+					6
+				)
 				buyBtn.AnchorPoint = Vector2.new(1, 0.5)
 				buyBtn.Position = UDim2.new(1, -10, 0.5, 0)
-				buyBtn.Size = UDim2.fromOffset(112, 34)
-				buyBtn.BackgroundColor3 = if alreadyOwned
-					then Color3.fromRGB(52, 56, 66)
-					elseif canAfford then Color3.fromRGB(48, 134, 74)
-					else Color3.fromRGB(88, 38, 42)
-				buyBtn.BorderSizePixel = 0
-				buyBtn.FontFace = FONT_BOLD
-				buyBtn.TextSize = 13
-				buyBtn.TextColor3 = Color3.new(1, 1, 1)
-				buyBtn.Text = if alreadyOwned then "OWNED" else string.format("Buy %d G", offer.price)
-				buyBtn.ZIndex = 5
-				buyBtn.Parent = card
 
 				if not alreadyOwned then
 					local oid = offer.id
@@ -768,16 +730,15 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 					{ label = "All", val = "all" },
 				}
 				for _, opt in options do
-					local b = Instance.new("TextButton")
-					b.Size = UDim2.fromOffset(132, 36)
-					b.BackgroundColor3 = if actionKey == "deposit" then Color3.fromRGB(44, 118, 72) else Color3.fromRGB(52, 78, 134)
-					b.BorderSizePixel = 0
-					b.FontFace = FONT_BOLD
-					b.TextSize = 14
-					b.TextColor3 = Color3.new(1, 1, 1)
-					b.Text = opt.label
-					b.ZIndex = 6
-					b.Parent = btnRow
+					local b = InkTheme.CreateWobblyLabeledButton(
+						btnRow,
+						"BankOpt_" .. opt.label,
+						UDim2.fromOffset(132, 36),
+						if actionKey == "deposit" then InkTheme.COLORS.BuyGreen else InkTheme.COLORS.TabStats,
+						opt.label,
+						15,
+						6
+					)
 					local v = opt.val
 					b.Activated:Connect(function()
 						bankAction:FireServer(actionKey, v)

@@ -156,63 +156,72 @@ function QuestHudController.Start()
 	barText.Parent = barBg
 	InkTheme.AddInkTextStroke(barText, 1.4)
 
-	-- 2. Authentic Pilgrammed Hand-Drawn Ink-Cloud NPC Dialogue Modal (painted cloud + filigree + wobbly choices!)
+	-- 2. Authentic Pilgrammed NPC Dialogue (Screenshot 5 "Vergil": ragged wide ink banner + tilted top-left speaker + floating wobbly choices below!)
 	local dlgFrame = Instance.new("Frame")
 	dlgFrame.Name = "DialogueBox"
 	dlgFrame.AnchorPoint = Vector2.new(0.5, 1)
-	dlgFrame.Position = UDim2.new(0.5, 0, 1, -134)
-	dlgFrame.Size = UDim2.fromOffset(600, 204)
+	dlgFrame.Position = UDim2.new(0.5, 0, 1, -116)
+	dlgFrame.Size = UDim2.fromOffset(740, 214)
 	dlgFrame.BackgroundTransparency = 1
 	dlgFrame.BorderSizePixel = 0
 	dlgFrame.Visible = false
 	dlgFrame.ZIndex = 12
 	dlgFrame.Parent = gui
 
-	InkTheme.CreateInkCloudBackdrop(dlgFrame, Color3.fromRGB(13, 12, 16), 0.08, 12, true, 0.84)
+	local dlgBanner = Instance.new("Frame")
+	dlgBanner.Name = "BannerHost"
+	dlgBanner.Position = UDim2.fromOffset(0, 6)
+	dlgBanner.Size = UDim2.new(1, 0, 0, 138)
+	dlgBanner.BackgroundTransparency = 1
+	dlgBanner.ZIndex = 12
+	dlgBanner.Parent = dlgFrame
 
+	InkTheme.CreateDialogueBanner(dlgBanner, 12, 0.14)
+
+	-- Iconic slightly tilted white serif speaker name perched on top-left corner (Screenshot 5!)
 	local speakerLbl = Instance.new("TextLabel")
-	speakerLbl.Position = UDim2.fromOffset(26, 10)
-	speakerLbl.Size = UDim2.new(1, -52, 0, 28)
+	speakerLbl.Name = "SpeakerName"
+	speakerLbl.Position = UDim2.fromOffset(4, -22)
+	speakerLbl.Size = UDim2.fromOffset(320, 42)
+	speakerLbl.Rotation = -6
 	speakerLbl.BackgroundTransparency = 1
-	speakerLbl.FontFace = PILGRAMMED_ITALIC
-	speakerLbl.TextSize = 22
+	speakerLbl.FontFace = PILGRAMMED_FONT
+	speakerLbl.TextSize = 32
 	speakerLbl.TextXAlignment = Enum.TextXAlignment.Left
-	speakerLbl.TextColor3 = Color3.fromRGB(255, 228, 128)
+	speakerLbl.TextColor3 = InkTheme.COLORS.InkWhite
 	speakerLbl.Text = "Elder-ton"
-	speakerLbl.ZIndex = 15
-	speakerLbl.Parent = dlgFrame
-	InkTheme.AddInkTextStroke(speakerLbl, 2.0)
-
-	InkTheme.CreateSketchDivider(dlgFrame, UDim2.fromOffset(22, 38), UDim2.new(1, -44, 0, 10), 15)
+	speakerLbl.ZIndex = 16
+	speakerLbl.Parent = dlgBanner
+	InkTheme.AddInkTextStroke(speakerLbl, 2.5)
 
 	local bodyBtn = Instance.new("TextButton")
-	bodyBtn.Position = UDim2.fromOffset(26, 50)
-	bodyBtn.Size = UDim2.new(1, -52, 0, 66)
+	bodyBtn.Position = UDim2.fromOffset(32, 18)
+	bodyBtn.Size = UDim2.new(1, -64, 1, -30)
 	bodyBtn.BackgroundTransparency = 1
 	bodyBtn.FontFace = PILGRAMMED_SERIF
-	bodyBtn.TextSize = 17
-	bodyBtn.TextXAlignment = Enum.TextXAlignment.Left
-	bodyBtn.TextYAlignment = Enum.TextYAlignment.Top
+	bodyBtn.TextSize = 23
+	bodyBtn.TextXAlignment = Enum.TextXAlignment.Center
+	bodyBtn.TextYAlignment = Enum.TextYAlignment.Center
 	bodyBtn.TextWrapped = true
-	bodyBtn.TextColor3 = Color3.fromRGB(246, 244, 238)
+	bodyBtn.TextColor3 = InkTheme.COLORS.InkWhite
 	bodyBtn.Text = ""
 	bodyBtn.AutoButtonColor = false
 	bodyBtn.ZIndex = 15
-	bodyBtn.Parent = dlgFrame
-	InkTheme.AddInkTextStroke(bodyBtn, 1.5)
+	bodyBtn.Parent = dlgBanner
+	InkTheme.AddInkTextStroke(bodyBtn, 2.0)
 
 	local choicesBox = Instance.new("Frame")
-	choicesBox.Position = UDim2.fromOffset(26, 124)
-	choicesBox.Size = UDim2.new(1, -52, 0, 56)
+	choicesBox.Position = UDim2.fromOffset(0, 156)
+	choicesBox.Size = UDim2.new(1, 0, 0, 52)
 	choicesBox.BackgroundTransparency = 1
 	choicesBox.ZIndex = 15
 	choicesBox.Parent = dlgFrame
 
 	local cLayout = Instance.new("UIListLayout")
 	cLayout.FillDirection = Enum.FillDirection.Horizontal
-	cLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	cLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	cLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	cLayout.Padding = UDim.new(0, 12)
+	cLayout.Padding = UDim.new(0, 18)
 	cLayout.Parent = choicesBox
 
 	-- Typewriter state (MaxVisibleGraphemes, tap-to-finish before choosing)
@@ -254,17 +263,17 @@ function QuestHudController.Start()
 
 		local choices = screenData.choices :: { { id: string, label: string } }?
 		if choices then
-			local btnW = if #choices == 1 then 352 else 264
+			local btnW = if #choices == 1 then 320 elseif #choices == 2 then 258 else 214
 			for idx, c in choices do
-				local fillCol = if idx == 1 then Color3.fromRGB(48, 72, 46) else Color3.fromRGB(30, 29, 40)
-				local rimCol = if idx == 1 then Color3.fromRGB(178, 244, 158) else Color3.fromRGB(238, 236, 230)
+				local fillCol = InkTheme.COLORS.InkCharcoal
+				local rimCol = InkTheme.COLORS.InkWhite
 				local btn, fillImg, rimImg = InkTheme.CreateWobblyLabeledButton(
 					choicesBox,
 					"Choice_" .. tostring(idx),
-					UDim2.fromOffset(btnW, 46),
+					UDim2.fromOffset(btnW, 44),
 					fillCol,
 					c.label,
-					16,
+					17,
 					16
 				)
 				btn.LayoutOrder = idx
@@ -272,7 +281,7 @@ function QuestHudController.Start()
 				rimImg.ImageColor3 = rimCol
 
 				btn.MouseEnter:Connect(function()
-					fillImg.ImageColor3 = if idx == 1 then Color3.fromRGB(66, 98, 62) else Color3.fromRGB(46, 46, 62)
+					fillImg.ImageColor3 = InkTheme.COLORS.InkHover
 					rimImg.ImageColor3 = InkTheme.COLORS.InkGold
 				end)
 				btn.MouseLeave:Connect(function()

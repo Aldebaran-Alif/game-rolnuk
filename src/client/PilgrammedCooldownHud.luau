@@ -221,6 +221,20 @@ local function createSlot(name: string, parent: Instance, mask: { string }, cust
 	popScale.Scale = 1
 	popScale.Parent = btn
 
+	local wobblyRim = Instance.new("ImageLabel")
+	wobblyRim.Name = "WobblyBorder"
+	wobblyRim.AnchorPoint = Vector2.new(0.5, 0.5)
+	wobblyRim.Position = UDim2.fromScale(0.5, 0.5)
+	wobblyRim.Size = UDim2.new(1, 4, 1, 4)
+	wobblyRim.BackgroundTransparency = 1
+	wobblyRim.Image = InkTheme.ASSETS.WobblyBorder
+	wobblyRim.ScaleType = Enum.ScaleType.Slice
+	wobblyRim.SliceCenter = Rect.new(44, 44, 212, 212)
+	wobblyRim.SliceScale = 0.22
+	wobblyRim.Active = false
+	wobblyRim.ZIndex = 4
+	wobblyRim.Parent = btn
+
 	local fillBar = Instance.new("Frame")
 	fillBar.Name = "FillBar"
 	fillBar.AnchorPoint = Vector2.new(0, 1)

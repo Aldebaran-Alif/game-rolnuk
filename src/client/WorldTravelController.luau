@@ -122,61 +122,50 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 	flashFrame.ZIndex = 20
 	flashFrame.Parent = gui
 
-	-- Mirror Destination Modal
+	-- Mirror Destination Modal (Pilgrammed Ink Cloud + Wobbly Warp Cards + Coral X!)
 	local mirrorModal = Instance.new("Frame")
 	mirrorModal.Name = "MirrorWarpModal"
 	mirrorModal.AnchorPoint = Vector2.new(0.5, 0.5)
-	mirrorModal.Position = UDim2.fromScale(0.5, 0.46)
-	mirrorModal.Size = UDim2.fromOffset(368, 326)
-	mirrorModal.BackgroundColor3 = Color3.fromRGB(18, 16, 24)
-	mirrorModal.BackgroundTransparency = 0.08
+	mirrorModal.Position = UDim2.fromScale(0.5, 0.48)
+	mirrorModal.Size = UDim2.fromOffset(400, 344)
+	mirrorModal.BackgroundTransparency = 1
 	mirrorModal.BorderSizePixel = 0
 	mirrorModal.Visible = false
 	mirrorModal.ZIndex = 12
 	mirrorModal.Parent = gui
 
-	local mRim = Instance.new("UIStroke")
-	mRim.Color = Color3.fromRGB(168, 226, 255)
-	mRim.Thickness = 2
-	mRim.Parent = mirrorModal
+	InkTheme.CreateInkCloudBackdrop(mirrorModal, InkTheme.COLORS.CloudDeep, 0.12, 12, true, 0.78, true)
 
 	local mTitle = Instance.new("TextLabel")
-	mTitle.Position = UDim2.fromOffset(14, 10)
-	mTitle.Size = UDim2.new(1, -50, 0, 26)
+	mTitle.Position = UDim2.fromOffset(16, 10)
+	mTitle.Size = UDim2.new(1, -60, 0, 30)
 	mTitle.BackgroundTransparency = 1
 	mTitle.FontFace = PILGRAMMED_FONT
-	mTitle.TextSize = 18
+	mTitle.TextSize = 24
 	mTitle.TextXAlignment = Enum.TextXAlignment.Left
 	mTitle.TextColor3 = Color3.fromRGB(204, 242, 255)
 	mTitle.Text = "Mirror Warp"
-	mTitle.ZIndex = 13
+	mTitle.ZIndex = 15
 	mTitle.Parent = mirrorModal
+	InkTheme.AddInkTextStroke(mTitle, 2.0)
 
-	local mClose = Instance.new("TextButton")
-	mClose.AnchorPoint = Vector2.new(1, 0)
-	mClose.Position = UDim2.new(1, -10, 0, 10)
-	mClose.Size = UDim2.fromOffset(28, 26)
-	mClose.BackgroundColor3 = Color3.fromRGB(48, 28, 34)
-	mClose.BorderSizePixel = 0
-	mClose.FontFace = PILGRAMMED_FONT
-	mClose.TextSize = 15
-	mClose.TextColor3 = Color3.new(1, 1, 1)
-	mClose.Text = "X"
-	mClose.ZIndex = 13
-	mClose.Parent = mirrorModal
+	InkTheme.CreateSketchDivider(mirrorModal, UDim2.fromOffset(14, 42), UDim2.new(1, -28, 0, 10), 15)
+
+	local mClose = InkTheme.CreateSketchCloseButton(mirrorModal, UDim2.new(1, -8, 0, 10), 42, 16)
 	mClose.Activated:Connect(function()
 		mirrorModal.Visible = false
 	end)
 
 	local mList = Instance.new("ScrollingFrame")
-	mList.Position = UDim2.fromOffset(14, 46)
-	mList.Size = UDim2.new(1, -28, 1, -60)
+	mList.Position = UDim2.fromOffset(14, 56)
+	mList.Size = UDim2.new(1, -28, 1, -70)
 	mList.BackgroundTransparency = 1
 	mList.BorderSizePixel = 0
 	mList.ScrollBarThickness = 5
+	mList.ScrollBarImageColor3 = InkTheme.COLORS.InkWhite
 	mList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	mList.CanvasSize = UDim2.new(0, 0, 0, 0)
-	mList.ZIndex = 13
+	mList.ZIndex = 14
 	mList.Parent = mirrorModal
 
 	local mLayout = Instance.new("UIListLayout")
@@ -244,39 +233,41 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 			local isUnlocked = table.find(unlockedIds, id) ~= nil
 			local isHere = (id == sourceMirrorId)
 
-			local btn = Instance.new("TextButton")
+			local fillCol = if isHere
+				then Color3.fromRGB(32, 44, 54)
+				elseif isUnlocked then Color3.fromRGB(34, 48, 66)
+				else Color3.fromRGB(26, 24, 30)
+			local rimCol = if isHere
+				then Color3.fromRGB(118, 186, 220)
+				elseif isUnlocked then Color3.fromRGB(168, 234, 255)
+				else Color3.fromRGB(92, 90, 102)
+			local txtCol = if isHere
+				then Color3.fromRGB(168, 224, 245)
+				elseif isUnlocked then InkTheme.COLORS.InkWhite
+				else Color3.fromRGB(146, 148, 160)
+			local labelTxt = if isHere
+				then (def.displayName .. "  (Current Mirror)")
+				elseif isUnlocked then ("Warp -> " .. def.displayName .. "  [" .. def.zoneName .. "]")
+				else ("Locked (" .. def.displayName .. " — Discover in " .. def.zoneName .. ")")
+
+			local btn, _, rimImg, lbl = InkTheme.CreateWobblyLabeledButton(
+				mList,
+				"Mirror_" .. id,
+				UDim2.new(1, -4, 0, 44),
+				fillCol,
+				labelTxt,
+				15,
+				15
+			)
 			btn.LayoutOrder = order
-			btn.Size = UDim2.new(1, 0, 0, 44)
-			btn.BorderSizePixel = 0
-			btn.AutoButtonColor = isUnlocked and not isHere
-			btn.FontFace = PILGRAMMED_FONT
-			btn.TextSize = 14
-			btn.ZIndex = 14
-			btn.Parent = mList
+			rimImg.ImageColor3 = rimCol
+			lbl.TextColor3 = txtCol
 
-			local st = Instance.new("UIStroke")
-			st.Thickness = 1.4
-			st.Parent = btn
-
-			if isHere then
-				btn.BackgroundColor3 = Color3.fromRGB(32, 44, 54)
-				btn.TextColor3 = Color3.fromRGB(168, 224, 245)
-				btn.Text = def.displayName .. "  (Current Mirror)"
-				st.Color = Color3.fromRGB(118, 186, 220)
-			elseif isUnlocked then
-				btn.BackgroundColor3 = Color3.fromRGB(34, 48, 66)
-				btn.TextColor3 = Color3.new(1, 1, 1)
-				btn.Text = "Warp -> " .. def.displayName .. "  [" .. def.zoneName .. "]"
-				st.Color = Color3.fromRGB(142, 226, 255)
+			if isUnlocked and not isHere then
 				btn.Activated:Connect(function()
 					mirrorModal.Visible = false
 					worldTravel:FireServer("WarpMirror", sourceMirrorId, id)
 				end)
-			else
-				btn.BackgroundColor3 = Color3.fromRGB(26, 24, 30)
-				btn.TextColor3 = Color3.fromRGB(140, 140, 152)
-				btn.Text = "Locked (" .. def.displayName .. " — Discover in " .. def.zoneName .. ")"
-				st.Color = Color3.fromRGB(74, 72, 82)
 			end
 		end
 

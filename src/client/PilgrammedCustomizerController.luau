@@ -95,92 +95,9 @@ local function parseColorText(text: string): Color3?
 	return nil
 end
 
--- Seamless CanvasGroup scalloped warm ink-cloud silhouette (exact Pilgrammed aesthetic!)
-local function buildWarmInkCloud(parent: Instance, transparency: number, baseZ: number, filigreeSide: "Left" | "Right")
-	local holder = Instance.new("CanvasGroup")
-	holder.Name = "InkCloudLayer"
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.fromScale(0.5, 0.5)
-	holder.Size = UDim2.new(1, 52, 1, 52)
-	holder.BackgroundTransparency = 1
-	holder.GroupTransparency = transparency
-	holder.BorderSizePixel = 0
-	holder.Active = false
-	holder.ZIndex = baseZ
-	holder.Parent = parent
-
-	local core = Instance.new("Frame")
-	core.Size = UDim2.new(1, -68, 1, -68)
-	core.Position = UDim2.fromOffset(34, 34)
-	core.BackgroundColor3 = COLORS.CloudWarm
-	core.BackgroundTransparency = 0
-	core.BorderSizePixel = 0
-	core.Active = false
-	core.ZIndex = baseZ
-	core.Parent = holder
-	local cc = Instance.new("UICorner")
-	cc.CornerRadius = UDim.new(0, 26)
-	cc.Parent = core
-
-	local lobes: { { x: number, y: number, w: number, h: number } } = {
-		{ x = 0.08, y = 0.02, w = 0.28, h = 0.14 },
-		{ x = 0.36, y = 0.00, w = 0.30, h = 0.16 },
-		{ x = 0.66, y = 0.02, w = 0.28, h = 0.15 },
-		{ x = 0.10, y = 0.86, w = 0.28, h = 0.14 },
-		{ x = 0.40, y = 0.87, w = 0.30, h = 0.14 },
-		{ x = 0.68, y = 0.85, w = 0.26, h = 0.15 },
-		{ x = 0.01, y = 0.16, w = 0.14, h = 0.28 },
-		{ x = 0.01, y = 0.48, w = 0.14, h = 0.30 },
-		{ x = 0.86, y = 0.18, w = 0.14, h = 0.28 },
-		{ x = 0.85, y = 0.52, w = 0.15, h = 0.30 },
-	}
-	for idx, l in lobes do
-		local puff = Instance.new("Frame")
-		puff.Name = "Lobe_" .. tostring(idx)
-		puff.AnchorPoint = Vector2.new(0.5, 0.5)
-		puff.Position = UDim2.fromScale(l.x + l.w * 0.5, l.y + l.h * 0.5)
-		puff.Size = UDim2.fromScale(l.w, l.h)
-		puff.BackgroundColor3 = COLORS.CloudWarm
-		puff.BackgroundTransparency = 0
-		puff.BorderSizePixel = 0
-		puff.Active = false
-		puff.ZIndex = baseZ
-		puff.Parent = holder
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(1, 0)
-		c.Parent = puff
-	end
-
-	local loops = if filigreeSide == "Left"
-		then {
-			{ x = 0.16, y = 0.66, sz = 66 },
-			{ x = 0.24, y = 0.78, sz = 54 },
-			{ x = 0.14, y = 0.86, sz = 46 },
-		}
-		else {
-			{ x = 0.34, y = 0.68, sz = 58 },
-			{ x = 0.64, y = 0.74, sz = 64 },
-			{ x = 0.46, y = 0.84, sz = 50 },
-		}
-	for i, lp in loops do
-		local ring = Instance.new("Frame")
-		ring.Name = "Filigree_" .. tostring(i)
-		ring.AnchorPoint = Vector2.new(0.5, 0.5)
-		ring.Position = UDim2.fromScale(lp.x, lp.y)
-		ring.Size = UDim2.fromOffset(lp.sz, lp.sz)
-		ring.BackgroundTransparency = 1
-		ring.Active = false
-		ring.ZIndex = baseZ + 1
-		ring.Parent = holder
-		local rc = Instance.new("UICorner")
-		rc.CornerRadius = UDim.new(1, 0)
-		rc.Parent = ring
-		local rs = Instance.new("UIStroke")
-		rs.Color = Color3.fromRGB(160, 146, 130)
-		rs.Thickness = 3.2
-		rs.Transparency = 0.84
-		rs.Parent = ring
-	end
+-- Authentic Pilgrammed warm sepia-brown 9-Slice Ink Cloud + Continuous Cursive Filigree + Ink Splatter (Screenshot 8!)
+local function buildWarmInkCloud(parent: Instance, transparency: number, baseZ: number, _filigreeSide: "Left" | "Right")
+	InkTheme.CreateInkCloudBackdrop(parent, COLORS.CloudWarm, transparency, baseZ, true, 0.78, true)
 end
 
 local function makeBorderBtn(
@@ -192,28 +109,20 @@ local function makeBorderBtn(
 	textSize: number,
 	zIndex: number
 ): (TextButton, UIStroke)
-	local b = Instance.new("TextButton")
-	b.Name = name
-	b.Size = size
-	b.BackgroundColor3 = bg
-	b.BorderSizePixel = 1
-	b.BorderColor3 = COLORS.BorderBlack
-	b.AutoButtonColor = false
-	b.FontFace = FONT_SERIF_BOLD
-	b.TextSize = textSize
-	b.TextColor3 = COLORS.TextMain
-	b.Text = text
-	b.ZIndex = zIndex
-	b.Parent = parent
+	local b, fillImg, rimImg = InkTheme.CreateWobblyLabeledButton(parent, name, size, bg, text, textSize, zIndex)
 
+	-- Keep reactive UIStroke proxy (disabled visually) so existing callers setting rim.Color / b.BackgroundColor3 tint the 9-Slice wobbly art!
 	local rim = Instance.new("UIStroke")
 	rim.Name = "Rim"
 	rim.Color = COLORS.BorderWhite
-	rim.Thickness = 1.6
-	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rim.Enabled = false
 	rim.Parent = b
-
-	addTextStroke(b, 1.4)
+	rim:GetPropertyChangedSignal("Color"):Connect(function()
+		rimImg.ImageColor3 = rim.Color
+	end)
+	b:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+		fillImg.ImageColor3 = b.BackgroundColor3
+	end)
 	return b, rim
 end
 
@@ -540,37 +449,11 @@ function PilgrammedCustomizerController.Start(
 	charTitle.Parent = leftPanel
 	addTextStroke(charTitle, 2.2)
 
-	local charHLine = Instance.new("Frame")
-	charHLine.Position = UDim2.fromOffset(18, 52)
-	charHLine.Size = UDim2.new(1, -36, 0, 2)
-	charHLine.BackgroundColor3 = COLORS.BorderWhite
-	charHLine.BorderSizePixel = 0
-	charHLine.ZIndex = 6
-	charHLine.Parent = leftPanel
+	InkTheme.CreateSketchDivider(leftPanel, UDim2.fromOffset(18, 48), UDim2.new(1, -36, 0, 10), 6)
 
-	-- Coral-red circular X button at top-right of Character cloud (exact Screenshot 1 & 2 position!)
-	local closeXBtn = Instance.new("TextButton")
+	-- Hand-sketched coral-red (X) button at top-right of Character cloud (exact Screenshot 8!)
+	local closeXBtn = InkTheme.CreateSketchCloseButton(leftPanel, UDim2.new(1, 10, 0, 8), 48, 9)
 	closeXBtn.Name = "CloseCustomizerBtn"
-	closeXBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-	closeXBtn.Position = UDim2.new(1, 10, 0, 8)
-	closeXBtn.Size = UDim2.fromOffset(46, 46)
-	closeXBtn.BackgroundColor3 = COLORS.CloseCoral
-	closeXBtn.BorderSizePixel = 0
-	closeXBtn.AutoButtonColor = false
-	closeXBtn.FontFace = FONT_SERIF_BOLD
-	closeXBtn.TextSize = 24
-	closeXBtn.TextColor3 = COLORS.BorderBlack
-	closeXBtn.Text = "X"
-	closeXBtn.ZIndex = 9
-	closeXBtn.Parent = leftPanel
-	local xCorner = Instance.new("UICorner")
-	xCorner.CornerRadius = UDim.new(1, 0)
-	xCorner.Parent = closeXBtn
-	local xRim = Instance.new("UIStroke")
-	xRim.Color = COLORS.BorderBlack
-	xRim.Thickness = 2.8
-	xRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	xRim.Parent = closeXBtn
 
 	-- Vertical Face & Hair Tab Buttons on left edge
 	local faceTabBtn, faceTabRim = makeBorderBtn(leftPanel, "FaceTabBtn", UDim2.fromOffset(82, 82), COLORS.CardSelected, "Face", 24, 6)
