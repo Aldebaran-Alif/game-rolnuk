@@ -126,6 +126,46 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 	zbSubStroke.Transparency = 1
 	zbSubStroke.Parent = zbSub
 
+	-- Subtle eye-comfortable Frost Atmosphere Edge Mist when inside Cold Trail / The Mountain / Mountain Outpost
+	local frostTop = Instance.new("Frame")
+	frostTop.Name = "FrostAtmosphereTop"
+	frostTop.Size = UDim2.new(1, 0, 0.24, 68)
+	frostTop.Position = UDim2.new(0, 0, 0, -68)
+	frostTop.BackgroundColor3 = Color3.fromRGB(204, 232, 246)
+	frostTop.BackgroundTransparency = 1
+	frostTop.BorderSizePixel = 0
+	frostTop.Active = false
+	frostTop.ZIndex = 1
+	frostTop.Parent = gui
+	local ftGrad = Instance.new("UIGradient")
+	ftGrad.Rotation = 90
+	ftGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.0),
+		NumberSequenceKeypoint.new(0.45, 0.65),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	ftGrad.Parent = frostTop
+
+	local frostBot = Instance.new("Frame")
+	frostBot.Name = "FrostAtmosphereBottom"
+	frostBot.AnchorPoint = Vector2.new(0, 1)
+	frostBot.Size = UDim2.new(1, 0, 0.20, 0)
+	frostBot.Position = UDim2.fromScale(0, 1)
+	frostBot.BackgroundColor3 = Color3.fromRGB(196, 226, 242)
+	frostBot.BackgroundTransparency = 1
+	frostBot.BorderSizePixel = 0
+	frostBot.Active = false
+	frostBot.ZIndex = 1
+	frostBot.Parent = gui
+	local fbGrad = Instance.new("UIGradient")
+	fbGrad.Rotation = -90
+	fbGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.0),
+		NumberSequenceKeypoint.new(0.45, 0.68),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	fbGrad.Parent = frostBot
+
 	-- Mirror Warp Flash Overlay (brief Pilgrammed white flash on teleport)
 	local flashFrame = Instance.new("Frame")
 	flashFrame.Name = "MirrorFlash"
@@ -428,6 +468,11 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 				Spread = zone.sunRaysSpread,
 			})
 		end
+		local snowLevel = zone.snowIntensity or 0
+		LocalPlayer:SetAttribute("ZoneSnowIntensity", snowLevel)
+		local targetFrostTrans = if snowLevel > 0.05 then (1 - 0.16 * snowLevel) else 1
+		runLightingTween(frostTop, ti, { BackgroundTransparency = targetFrostTrans })
+		runLightingTween(frostBot, ti, { BackgroundTransparency = targetFrostTrans })
 	end
 
 	local acc = 0

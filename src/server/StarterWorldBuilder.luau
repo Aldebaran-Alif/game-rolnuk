@@ -16,6 +16,7 @@ local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local PrairieTerrainBuilder = require(script.Parent:WaitForChild("PrairieTerrainBuilder"))
+local QuestDialogueService = require(script.Parent:WaitForChild("QuestDialogueService"))
 local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
 local WorldTravelService = require(script.Parent:WaitForChild("WorldTravelService"))
 
@@ -1100,11 +1101,16 @@ function StarterWorldBuilder.BuildAndBind()
 	worldRoot.Name = "HavenbrookWorld"
 	worldRoot.Parent = workspace -- Parent early so PrairieTerrainBuilder raycasts work immediately!
 
-	-- 1. Vast Multi-Elevation Prairie, Hills, Windmill, Watchtower, King's Den Gate, Waterfall & Coastal Biomes
+	-- 1. Vast Multi-Elevation Prairie, Colossal Mountain & Outpost, Windmill, Watchtower, King's Den Gate, Waterfall & Coastal Biomes
 	local terrainBuildRes = PrairieTerrainBuilder.Build(worldRoot)
 	if terrainBuildRes and terrainBuildRes.bedPrompts then
 		for bedId, bedPrompt in terrainBuildRes.bedPrompts do
 			WorldTravelService.BindBedPrompt(bedId, bedPrompt)
+		end
+	end
+	if terrainBuildRes and terrainBuildRes.outpostNpcs then
+		for _, npcRef in terrainBuildRes.outpostNpcs do
+			QuestDialogueService.RegisterDialogueNpc(npcRef.npcId, npcRef.root, npcRef.prompt)
 		end
 	end
 
@@ -1268,6 +1274,9 @@ function StarterWorldBuilder.BuildAndBind()
 
 	local desertMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.desert_gate_mirror, 12.0)
 	WorldTravelService.BindMirrorPrompt("desert_gate_mirror", desertMirrorPrompt)
+
+	local outpostMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.mountain_outpost_mirror, 176.0, -90)
+	WorldTravelService.BindMirrorPrompt("mountain_outpost_mirror", outpostMirrorPrompt)
 
 	-- 5. Authentic Pilgrammed Misty Teal-Aqua Initial Atmosphere Baseline
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")

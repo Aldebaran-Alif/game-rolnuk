@@ -50,6 +50,30 @@ local particles: { ActiveParticle } = {}
 local treeBars: { [Model]: { gui: BillboardGui, fill: Frame, lbl: TextLabel, hideAt: number } } = {}
 local rng = Random.new()
 
+type BlizzardFlake = {
+	part: Part,
+	offset: Vector3,
+	speedY: number,
+	driftX: number,
+	driftZ: number,
+	phase: number,
+	rotSpeed: Vector3,
+	rot: Vector3,
+	baseSize: number,
+}
+local blizzardFolder: Folder? = nil
+local blizzardFlakes: { BlizzardFlake } = {}
+local blizzardMistPart: Part? = nil
+local blizzardMistEmitter: ParticleEmitter? = nil
+local blizzardBlend = 0.0
+local indoorCheckAcc = 0.0
+local isUnderRoof = false
+local IS_TOUCH_DEVICE = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local BLIZZARD_FLAKE_COUNT = if IS_TOUCH_DEVICE then 54 else 145
+local BLIZZARD_HALF_X = 20
+local BLIZZARD_HALF_Y = 12
+local BLIZZARD_HALF_Z = 20
+
 local MAX_PARTICLES = 60
 local SMITH_CYCLE = 1.15 -- seconds per anvil hammer strike
 
@@ -401,6 +425,89 @@ function WorldAmbientVFX.Start()
 		end
 	end)
 
+	-- Client-only Pilgrammed Blizzard Square-Snowflake Pool + Swirling Snow-Mist Curtain (Photos 2, 4, 5!)
+	local oldBlizz = workspace:FindFirstChild("ClientBlizzardVFX")
+	if oldBlizz then
+		oldBlizz:Destroy()
+	end
+	local bFolder = Instance.new("Folder")
+	bFolder.Name = "ClientBlizzardVFX"
+	bFolder.Parent = workspace
+	blizzardFolder = bFolder
+
+	for i = 1, BLIZZARD_FLAKE_COUNT do
+		local sz = rng:NextNumber(0.14, 0.36)
+		local p = Instance.new("Part")
+		p.Name = "SnowSquare_" .. tostring(i)
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Color = Color3.fromRGB(244, 250, 255)
+		p.Size = Vector3.new(sz, sz, 0.04)
+		p.Transparency = 1
+		p.CFrame = CFrame.new(0, -500, 0)
+		p.Parent = bFolder
+		table.insert(blizzardFlakes, {
+			part = p,
+			offset = Vector3.new(
+				rng:NextNumber(-BLIZZARD_HALF_X, BLIZZARD_HALF_X),
+				rng:NextNumber(-BLIZZARD_HALF_Y, BLIZZARD_HALF_Y),
+				rng:NextNumber(-BLIZZARD_HALF_Z, BLIZZARD_HALF_Z)
+			),
+			speedY = rng:NextNumber(4.4, 8.2),
+			driftX = rng:NextNumber(3.4, 6.8),
+			driftZ = rng:NextNumber(1.4, 3.6),
+			phase = rng:NextNumber(0, math.pi * 2),
+			rotSpeed = Vector3.new(rng:NextNumber(-2.5, 2.5), rng:NextNumber(-2.8, 2.8), rng:NextNumber(-3.2, 3.2)),
+			rot = Vector3.new(rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28)),
+			baseSize = sz,
+		})
+	end
+
+	local mistPart = Instance.new("Part")
+	mistPart.Name = "BlizzardMistAnchor"
+	mistPart.Anchored = true
+	mistPart.CanCollide = false
+	mistPart.CanQuery = false
+	mistPart.CanTouch = false
+	mistPart.CastShadow = false
+	mistPart.Transparency = 1
+	mistPart.Size = Vector3.new(44, 14, 44)
+	mistPart.CFrame = CFrame.new(0, -500, 0)
+	mistPart.Parent = bFolder
+	blizzardMistPart = mistPart
+
+	local mistEm = Instance.new("ParticleEmitter")
+	mistEm.Name = "BlizzardWindMist"
+	mistEm.Color = ColorSequence.new(Color3.fromRGB(218, 236, 246), Color3.fromRGB(238, 248, 255))
+	mistEm.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 7.5),
+		NumberSequenceKeypoint.new(0.5, 14.0),
+		NumberSequenceKeypoint.new(1, 18.0),
+	})
+	mistEm.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(0.25, 0.87),
+		NumberSequenceKeypoint.new(0.75, 0.90),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	mistEm.Lifetime = NumberRange.new(2.2, 3.4)
+	mistEm.Rate = if IS_TOUCH_DEVICE then 4 else 10
+	mistEm.Speed = NumberRange.new(6.0, 11.5)
+	mistEm.Acceleration = Vector3.new(5.5, -0.6, 2.2)
+	mistEm.SpreadAngle = Vector2.new(24, 14)
+	mistEm.Rotation = NumberRange.new(0, 360)
+	mistEm.RotSpeed = NumberRange.new(-14, 14)
+	mistEm.LightEmission = 0.15
+	mistEm.LightInfluence = 0.75
+	mistEm.EmissionDirection = Enum.NormalId.Right
+	mistEm.Enabled = false
+	mistEm.Parent = mistPart
+	blizzardMistEmitter = mistEm
+
 	-- Quick-Eat Apple Hotkey [G] anywhere in the world!
 	local shopAction = Net.WaitForShopActionEvent()
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -506,6 +613,81 @@ function WorldAmbientVFX.Start()
 						pl.Brightness = info.baseBrightness * (1 + wave)
 					end
 				end
+			end
+		end
+
+		-- 1c. Camera-volume Pilgrammed Blizzard Atmosphere (crisp white rotated squares + swirling wind mist + roof occlusion!)
+		local rawSnowAttr = LocalPlayer:GetAttribute("ZoneSnowIntensity")
+		local targetSnow = if typeof(rawSnowAttr) == "number" then rawSnowAttr else 0
+		if reducedMotion then
+			targetSnow = 0
+		end
+		indoorCheckAcc += dt
+		if indoorCheckAcc >= 0.25 then
+			indoorCheckAcc = 0
+			if targetSnow > 0.05 and cam then
+				local rp = RaycastParams.new()
+				rp.FilterType = Enum.RaycastFilterType.Exclude
+				local excl: { Instance } = {}
+				if blizzardFolder then
+					table.insert(excl, blizzardFolder)
+				end
+				if LocalPlayer.Character then
+					table.insert(excl, LocalPlayer.Character)
+				end
+				rp.FilterDescendantsInstances = excl
+				local hit = workspace:Raycast(camPos, Vector3.new(0, 16, 0), rp)
+				if hit and hit.Instance then
+					local nm = hit.Instance.Name
+					isUnderRoof = (string.find(nm, "Roof") ~= nil)
+						or (string.find(nm, "Floor2") ~= nil)
+						or (string.find(nm, "Ceiling") ~= nil)
+				else
+					isUnderRoof = false
+				end
+			else
+				isUnderRoof = false
+			end
+		end
+
+		local effectiveSnow = if isUnderRoof then 0 else targetSnow
+		local blendStep = math.min(1, dt * 2.4)
+		blizzardBlend += (effectiveSnow - blizzardBlend) * blendStep
+
+		local activeCount = math.floor(BLIZZARD_FLAKE_COUNT * math.clamp(blizzardBlend, 0, 1) + 0.5)
+		local camLook = if cam then cam.CFrame.LookVector else Vector3.new(0, 0, -1)
+		local volumeCenter = camPos + camLook * 10
+		local gustX = math.sin(now * 0.7) * 2.2
+		local gustZ = math.cos(now * 0.55) * 1.4
+
+		for idx, fl in blizzardFlakes do
+			if idx <= activeCount and blizzardBlend > 0.04 then
+				local ox = fl.offset.X + (fl.driftX + gustX) * dt
+				local oy = fl.offset.Y - fl.speedY * dt
+				local oz = fl.offset.Z + (fl.driftZ + gustZ) * dt
+				if ox > BLIZZARD_HALF_X then ox -= BLIZZARD_HALF_X * 2 end
+				if ox < -BLIZZARD_HALF_X then ox += BLIZZARD_HALF_X * 2 end
+				if oy < -BLIZZARD_HALF_Y then oy += BLIZZARD_HALF_Y * 2 end
+				if oz > BLIZZARD_HALF_Z then oz -= BLIZZARD_HALF_Z * 2 end
+				if oz < -BLIZZARD_HALF_Z then oz += BLIZZARD_HALF_Z * 2 end
+				fl.offset = Vector3.new(ox, oy, oz)
+				fl.rot += fl.rotSpeed * dt
+
+				-- Smooth edge fade near top/bottom of volume so flakes never pop abruptly
+				local edgeFade = 1 - math.clamp(math.abs(oy) / BLIZZARD_HALF_Y, 0, 1) ^ 3
+				local alpha = math.clamp(blizzardBlend * edgeFade, 0, 1)
+				fl.part.Transparency = 1 - alpha * 0.88
+				fl.part.CFrame = CFrame.new(volumeCenter + fl.offset) * CFrame.Angles(fl.rot.X, fl.rot.Y, fl.rot.Z)
+			elseif fl.part.Transparency < 1 then
+				fl.part.Transparency = 1
+			end
+		end
+		if blizzardMistPart and blizzardMistEmitter then
+			if blizzardBlend > 0.18 then
+				blizzardMistPart.CFrame = CFrame.new(camPos + camLook * 14 + Vector3.new(0, -1, 0))
+				blizzardMistEmitter.Enabled = true
+			else
+				blizzardMistEmitter.Enabled = false
 			end
 		end
 

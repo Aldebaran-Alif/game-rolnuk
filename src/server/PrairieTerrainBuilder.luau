@@ -18,6 +18,7 @@ local CollectionService = game:GetService("CollectionService")
 local PrairieTerrainBuilder = {}
 local BigBayBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BigBayBuilder"))
 local ForestBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("ForestBuilder"))
+local MountainBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("MountainBuilder"))
 
 export type TreeSite = {
 	x: number,
@@ -1019,9 +1020,8 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 
 	-- ---------------------------------------------------------------- 2. COLD TRAIL — Snowy Cliff Overlook fused to Dead Man's Grotto!
 	buildSteppedPlateau(terrainFolder, "WestValleyBase", -196, -94, -245, 220, -2, 4.0, GRASS_LOW)
-	-- Snowy high-cliff balcony right outside Dead Man's Grotto exit (Y = 29.0 -> sheer 25-stud drop overlooking Havenbrook & The Prairie!)
+	-- Snowy high-cliff balcony right outside Dead Man's Grotto exit (Y = 29.0 -> climbs North to The Mountain & drops South to Village!)
 	buildSteppedPlateau(terrainFolder, "CaveHighCliffBalcony", -202, -164, -38, 36, 4.0, 29.0, COLD_SNOW, CLIFF_DARK, Enum.Material.Slate, Enum.Material.Snow)
-	buildSteppedPlateau(terrainFolder, "WestShoulderN", -206, -154, -96, -38, 4.0, 44.0, COLD_SNOW, CLIFF_DARK, Enum.Material.Slate, Enum.Material.Snow)
 	-- Mid-Cliff Snowy Switchback Terrace (Y = 19.0) descending cleanly into grassy foothills (Y = 9 -> 4)!
 	buildSteppedPlateau(terrainFolder, "WestShoulderS", -206, -156, 36, 94, 4.0, 19.0, COLD_SNOW_SHADOW, CLIFF_DARK, Enum.Material.Slate, Enum.Material.Snow)
 	buildSlopeRamp(terrainFolder, "CaveCliffRamp_29to19", -184, -164, 36, 62, 19.0, 29.0, "-Z", COBBLE_MAIN, Enum.Material.Slate)
@@ -1039,7 +1039,8 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	buildSteppedPlateau(terrainFolder, "WestSouthBluffHigh", -188, -126, 118, 198, 8.0, 12.0, GRASS_HIGH)
 	buildSlopeRamp(terrainFolder, "WestSouthBluffRamp", -162, -136, 102, 118, 8.0, 12.0, "+Z", GRASS_HIGH, Enum.Material.Grass)
 
-	buildWesternMountainRange(terrainFolder, landmarksFolder)
+	-- Colossal 300+ Stud Western Mountain Range, 5-Leg Alpine Ascent & Fortified Mountain Outpost!
+	local mtnRes = MountainBuilder.Build(terrainFolder, landmarksFolder, natureFolder)
 
 	-- Cold Trail frosted slate path leading from Dead Man's Grotto exit through the snowy cliff arch down to the switchback!
 	local FROST_TRAIL = Color3.fromRGB(118, 134, 146)
@@ -1068,14 +1069,11 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	local sWin = makePart(landmarksFolder, "ColdTrailShelterWin", Vector3.new(0.3, 1.8, 1.8), shackCF * CFrame.new(4.65, 3.6, 0), Color3.fromRGB(246, 186, 94), Enum.Material.Neon, false, false)
 	sWin.Transparency = 0.18
 
-	-- Authentic 5-Tier Blocky Snow Pine Trees framing Cold Trail & cliffside descent (Photos 1 & 2!)
+	-- Authentic 5-Tier Blocky Snow Pine Trees framing Cold Trail & cliffside descent (keeping Leg 1 ramp entrance wide open!)
 	for _, pine in {
 		{ pos = Vector3.new(-194, 29.0, -14), sc = 0.92 },
-		{ pos = Vector3.new(-171, 29.0, -31), sc = 1.05 },
 		{ pos = Vector3.new(-188, 29.0, 26), sc = 0.96 },
-		{ pos = Vector3.new(-168, 44.0, -48), sc = 1.15 },
-		{ pos = Vector3.new(-186, 44.0, -64), sc = 1.25 },
-		{ pos = Vector3.new(-162, 44.0, -82), sc = 1.00 },
+		{ pos = Vector3.new(-194, 44.0, -58), sc = 1.15 },
 		{ pos = Vector3.new(-194, 19.0, 48), sc = 1.10 },
 		{ pos = Vector3.new(-192, 19.0, 78), sc = 1.20 },
 		{ pos = Vector3.new(-170, 19.0, 82), sc = 0.95 },
@@ -1084,10 +1082,8 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 		buildSnowPineTree(natureFolder, pine.pos, pine.sc)
 	end
 
-	-- Sculpted snowy rock outcrops breaking up the sheer WestShoulderN cliff wall (Photo 1 layered crags!)
+	-- Sculpted snowy rock outcrops beside the Cold Trail shoulder (strictly clear of AscentRamp_Leg1!)
 	for idx, crag in {
-		{ x = -176, y = 34.0, z = -37.5, sx = 12, sy = 10, sz = 5.5 },
-		{ x = -164, y = 31.5, z = -37.2, sx = 8, sy = 6, sz = 4.5 },
 		{ x = -194, y = 36.0, z = -36.8, sx = 10, sy = 14, sz = 6.0 },
 		{ x = -156, y = 26.5, z = -44.0, sx = 7, sy = 18, sz = 14.0 },
 	} do
@@ -1359,7 +1355,21 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 		addLantern(natureFolder, lp)
 	end
 
-	return bigBayRes
+	local mergedBeds: { [string]: ProximityPrompt } = {}
+	if bigBayRes and bigBayRes.bedPrompts then
+		for bid, pr in bigBayRes.bedPrompts do
+			mergedBeds[bid] = pr
+		end
+	end
+	if mtnRes and mtnRes.bedPrompts then
+		for bid, pr in mtnRes.bedPrompts do
+			mergedBeds[bid] = pr
+		end
+	end
+	return {
+		bedPrompts = mergedBeds,
+		outpostNpcs = if mtnRes then mtnRes.outpostNpcs else {},
+	}
 end
 
 return PrairieTerrainBuilder

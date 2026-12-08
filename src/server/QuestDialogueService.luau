@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local MountainOutpostDialogues = require(Shared:WaitForChild("MountainOutpostDialogues"))
 local Net = require(Shared:WaitForChild("Net"))
 local QuestDefs = require(Shared:WaitForChild("QuestDefs"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
@@ -598,6 +599,38 @@ local function isNearNpc(player: Player, npcId: string, maxDist: number): boolea
 	return (hrp.Position - root.Position).Magnitude <= maxDist
 end
 
+local function buildOutpostNpcDialogue(npcId: string, nodeKey: string, token: number)
+	local def = MountainOutpostDialogues[npcId]
+	if not def then
+		return {
+			sessionToken = token,
+			speaker = npcId,
+			text = "...",
+			choices = { { id = "close", label = "Goodbye" } },
+		}
+	end
+	local node = def.nodes[nodeKey] or def.nodes.start
+	local choices: { { id: string, label: string } } = {}
+	if node then
+		for _, ch in node.choices do
+			if ch.nextNode and def.nodes[ch.nextNode] then
+				table.insert(choices, { id = "npcnode:" .. ch.nextNode, label = ch.label })
+			else
+				table.insert(choices, { id = "close", label = ch.label })
+			end
+		end
+	end
+	if #choices == 0 then
+		table.insert(choices, { id = "close", label = "Goodbye" })
+	end
+	return {
+		sessionToken = token,
+		speaker = def.displayName .. " — " .. def.roleTitle,
+		text = if node then node.text else "...",
+		choices = choices,
+	}
+end
+
 local function openDialogue(player: Player, npcId: string)
 	if not PlayerDataService.CanMutate(player) then
 		return
@@ -615,8 +648,19 @@ local function openDialogue(player: Player, npcId: string)
 	}
 	local screen = if npcId == WorldZones.TutorNpc.id
 		then buildElderTonDialogue(slot, nextTok)
-		else buildCaptainBramDialogue(slot, nextTok)
+		elseif npcId == WorldZones.QuestNpc.id then buildCaptainBramDialogue(slot, nextTok)
+		else buildOutpostNpcDialogue(npcId, "start", nextTok)
 	questSync:FireClient(player, "DialogueScreen", screen)
+end
+
+-- Allow world builders (e.g. MountainBuilder) to bind editable NPCs into the central Dialogue UI & watchdog!
+function QuestDialogueService.RegisterDialogueNpc(npcId: string, rootPart: BasePart, prompt: ProximityPrompt)
+	npcRoots[npcId] = rootPart
+	prompt.Triggered:Connect(function(player: Player)
+		if isNearNpc(player, npcId, 18) then
+			openDialogue(player, npcId)
+		end
+	end)
 end
 
 local started = false
@@ -731,6 +775,17 @@ function QuestDialogueService.Start()
 
 		if choiceId == "close" then
 			closeSession(player)
+			return
+		end
+
+		-- Multi-node dialogue transitions for editable Mountain Outpost NPCs (MountainOutpostDialogues.luau)
+		local prefixNode = "npcnode:"
+		if string.sub(choiceId, 1, #prefixNode) == prefixNode then
+			local targetNode = string.sub(choiceId, #prefixNode + 1)
+			local nextTok = sess.token + 1
+			sess.token = nextTok
+			local screen = buildOutpostNpcDialogue(sess.npcId, targetNode, nextTok)
+			questSync:FireClient(player, "DialogueScreen", screen)
 			return
 		end
 
