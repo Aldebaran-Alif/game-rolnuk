@@ -62,12 +62,12 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	gui.Parent = playerGui
 
-	-- Subtle Pilgrammed Top-Center Zone Banner
+	-- Authentic Pilgrammed Top-Center Zone Banner (Title + curly white hand-drawn underline + italic subtitle)
 	local zoneBanner = Instance.new("Frame")
 	zoneBanner.Name = "ZoneBanner"
 	zoneBanner.AnchorPoint = Vector2.new(0.5, 0)
-	zoneBanner.Position = UDim2.new(0.5, 0, 0, 14)
-	zoneBanner.Size = UDim2.fromOffset(300, 46)
+	zoneBanner.Position = UDim2.new(0.5, 0, 0, 16)
+	zoneBanner.Size = UDim2.fromOffset(380, 68)
 	zoneBanner.BackgroundColor3 = Color3.fromRGB(16, 14, 20)
 	zoneBanner.BackgroundTransparency = 1
 	zoneBanner.BorderSizePixel = 0
@@ -76,11 +76,11 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 	zoneBanner.Parent = gui
 
 	local zbTitle = Instance.new("TextLabel")
-	zbTitle.Size = UDim2.new(1, 0, 0, 26)
+	zbTitle.Size = UDim2.new(1, 0, 0, 34)
 	zbTitle.BackgroundTransparency = 1
 	zbTitle.FontFace = PILGRAMMED_FONT
-	zbTitle.TextSize = 22
-	zbTitle.TextColor3 = Color3.fromRGB(255, 240, 204)
+	zbTitle.TextSize = 30
+	zbTitle.TextColor3 = InkTheme.COLORS.InkWhite
 	zbTitle.Text = ""
 	zbTitle.TextTransparency = 1
 	zbTitle.Active = false
@@ -88,17 +88,32 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 
 	local zbTitleStroke = Instance.new("UIStroke")
 	zbTitleStroke.Color = Color3.new(0, 0, 0)
-	zbTitleStroke.Thickness = 2
+	zbTitleStroke.Thickness = 2.4
+	zbTitleStroke.LineJoinMode = Enum.LineJoinMode.Round
 	zbTitleStroke.Transparency = 1
 	zbTitleStroke.Parent = zbTitle
 
+	-- Crisp pure-white hand-drawn ink rule directly beneath the zone title (zero red/blue tint!)
+	local zbRule = Instance.new("ImageLabel")
+	zbRule.Name = "ZoneInkRule"
+	zbRule.AnchorPoint = Vector2.new(0.5, 0.5)
+	zbRule.Position = UDim2.new(0.5, 0, 0, 38)
+	zbRule.Size = UDim2.fromOffset(274, 12)
+	zbRule.BackgroundTransparency = 1
+	zbRule.Image = InkTheme.ASSETS.SketchDivider
+	zbRule.ImageColor3 = InkTheme.COLORS.InkWhite
+	zbRule.ScaleType = Enum.ScaleType.Stretch
+	zbRule.ImageTransparency = 1
+	zbRule.Active = false
+	zbRule.Parent = zoneBanner
+
 	local zbSub = Instance.new("TextLabel")
-	zbSub.Position = UDim2.fromOffset(0, 25)
-	zbSub.Size = UDim2.new(1, 0, 0, 18)
+	zbSub.Position = UDim2.fromOffset(0, 46)
+	zbSub.Size = UDim2.new(1, 0, 0, 20)
 	zbSub.BackgroundTransparency = 1
-	zbSub.FontFace = PILGRAMMED_FONT
-	zbSub.TextSize = 13
-	zbSub.TextColor3 = Color3.fromRGB(204, 224, 238)
+	zbSub.FontFace = InkTheme.FONT_ITALIC
+	zbSub.TextSize = 15
+	zbSub.TextColor3 = Color3.fromRGB(244, 244, 240)
 	zbSub.Text = ""
 	zbSub.TextTransparency = 1
 	zbSub.Active = false
@@ -106,7 +121,8 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 
 	local zbSubStroke = Instance.new("UIStroke")
 	zbSubStroke.Color = Color3.new(0, 0, 0)
-	zbSubStroke.Thickness = 1.5
+	zbSubStroke.Thickness = 1.8
+	zbSubStroke.LineJoinMode = Enum.LineJoinMode.Round
 	zbSubStroke.Transparency = 1
 	zbSubStroke.Parent = zbSub
 
@@ -184,25 +200,28 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 
 		zbTitle.TextTransparency = 1
 		zbTitleStroke.Transparency = 1
+		zbRule.ImageTransparency = 1
 		zbSub.TextTransparency = 1
 		zbSubStroke.Transparency = 1
 
-		local fadeIn = TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local fadeIn = TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		TweenService:Create(zbTitle, fadeIn, { TextTransparency = 0 }):Play()
 		TweenService:Create(zbTitleStroke, fadeIn, { Transparency = 0 }):Play()
+		TweenService:Create(zbRule, fadeIn, { ImageTransparency = 0 }):Play()
 		TweenService:Create(zbSub, fadeIn, { TextTransparency = 0 }):Play()
 		TweenService:Create(zbSubStroke, fadeIn, { Transparency = 0 }):Play()
 
-		task.delay(2.4, function()
+		task.delay(2.6, function()
 			if bannerToken ~= tok then
 				return
 			end
-			local fadeOut = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			local fadeOut = TweenInfo.new(0.50, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 			TweenService:Create(zbTitle, fadeOut, { TextTransparency = 1 }):Play()
 			TweenService:Create(zbTitleStroke, fadeOut, { Transparency = 1 }):Play()
+			TweenService:Create(zbRule, fadeOut, { ImageTransparency = 1 }):Play()
 			TweenService:Create(zbSub, fadeOut, { TextTransparency = 1 }):Play()
 			TweenService:Create(zbSubStroke, fadeOut, { Transparency = 1 }):Play()
-			task.delay(0.5, function()
+			task.delay(0.55, function()
 				if bannerToken == tok then
 					zoneBanner.Visible = false
 				end
@@ -287,10 +306,15 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 		end
 	end)
 
-	-- Single-owner Pilgrammed Lighting + Atmosphere + ColorCorrection + Bloom + SunRays + Clouds stack (pilgrammed-world 3.2)
+	-- Single-owner eye-comfortable Pilgrammed Lighting + Atmosphere + ColorCorrection + Bloom + SunRays + Clouds stack
 	Lighting.GlobalShadows = true
-	Lighting.GeographicLatitude = 24
-	Lighting.ShadowSoftness = 0.35
+	Lighting.GeographicLatitude = 26
+	Lighting.ShadowSoftness = 0.48
+	pcall(function()
+		local lightingAny: any = Lighting
+		lightingAny.LightingStyle = Enum.LightingStyle.Realistic
+		lightingAny.PrioritizeLightingQuality = true
+	end)
 
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 	if not atmo then
@@ -341,9 +365,9 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 			clouds = nc
 		end
 		clouds.Enabled = true
-		clouds.Cover = 0.62
-		clouds.Density = 0.45
-		clouds.Color = Color3.fromRGB(232, 248, 250)
+		clouds.Cover = 0.56
+		clouds.Density = 0.38
+		clouds.Color = Color3.fromRGB(224, 242, 244)
 	end
 
 	local activeLightingTweens: { Tween } = {}
@@ -360,7 +384,7 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 		end
 		table.clear(activeLightingTweens)
 
-		local tweenTime = if immediate then 0.05 else 0.95
+		local tweenTime = if immediate then 0.05 else 1.25
 		local ti = TweenInfo.new(tweenTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 		runLightingTween(Lighting, ti, {
 			Ambient = zone.ambientColor,

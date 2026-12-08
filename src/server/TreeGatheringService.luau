@@ -105,14 +105,14 @@ for _, spec in TIER_LIST do
 	TOTAL_WEIGHT += spec.weight
 end
 
-local BARK_MAIN = Color3.fromRGB(72, 46, 28)
-local BARK_DARK = Color3.fromRGB(54, 34, 20)
-local STUMP_TOP = Color3.fromRGB(168, 132, 84)
-local LEAF_A = Color3.fromRGB(56, 124, 52)
-local LEAF_B = Color3.fromRGB(44, 106, 44)
-local LEAF_C = Color3.fromRGB(76, 146, 62)
-local APPLE_RED = Color3.fromRGB(218, 38, 42)
-local APPLE_LEAF = Color3.fromRGB(74, 168, 56)
+local BARK_MAIN = Color3.fromRGB(66, 46, 32)
+local BARK_DARK = Color3.fromRGB(50, 34, 24)
+local STUMP_TOP = Color3.fromRGB(154, 122, 80)
+local LEAF_A = Color3.fromRGB(56, 108, 56)
+local LEAF_B = Color3.fromRGB(46, 94, 48)
+local LEAF_C = Color3.fromRGB(72, 124, 64)
+local APPLE_RED = Color3.fromRGB(204, 48, 50)
+local APPLE_LEAF = Color3.fromRGB(68, 136, 56)
 
 type UpperPartRef = {
 	part: BasePart,

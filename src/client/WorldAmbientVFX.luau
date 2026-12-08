@@ -44,6 +44,8 @@ local WorldAmbientVFX = {}
 
 local smiths: { [Model]: BlacksmithRig } = {}
 local smokeEmitters: { [BasePart]: ParticleEmitter } = {}
+local snowEmitters: { [BasePart]: ParticleEmitter } = {}
+local warmFlames: { [PointLight]: { baseBrightness: number, phase: number } } = {}
 local particles: { ActiveParticle } = {}
 local treeBars: { [Model]: { gui: BillboardGui, fill: Frame, lbl: TextLabel, hideAt: number } } = {}
 local rng = Random.new()
@@ -289,6 +291,79 @@ function WorldAmbientVFX.Start()
 		end
 	end)
 
+	-- Streaming-safe Cold Trail gentle falling snowflakes (client-only ParticleEmitter!)
+	local function registerSnowZone(inst: Instance)
+		if not inst:IsA("BasePart") or snowEmitters[inst] then
+			return
+		end
+		local existing = inst:FindFirstChild("ColdTrailSnowflakes")
+		if existing and existing:IsA("ParticleEmitter") then
+			snowEmitters[inst] = existing
+			return
+		end
+		local em = Instance.new("ParticleEmitter")
+		em.Name = "ColdTrailSnowflakes"
+		em.Color = ColorSequence.new(Color3.fromRGB(238, 248, 255))
+		em.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.26),
+			NumberSequenceKeypoint.new(0.8, 0.34),
+			NumberSequenceKeypoint.new(1, 0.16),
+		})
+		em.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.80),
+			NumberSequenceKeypoint.new(0.10, 0.08),
+			NumberSequenceKeypoint.new(0.85, 0.14),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		em.Lifetime = NumberRange.new(4.8, 7.2)
+		em.Rate = 48
+		em.Speed = NumberRange.new(2.8, 5.0)
+		em.Acceleration = Vector3.new(1.4, -3.6, 0.7)
+		em.SpreadAngle = Vector2.new(18, 18)
+		em.Drag = 0.60
+		em.Rotation = NumberRange.new(0, 360)
+		em.RotSpeed = NumberRange.new(-42, 42)
+		em.LightEmission = 0.32
+		em.LightInfluence = 0.55
+		em.EmissionDirection = Enum.NormalId.Bottom
+		em.Parent = inst
+		em:Emit(35)
+		snowEmitters[inst] = em
+	end
+	for _, inst in CollectionService:GetTagged("ColdTrailSnowZone") do
+		registerSnowZone(inst)
+	end
+	CollectionService:GetInstanceAddedSignal("ColdTrailSnowZone"):Connect(registerSnowZone)
+	CollectionService:GetInstanceRemovedSignal("ColdTrailSnowZone"):Connect(function(inst: Instance)
+		if inst:IsA("BasePart") then
+			local em = snowEmitters[inst]
+			if em then
+				em:Destroy()
+				snowEmitters[inst] = nil
+			end
+		end
+	end)
+
+	-- Soft organic torch & campfire breathing flicker inside Dead Man's Grotto & Cold Trail
+	local function registerWarmFlame(inst: Instance)
+		if not inst:IsA("PointLight") or warmFlames[inst] then
+			return
+		end
+		warmFlames[inst] = {
+			baseBrightness = inst.Brightness,
+			phase = rng:NextNumber(0, math.pi * 2),
+		}
+	end
+	for _, inst in CollectionService:GetTagged("PilgrammedWarmFlame") do
+		registerWarmFlame(inst)
+	end
+	CollectionService:GetInstanceAddedSignal("PilgrammedWarmFlame"):Connect(registerWarmFlame)
+	CollectionService:GetInstanceRemovedSignal("PilgrammedWarmFlame"):Connect(function(inst: Instance)
+		if inst:IsA("PointLight") then
+			warmFlames[inst] = nil
+		end
+	end)
+
 	-- Tree chopping VFX & damage feedback
 	local combatFeedback = Net.WaitForCombatFeedbackEvent()
 	combatFeedback.OnClientEvent:Connect(function(kind: unknown, model: unknown, pos: unknown, aux: unknown)
@@ -404,13 +479,33 @@ function WorldAmbientVFX.Start()
 			end
 		end
 
-		-- 1b. Distance-cull & ReducedMotion-gate Big Bay cannonball smoke emitters
+		-- 1b. Distance-cull & ReducedMotion-gate Big Bay smoke + Cold Trail snowfall + cozy torch flicker
 		local reducedMotion = GuiService.ReducedMotionEnabled or LocalPlayer:GetAttribute("SettingReducedMotion") == true
 		for ball, em in smokeEmitters do
 			if not ball.Parent or not em.Parent then
 				smokeEmitters[ball] = nil
 			else
 				em.Enabled = (not reducedMotion) and ((ball.Position - camPos).Magnitude < 230)
+			end
+		end
+		for box, em in snowEmitters do
+			if not box.Parent or not em.Parent then
+				snowEmitters[box] = nil
+			else
+				em.Enabled = (not reducedMotion) and ((box.Position - camPos).Magnitude < 360)
+			end
+		end
+		if not reducedMotion then
+			for pl, info in warmFlames do
+				if not pl.Parent then
+					warmFlames[pl] = nil
+				else
+					local p = pl.Parent
+					if p:IsA("BasePart") and (p.Position - camPos).Magnitude < 130 then
+						local wave = math.sin(now * 5.2 + info.phase) * 0.06 + math.sin(now * 11.7 + info.phase * 1.7) * 0.035
+						pl.Brightness = info.baseBrightness * (1 + wave)
+					end
+				end
 			end
 		end
 
