@@ -36,8 +36,17 @@ PilgrammedInkTheme.COLORS = table.freeze({
 	InkCoral = Color3.fromRGB(228, 76, 84),
 })
 
--- Optional manual rbxassetid:// overrides (paste Asset Manager IDs from assets/ui/*.png here anytime)
-local ASSET_OVERRIDES: { [string]: string } = {}
+-- Uploaded high-resolution hand-drawn Pilgrammed 9-Slice PNG assets (assets/ui/*.png -> Roblox Asset Server)
+local ASSET_OVERRIDES: { [string]: string } = {
+	WobblyFill = "rbxassetid://95782978779720",
+	WobblyBorder = "rbxassetid://115357922445194",
+	InkCloud = "rbxassetid://108624545157927",
+	FiligreeSwirls = "rbxassetid://121300057216920",
+	TooltipInkCard = "rbxassetid://70875091213558",
+	BrushRibbon = "rbxassetid://84879543579420",
+	SketchCloseX = "rbxassetid://101963279741569",
+	SketchDivider = "rbxassetid://95513245478995",
+}
 -- Guard against Roblox's default-disabled EditableImage security gate (which silently renders cyan/magenta checkerboards!)
 local ENABLE_RUNTIME_EDITABLE_IMAGE = false
 
@@ -45,6 +54,7 @@ type TextureSpec = {
 	content: Content?,
 	imageUrl: string?,
 	sliceCenter: Rect?,
+	scaleMult: number?,
 }
 
 local textures: { [string]: TextureSpec } = {}
@@ -186,11 +196,12 @@ local function ensureTextures()
 	local combineO = Enum.ImageCombineType.Overwrite
 	local combineA = Enum.ImageCombineType.AlphaBlend
 
-	-- 1. WobblyFill (160x160, 9-slice, white tintable organic square interior)
+	-- 1. WobblyFill (256x256, 9-slice, white tintable organic square interior)
 	local slotPts = buildWobblyRectPoints(10, 10, 150, 150, 14, 2.2, 101)
 	textures.WobblyFill = {
 		imageUrl = ASSET_OVERRIDES.WobblyFill,
-		sliceCenter = Rect.new(24, 24, 136, 136),
+		sliceCenter = Rect.new(44, 44, 212, 212),
+		scaleMult = 0.62,
 		content = if ASSET_OVERRIDES.WobblyFill
 			then nil
 			else makeEditableTexture(160, 160, function(ei)
@@ -199,11 +210,12 @@ local function ensureTextures()
 			end),
 	}
 
-	-- 2. WobblyBorder (160x160, 9-slice, transparent center + thick black ink + wobbly white double-pass rim!)
+	-- 2. WobblyBorder (256x256, 9-slice, transparent center + thick black ink + wobbly white double-pass rim!)
 	local slotPts2 = buildWobblyRectPoints(10.5, 10.5, 149.5, 149.5, 14, 1.9, 202)
 	textures.WobblyBorder = {
 		imageUrl = ASSET_OVERRIDES.WobblyBorder,
-		sliceCenter = Rect.new(24, 24, 136, 136),
+		sliceCenter = Rect.new(44, 44, 212, 212),
+		scaleMult = 0.62,
 		content = if ASSET_OVERRIDES.WobblyBorder
 			then nil
 			else makeEditableTexture(160, 160, function(ei)
@@ -213,10 +225,11 @@ local function ensureTextures()
 			end),
 	}
 
-	-- 3. InkCloud (320x240, 9-slice, pure white tintable organic scalloped hand-painted ink cloud!)
+	-- 3. InkCloud (640x480, 9-slice, pure white tintable organic scalloped hand-painted ink cloud!)
 	textures.InkCloud = {
 		imageUrl = ASSET_OVERRIDES.InkCloud,
-		sliceCenter = Rect.new(72, 62, 248, 178),
+		sliceCenter = Rect.new(136, 118, 504, 362),
+		scaleMult = 0.56,
 		content = if ASSET_OVERRIDES.InkCloud
 			then nil
 			else makeEditableTexture(320, 240, function(ei)
@@ -237,10 +250,11 @@ local function ensureTextures()
 			end),
 	}
 
-	-- 4. FiligreeSwirls (320x240, flowing hand-drawn white loop-de-loop Pilgrammed doodle vines!)
+	-- 4. FiligreeSwirls (640x480, continuous flowing cursive Pilgrammed loop-de-loop doodle vines!)
 	textures.FiligreeSwirls = {
 		imageUrl = ASSET_OVERRIDES.FiligreeSwirls,
 		sliceCenter = nil,
+		scaleMult = 1.0,
 		content = if ASSET_OVERRIDES.FiligreeSwirls
 			then nil
 			else makeEditableTexture(320, 240, function(ei)
@@ -250,10 +264,11 @@ local function ensureTextures()
 			end),
 	}
 
-	-- 5. TooltipInkCard (240x280, 9-slice, ragged dry-brush jet-black tooltip card + dark charcoal filigree!)
+	-- 5. TooltipInkCard (360x420, 9-slice, ragged dry-brush jet-black tooltip card + continuous dark cursive filigree!)
 	textures.TooltipInkCard = {
 		imageUrl = ASSET_OVERRIDES.TooltipInkCard,
-		sliceCenter = Rect.new(44, 44, 196, 236),
+		sliceCenter = Rect.new(54, 54, 306, 366),
+		scaleMult = 0.72,
 		content = if ASSET_OVERRIDES.TooltipInkCard
 			then nil
 			else makeEditableTexture(240, 280, function(ei)
@@ -278,10 +293,11 @@ local function ensureTextures()
 			end),
 	}
 
-	-- 6. BrushRibbon (256x64, 9-slice, bold dry-brush ink swipe for Search & banners!)
+	-- 6. BrushRibbon (384x96, 9-slice, bold dry-brush ink swipe with feathered bristles for Search!)
 	textures.BrushRibbon = {
 		imageUrl = ASSET_OVERRIDES.BrushRibbon,
-		sliceCenter = Rect.new(34, 16, 222, 48),
+		sliceCenter = Rect.new(58, 24, 326, 72),
+		scaleMult = 0.68,
 		content = if ASSET_OVERRIDES.BrushRibbon
 			then nil
 			else makeEditableTexture(256, 64, function(ei)
@@ -300,10 +316,11 @@ local function ensureTextures()
 			end),
 	}
 
-	-- 7. SketchCloseX (96x96, hand-drawn asymmetrical coral-red (X) circle!)
+	-- 7. SketchCloseX (128x128, hand-drawn asymmetrical coral-red (X) circle!)
 	textures.SketchCloseX = {
 		imageUrl = ASSET_OVERRIDES.SketchCloseX,
 		sliceCenter = nil,
+		scaleMult = 1.0,
 		content = if ASSET_OVERRIDES.SketchCloseX
 			then nil
 			else makeEditableTexture(96, 96, function(ei)
@@ -326,10 +343,11 @@ local function ensureTextures()
 			end),
 	}
 
-	-- 8. SketchDivider (256x20, 9-slice, wavy hand-drawn white ink brush divider line!)
+	-- 8. SketchDivider (512x28, wavy hand-drawn white ink brush divider line — Stretch preserves full crisp ivory stroke!)
 	textures.SketchDivider = {
 		imageUrl = ASSET_OVERRIDES.SketchDivider,
-		sliceCenter = Rect.new(28, 0, 228, 20),
+		sliceCenter = nil,
+		scaleMult = 1.0,
 		content = if ASSET_OVERRIDES.SketchDivider
 			then nil
 			else makeEditableTexture(256, 20, function(ei)
@@ -363,7 +381,7 @@ local function applyTextureToImage(img: ImageLabel, key: string, sliceScale: num
 	if spec.sliceCenter then
 		img.ScaleType = Enum.ScaleType.Slice
 		img.SliceCenter = spec.sliceCenter
-		img.SliceScale = sliceScale or 0.65
+		img.SliceScale = (sliceScale or 0.65) * (spec.scaleMult or 1.0)
 	else
 		img.ScaleType = Enum.ScaleType.Stretch
 	end
@@ -752,7 +770,7 @@ function PilgrammedInkTheme.CreateInkCloudBackdrop(
 	cloud.Name = "InkCloudBg"
 	cloud.AnchorPoint = Vector2.new(0.5, 0.5)
 	cloud.Position = UDim2.fromScale(0.5, 0.5)
-	cloud.Size = UDim2.new(1, 34, 1, 34)
+	cloud.Size = UDim2.new(1, 96, 1, 88)
 	cloud.BackgroundTransparency = 1
 	cloud.ImageColor3 = color
 	cloud.ImageTransparency = transparency
@@ -766,15 +784,16 @@ function PilgrammedInkTheme.CreateInkCloudBackdrop(
 			local fil = Instance.new("ImageLabel")
 			fil.Name = "InkFiligreeOverlay"
 			fil.AnchorPoint = Vector2.new(0.5, 0.5)
-			fil.Position = UDim2.fromScale(0.54, 0.52)
-			fil.Size = UDim2.fromScale(0.88, 0.84)
+			fil.Position = UDim2.fromScale(0.58, 0.52)
+			fil.Size = UDim2.fromScale(0.84, 0.82)
 			fil.BackgroundTransparency = 1
-			fil.ImageColor3 = Color3.fromRGB(204, 212, 224)
-			fil.ImageTransparency = filigreeTransparency or 0.84
+			fil.ImageColor3 = Color3.fromRGB(220, 228, 240)
+			fil.ImageTransparency = filigreeTransparency or 0.78
 			fil.Active = false
 			fil.ZIndex = zIndex + 1
 			fil.Parent = cloud
 			applyTextureToImage(fil, "FiligreeSwirls", nil)
+			fil.ScaleType = Enum.ScaleType.Fit
 		end
 	else
 		attachProceduralCloud(cloud, color, transparency, zIndex, withFiligree, filigreeTransparency)
@@ -788,10 +807,10 @@ function PilgrammedInkTheme.CreateTooltipInkBackdrop(parent: Instance, zIndex: n
 	bg.Name = "TooltipInkBg"
 	bg.AnchorPoint = Vector2.new(0.5, 0.5)
 	bg.Position = UDim2.fromScale(0.5, 0.5)
-	bg.Size = UDim2.new(1, 24, 1, 24)
+	bg.Size = UDim2.new(1, 44, 1, 44)
 	bg.BackgroundTransparency = 1
 	bg.ImageColor3 = Color3.new(1, 1, 1)
-	bg.ImageTransparency = 0.02
+	bg.ImageTransparency = 0.01
 	bg.Active = false
 	bg.ZIndex = zIndex
 	bg.Parent = parent
@@ -826,7 +845,7 @@ function PilgrammedInkTheme.CreateWobblyCardButton(
 	fill.Name = "WobblyFill"
 	fill.AnchorPoint = Vector2.new(0.5, 0.5)
 	fill.Position = UDim2.fromScale(0.5, 0.5)
-	fill.Size = UDim2.new(1, 4, 1, 4)
+	fill.Size = UDim2.new(1, 8, 1, 8)
 	fill.BackgroundTransparency = 1
 	fill.ImageColor3 = fillColor
 	fill.Active = false
@@ -838,7 +857,7 @@ function PilgrammedInkTheme.CreateWobblyCardButton(
 	border.Name = "WobblyBorder"
 	border.AnchorPoint = Vector2.new(0.5, 0.5)
 	border.Position = UDim2.fromScale(0.5, 0.5)
-	border.Size = UDim2.new(1, 4, 1, 4)
+	border.Size = UDim2.new(1, 8, 1, 8)
 	border.BackgroundTransparency = 1
 	border.ImageColor3 = resolvedBorder
 	border.Active = false
