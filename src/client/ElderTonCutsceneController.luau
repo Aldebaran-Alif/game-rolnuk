@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local PilgrammedVFX = require(script.Parent:WaitForChild("PilgrammedVFX"))
+local VfxAssets = require(script.Parent:WaitForChild("PilgrammedVfxAssets"))
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -87,23 +88,45 @@ local function ensureBlockShield(r: RigCache, color: Color3, scale: number, tran
 	if not (sp and sp.Parent) then
 		local p = Instance.new("Part")
 		p.Name = "_ElderTonDemoShield"
-		p.Shape = Enum.PartType.Cylinder
 		p.Anchored = true
 		p.CanCollide = false
 		p.CanQuery = false
 		p.CanTouch = false
 		p.CastShadow = false
-		p.Material = Enum.Material.Neon
+		p.Transparency = 1
 		p.Parent = workspace
+		for _, face in { Enum.NormalId.Top, Enum.NormalId.Bottom } do
+			local sg = Instance.new("SurfaceGui")
+			sg.Name = "ShieldTex_" .. face.Name
+			sg.Face = face
+			sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+			sg.CanvasSize = Vector2.new(256, 256)
+			sg.LightInfluence = 0
+			sg.Brightness = 1.9
+			sg.Parent = p
+			local img = Instance.new("ImageLabel")
+			img.Name = "Sprite"
+			img.Size = UDim2.fromScale(1, 1)
+			img.BackgroundTransparency = 1
+			img.Image = VfxAssets.Textures.BlockShield
+			img.Parent = sg
+		end
 		r.shieldPart = p
 		sp = p
 	end
 	if sp then
-		sp.Color = color
-		sp.Transparency = transparency
-		sp.Size = Vector3.new(0.22, 3.6 * scale, 3.6 * scale)
-		-- Cylinder axis is X, so rotate Y by 90 deg to face forward along hrp.LookVector
-		sp.CFrame = r.hrp.CFrame * CFrame.new(0, 0.75, -2.1) * CFrame.Angles(0, math.rad(90), 0)
+		local sz = 4.4 * scale
+		sp.Size = Vector3.new(sz, 0.05, sz)
+		sp.CFrame = r.hrp.CFrame * CFrame.new(0, 0.85, -2.1) * CFrame.Angles(math.rad(90), 0, 0)
+		for _, ch in sp:GetChildren() do
+			if ch:IsA("SurfaceGui") then
+				local img = ch:FindFirstChild("Sprite")
+				if img and img:IsA("ImageLabel") then
+					img.ImageColor3 = color
+					img.ImageTransparency = transparency
+				end
+			end
+		end
 	end
 end
 

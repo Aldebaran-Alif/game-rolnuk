@@ -1,59 +1,50 @@
 --!strict
--- Pilgrammed-inspired stylized R6 movement & combat VFX (client-only):
--- Roll / Side Dash wind trails + floor square dust + launch ring,
--- Continuous Dive wind ribbons + air streaks + low-poly wedge landing burst,
--- Double Jump Jumpmaster twin air rings + fluttering square air chips + lift needles,
--- Heavy Charge white wind-up ring + Spin Wind Cyclone + Old Sword finisher air burst,
--- Block orange-gold shield ring, Parry white-peach starburst, & radial square hit sparks.
--- Uses one Heartbeat loop that disconnects when idle, zero external asset IDs,
--- distance culling, ReducedMotion awareness, and guaranteed cleanup.
+-- Pilgrammed-inspired stylized R6 movement & combat VFX (client-only, texture-driven & pooled):
+-- Uses 10 custom hand-painted transparent RGBA PNG sprites uploaded to Roblox Asset Server
+-- (via PilgrammedVfxAssets): SlashCrescent, WindSwirlRing, WindStreak, CloudPuff, SparkFleck,
+-- ParryStarburst, GlintStar, ShockwaveRing, BlockShield, GroundCrack.
+-- Zero blocky Neon cubes, spheres, or 20-brick rings; pooled ParticleEmitters/Decal planes/Billboards,
+-- single Heartbeat loop that disconnects when idle, Catch-Up Hit-Stop, and Nyquist Trauma^2 Camera Shake.
 
 local Debris = game:GetService("Debris")
-local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+
+local VfxAssets = require(script.Parent:WaitForChild("PilgrammedVfxAssets"))
+local TEX = VfxAssets.Textures
 
 local PilgrammedVFX = {}
 
-local NEAR_CULL_DIST = 110
-local FAR_CULL_DIST = 210
-local RING_SEGMENTS = 20
+local NEAR_CULL_DIST = 115
+local FAR_CULL_DIST = 220
 local TWO_PI = 2 * math.pi
 
-local WHITE = Color3.fromRGB(246, 250, 255)
-local WIND_TINT = Color3.fromRGB(214, 236, 255)
-local DEFAULT_DUST = Color3.fromRGB(196, 198, 204)
-local CREAM_SPARK = Color3.fromRGB(255, 244, 220)
-local PEACH_GOLD = Color3.fromRGB(255, 206, 122)
-local BLOCK_ORANGE = Color3.fromRGB(255, 182, 71)
-local GUARD_CRIMSON = Color3.fromRGB(255, 84, 44)
+local WHITE = Color3.fromRGB(248, 251, 255)
+local WIND_TINT = Color3.fromRGB(218, 238, 255)
+local DEFAULT_DUST = Color3.fromRGB(214, 212, 206)
+local CREAM_SPARK = Color3.fromRGB(255, 246, 224)
+local PEACH_GOLD = Color3.fromRGB(255, 212, 134)
+local BLOCK_ORANGE = Color3.fromRGB(255, 184, 72)
+local GUARD_CRIMSON = Color3.fromRGB(255, 84, 52)
 
--- Dedicated VFX container in Workspace
+-- Dedicated VFX container in Workspace (shared with pooled assets)
 local function getContainer(): Folder
-	local existing = workspace:FindFirstChild("_PilgrammedVFX")
-	if existing and existing:IsA("Folder") then
-		return existing
-	end
-	local f = Instance.new("Folder")
-	f.Name = "_PilgrammedVFX"
-	f.Parent = workspace
-	return f
+	return VfxAssets.GetContainer()
 end
 
--- Distance & quality factor (1 = full, 0.5 = mid/reduced motion, 0 = culled)
+-- Distance & device quality factor (1 = full, 0.5 = mid/touch/reduced motion, 0 = culled)
 local function getQualityAt(pos: Vector3, important: boolean): number
 	local cam = workspace.CurrentCamera
+	local scalar = VfxAssets.GetDeviceBudgetScalar()
 	if not important and cam then
 		local dist = (pos - cam.CFrame.Position).Magnitude
 		if dist > FAR_CULL_DIST then
 			return 0
 		elseif dist > NEAR_CULL_DIST then
-			return 0.5
+			scalar *= 0.52
 		end
 	end
-	if GuiService.ReducedMotionEnabled then
-		return 0.55
-	end
-	return 1.0
+	return math.clamp(scalar, 0, 1.0)
 end
 
 local function makeVfxPart(
@@ -89,8 +80,7 @@ local function sampleFloorColor(character: Model, root: BasePart): (Color3, Vect
 	params.FilterDescendantsInstances = { character, getContainer() }
 	local hit = workspace:Raycast(root.Position, Vector3.new(0, -5.5, 0), params)
 	if hit and hit.Instance and hit.Instance:IsA("BasePart") then
-		-- Blend floor color slightly toward bright dusty white so puffs stay readable on dark floors
-		local c = hit.Instance.Color:Lerp(DEFAULT_DUST, 0.52)
+		local c = hit.Instance.Color:Lerp(DEFAULT_DUST, 0.56)
 		return c, hit.Position
 	end
 	return DEFAULT_DUST, root.Position - Vector3.new(0, 3.0, 0)
@@ -101,7 +91,7 @@ type EffectTask = {
 	elapsed: number,
 	duration: number,
 	model: Model?,
-	step: (dt: number, t: number, elapsed: number) -> boolean?, -- return true to finish early
+	step: (dt: number, t: number, elapsed: number) -> boolean?,
 	cleanup: () -> (),
 }
 
@@ -176,8 +166,69 @@ local function addTask(duration: number, model: Model?, step: (number, number, n
 	end
 end
 
--- ================================================================ Primitive Builders
--- One-shot ParticleEmitter burst on a tiny anchored anchor part (guaranteed cleanup)
+-- ================================================================ Pooled Texture-Driven Primitives (Zero Neon Cubes!)
+-- 1. Pooled Textured Particle Burst (SparkFleck, CloudPuff, WindStreak, GlintStar, etc.)
+type BurstOpts = {
+	texture: string,
+	pos: Vector3,
+	dir: Vector3?,
+	count: number,
+	color: ColorSequence,
+	speed: NumberRange,
+	size: NumberSequence,
+	transparency: NumberSequence?,
+	lifetime: NumberRange,
+	spreadDeg: number,
+	drag: number?,
+	accel: Vector3?,
+	lightEmission: number?,
+	lightInfluence: number?,
+	rotation: NumberRange?,
+	rotSpeed: NumberRange?,
+	orientation: Enum.ParticleOrientation?,
+	squash: NumberSequence?,
+	zOffset: number?,
+}
+
+local function emitPooledBurst(opts: BurstOpts)
+	if opts.count <= 0 then
+		return
+	end
+	local item = VfxAssets.AcquireAnchor()
+	local dir = opts.dir or Vector3.yAxis
+	local unitDir = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.yAxis
+	item.part.CFrame = CFrame.lookAt(opts.pos, opts.pos + unitDir)
+
+	local pe = item.emitter
+	pe.Texture = opts.texture
+	pe.Color = opts.color
+	pe.Speed = opts.speed
+	pe.Size = opts.size
+	pe.Transparency = opts.transparency or NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.08),
+		NumberSequenceKeypoint.new(0.65, 0.35),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	pe.Lifetime = opts.lifetime
+	pe.SpreadAngle = Vector2.new(opts.spreadDeg, opts.spreadDeg)
+	pe.EmissionDirection = Enum.NormalId.Front
+	pe.Drag = opts.drag or 5.5
+	pe.Acceleration = opts.accel or Vector3.zero
+	pe.LightEmission = opts.lightEmission or 0.35
+	pe.LightInfluence = opts.lightInfluence or 0.15
+	pe.Orientation = opts.orientation or Enum.ParticleOrientation.FacingCamera
+	pe.Rotation = opts.rotation or NumberRange.new(0, 360)
+	pe.RotSpeed = opts.rotSpeed or NumberRange.new(-140, 140)
+	pe.Squash = opts.squash or NumberSequence.new(0)
+	pe.ZOffset = opts.zOffset or 0.2
+
+	pe:Emit(opts.count)
+	task.delay(opts.lifetime.Max + 0.15, function()
+		VfxAssets.ReleaseAnchor(item)
+	end)
+end
+
+-- Legacy helper wrapper (kept for Magic Orb / Consume callers below) upgraded to crisp SparkFleck PNG!
 local function emitSparkBurst(
 	pos: Vector3,
 	dir: Vector3,
@@ -189,92 +240,206 @@ local function emitSparkBurst(
 	spreadDeg: number,
 	lightInfluence: number
 )
-	if count <= 0 then
-		return
-	end
-	local holder = makeVfxPart("BurstAnchor", Vector3.new(0.2, 0.2, 0.2), color, Enum.Material.SmoothPlastic, 1)
-	local flat = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.yAxis
-	holder.CFrame = CFrame.lookAt(pos, pos + flat)
-	holder.Parent = getContainer()
-
-	local pe = Instance.new("ParticleEmitter")
-	pe.Enabled = false
-	pe.Color = ColorSequence.new(color)
-	pe.LightInfluence = lightInfluence
-	pe.LightEmission = if lightInfluence == 0 then 0.35 else 0.1
-	pe.Speed = speedRange
-	pe.Drag = 6
-	pe.Lifetime = lifetime
-	pe.SpreadAngle = Vector2.new(spreadDeg, spreadDeg)
-	pe.EmissionDirection = Enum.NormalId.Front
-	pe.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, sizeStart),
-		NumberSequenceKeypoint.new(0.5, sizeStart * 0.7),
-		NumberSequenceKeypoint.new(1, 0),
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = pos,
+		dir = dir,
+		count = count,
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, WHITE),
+			ColorSequenceKeypoint.new(0.35, color),
+			ColorSequenceKeypoint.new(1, color),
+		}),
+		speed = speedRange,
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, sizeStart * 1.1),
+			NumberSequenceKeypoint.new(0.5, sizeStart * 0.75),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = lifetime,
+		spreadDeg = spreadDeg,
+		drag = 6.2,
+		lightEmission = if lightInfluence == 0 then 0.65 else 0.18,
+		lightInfluence = lightInfluence,
 	})
-	pe.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.15),
-		NumberSequenceKeypoint.new(0.65, 0.5),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	pe.Rotation = NumberRange.new(0, 360)
-	pe.RotSpeed = NumberRange.new(-120, 120)
-	pe.Parent = holder
-
-	pe:Emit(count)
-	Debris:AddItem(holder, lifetime.Max + 0.35)
 end
 
--- Crisp hollow segmented air ring (expands cleanly with cubic ease-out, never covers character center)
-local function spawnHollowRing(
-	cf: CFrame, -- ring lies in the local XZ plane of cf (local Y is the ring normal)
-	startRadius: number,
-	endRadius: number,
-	startThick: number,
-	endThick: number,
+-- 2. Pooled Textured Plane (replaces old 20-part Neon octagon ring & rigid slash arcs!)
+-- Texture lies flat on local XZ plane (Normal = local +Y). Smooth spin + cubic ease-out expand + clean fade.
+local function spawnTexturedPlane(
+	texture: string,
+	cf: CFrame,
+	startSize: number,
+	endSize: number,
 	duration: number,
 	color: Color3,
-	material: Enum.Material,
 	startTrans: number,
-	driftPerSec: Vector3?
+	spinSpeedRad: number?,
+	driftPerSec: Vector3?,
+	followRoot: BasePart?,
+	followOffset: CFrame?
 )
-	local model = Instance.new("Model")
-	model.Name = "AirRing"
-	local segs: { Part } = table.create(RING_SEGMENTS)
-	local angles: { number } = table.create(RING_SEGMENTS)
-	local chordRatio = 2 * math.tan(math.pi / RING_SEGMENTS) * 1.05
+	local item = VfxAssets.AcquirePlane()
+	local part = item.part
+	local topImg = item.topImg
+	local botImg = item.botImg
+	topImg.Image = texture
+	botImg.Image = texture
+	topImg.ImageColor3 = color
+	botImg.ImageColor3 = color
+	topImg.ImageTransparency = startTrans
+	botImg.ImageTransparency = startTrans
+	part.Size = Vector3.new(startSize, 0.05, startSize)
+	part.CFrame = cf
 
-	for i = 1, RING_SEGMENTS do
-		local a = (i - 1) / RING_SEGMENTS * TWO_PI
-		angles[i] = a
-		local p = makeVfxPart("Seg", Vector3.new(startRadius * chordRatio, startThick * 0.55, startThick), color, material, startTrans)
-		p.Parent = model
-		segs[i] = p
-	end
-	model.Parent = getContainer()
-
+	local spin = spinSpeedRad or 0
 	local drift = driftPerSec or Vector3.zero
-	addTask(duration, model, function(_dt: number, t: number, elapsed: number)
-		local ease = 1 - (1 - t) ^ 3
-		local r = startRadius + (endRadius - startRadius) * ease
-		local thick = math.max(0.015, startThick + (endThick - startThick) * ease)
-		local segLen = r * chordRatio
-		local trans = startTrans + (1 - startTrans) * (t ^ 1.35)
-		local baseCF = cf + drift * elapsed
+	local relOff = followOffset or CFrame.identity
 
-		for i = 1, RING_SEGMENTS do
-			local a = angles[i]
-			local localCF = CFrame.Angles(0, a, 0) * CFrame.new(0, 0, r)
-			local seg = segs[i]
-			seg.Size = Vector3.new(segLen, thick * 0.55, thick)
-			seg.Transparency = trans
-			seg.CFrame = baseCF * localCF
+	addTask(duration, nil, function(_dt: number, t: number, elapsed: number)
+		local ease = 1 - (1 - t) ^ 3
+		local sz = math.max(0.1, startSize + (endSize - startSize) * ease)
+		local trans = startTrans + (1 - startTrans) * (t ^ 1.35)
+		local baseCF: CFrame
+		if followRoot and followRoot.Parent then
+			baseCF = CFrame.new(followRoot.Position) * relOff
+		else
+			baseCF = cf + drift * elapsed
 		end
+		part.Size = Vector3.new(sz, 0.05, sz)
+		part.CFrame = baseCF * CFrame.Angles(0, spin * elapsed, 0)
+		topImg.ImageTransparency = trans
+		botImg.ImageTransparency = trans
 		return false
+	end, function()
+		VfxAssets.ReleasePlane(item)
 	end)
 end
 
--- Stylized blocky/rounded Pilgrammed dust/cloud puff cluster
+-- Legacy signature wrapper (kept for Magic Orb callers below) routed cleanly to textured ShockwaveRing/WindSwirlRing plane!
+local function spawnHollowRing(
+	cf: CFrame,
+	startRadius: number,
+	endRadius: number,
+	_startThick: number,
+	_endThick: number,
+	duration: number,
+	color: Color3,
+	_material: Enum.Material,
+	startTrans: number,
+	driftPerSec: Vector3?
+)
+	spawnTexturedPlane(
+		TEX.ShockwaveRing,
+		cf,
+		startRadius * 2.0,
+		endRadius * 2.0,
+		duration,
+		color,
+		math.clamp(startTrans, 0, 0.9),
+		1.8,
+		driftPerSec
+	)
+end
+
+-- 3. Pooled Camera-Facing Textured Billboard Sprite (ParryStarburst, GlintStar, Contact Flash!)
+local function spawnBillboardFlash(
+	texture: string,
+	posOrPart: Vector3 | BasePart,
+	localOffset: Vector3?,
+	startSize: number,
+	peakSize: number,
+	duration: number,
+	color: Color3,
+	rotSpeedDeg: number?,
+	alwaysOnTop: boolean?
+)
+	local item = VfxAssets.AcquireBillboard()
+	local part = item.part
+	local bb = item.gui
+	local img = item.img
+	img.Image = texture
+	img.ImageColor3 = color
+	img.ImageTransparency = 0
+	img.Rotation = math.random(-25, 25)
+	bb.AlwaysOnTop = alwaysOnTop == true
+	bb.Brightness = 2.6
+	bb.Size = UDim2.fromScale(startSize, startSize)
+
+	local initPos = if typeof(posOrPart) == "Vector3"
+		then posOrPart
+		elseif localOffset then (posOrPart :: BasePart).CFrame:PointToWorldSpace(localOffset)
+		else (posOrPart :: BasePart).Position
+	part.CFrame = CFrame.new(initPos)
+
+	local rSpd = rotSpeedDeg or 48
+	local startRot = img.Rotation
+
+	addTask(duration, nil, function(_dt: number, t: number)
+		if typeof(posOrPart) ~= "Vector3" then
+			local bp = posOrPart :: BasePart
+			if not bp.Parent then
+				return true
+			end
+			local p = if localOffset then bp.CFrame:PointToWorldSpace(localOffset) else bp.Position
+			part.CFrame = CFrame.new(p)
+		end
+		local pulse = math.sin(math.pi * math.min(1, t * 1.15))
+		local sz = startSize + (peakSize - startSize) * pulse
+		bb.Size = UDim2.fromScale(sz, sz)
+		img.Rotation = startRot + rSpd * t
+		img.ImageTransparency = math.clamp(t ^ 1.45, 0, 1)
+		return false
+	end, function()
+		VfxAssets.ReleaseBillboard(item)
+	end)
+end
+
+-- 4. Velocity-Aligned Tapered Wind Streaks (matches Video 2 00:05 silky white speed lines!)
+local function emitWindStreaks(
+	pos: Vector3,
+	flowDir: Vector3,
+	count: number,
+	color: Color3,
+	speedRange: NumberRange,
+	sizeVal: number,
+	lifetime: NumberRange,
+	spreadDeg: number
+)
+	emitPooledBurst({
+		texture = TEX.WindStreak,
+		pos = pos,
+		dir = flowDir,
+		count = count,
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, WHITE),
+			ColorSequenceKeypoint.new(0.55, color),
+			ColorSequenceKeypoint.new(1, WIND_TINT),
+		}),
+		speed = speedRange,
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, sizeVal),
+			NumberSequenceKeypoint.new(0.65, sizeVal * 0.72),
+			NumberSequenceKeypoint.new(1, 0.05),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14),
+			NumberSequenceKeypoint.new(0.55, 0.42),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = lifetime,
+		spreadDeg = spreadDeg,
+		drag = 3.2,
+		lightEmission = 0.65,
+		lightInfluence = 0,
+		orientation = Enum.ParticleOrientation.VelocityParallel,
+		rotation = NumberRange.new(0, 0),
+		rotSpeed = NumberRange.new(0, 0),
+		squash = NumberSequence.new(0.55),
+	})
+end
+
+-- Legacy PuffData type kept for Magic Orb / Consume code below
 type PuffData = {
 	part: Part,
 	pos: Vector3,
@@ -317,7 +482,7 @@ local function spawnPuffCluster(puffs: { PuffData }, duration: number)
 	end)
 end
 
--- Pilgrammed 3-tone square/block chip scatter (used for impacts, jumps, dashes, & wind flakes)
+-- Textured painterly SparkFleck motes (replaces old 3D Neon cube spawner!)
 local function spawnSquareMotes(
 	origin: Vector3,
 	count: number,
@@ -330,121 +495,41 @@ local function spawnSquareMotes(
 	mainCol: Color3,
 	accentCol: Color3,
 	biasVel: Vector3?,
-	flatHorizontal: boolean?,
+	_flatHorizontal: boolean?,
 	gravityY: number?
 )
 	if count <= 0 then
 		return
 	end
-	local puffs: { PuffData } = table.create(count)
-	local grav = gravityY or -4
+	local avgSz = (minSize + maxSize) * 0.72
 	local bias = biasVel or Vector3.zero
-	for i = 1, count do
-		local sz = minSize + math.random() * (maxSize - minSize)
-		local col = if i % 4 == 0 then hotCol elseif i % 3 == 0 then accentCol else mainCol
-		local mat = if i % 4 == 0 then Enum.Material.Neon else Enum.Material.SmoothPlastic
-		local p = makeVfxPart("SquareMote", Vector3.new(sz, sz, sz), col, mat, 0.08, Enum.PartType.Block)
-		local dir = if flatHorizontal
-			then Vector3.new(math.random() - 0.5, (math.random() - 0.35) * 0.35, math.random() - 0.5)
-			else Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
-		dir = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.yAxis
-		local spd = speedMin + math.random() * (speedMax - speedMin)
-		puffs[i] = {
-			part = p,
-			pos = origin + dir * (minSize * 0.6),
-			vel = dir * spd + bias,
-			rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
-			rotVel = Vector3.new((math.random() - 0.5) * 14, (math.random() - 0.5) * 14, (math.random() - 0.5) * 14),
-			startSize = sz,
-			endSize = sz * 0.14,
-			drag = 4.6,
-			gravityY = grav,
-			startTrans = 0.08,
-		}
-	end
-	spawnPuffCluster(puffs, dur)
+	local dir = if bias.Magnitude > 1e-3 then bias.Unit else Vector3.yAxis
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = origin,
+		dir = dir,
+		count = count,
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, hotCol),
+			ColorSequenceKeypoint.new(0.45, mainCol),
+			ColorSequenceKeypoint.new(1, accentCol),
+		}),
+		speed = NumberRange.new(speedMin, speedMax),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, avgSz),
+			NumberSequenceKeypoint.new(0.6, avgSz * 0.72),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(dur * 0.65, dur),
+		spreadDeg = if bias.Magnitude > 1e-3 then 72 else 180,
+		drag = 5.2,
+		accel = Vector3.new(0, gravityY or -6, 0),
+		lightEmission = 0.45,
+		lightInfluence = 0.25,
+	})
 end
 
--- Low-poly WedgePart radial ground debris chips (Pilgrammed slam / dive land feel)
-local function spawnGroundWedges(floorPos: Vector3, count: number, color: Color3)
-	if count <= 0 then
-		return
-	end
-	local model = Instance.new("Model")
-	model.Name = "GroundWedges"
-	type WedgeItem = { part: WedgePart, angle: number, basePos: Vector3, speed: number, lift: number, pitch: number }
-	local items: { WedgeItem } = table.create(count)
-	for i = 1, count do
-		local w = Instance.new("WedgePart")
-		w.Name = "ChipWedge"
-		w.Anchored = true
-		w.CanCollide = false
-		w.CanQuery = false
-		w.CanTouch = false
-		w.CastShadow = false
-		w.Material = Enum.Material.SmoothPlastic
-		w.Color = color
-		w.Size = Vector3.new(0.45 + math.random() * 0.25, 0.55 + math.random() * 0.35, 0.85 + math.random() * 0.35)
-		w.Transparency = 0.05
-		w.Parent = model
-		local a = ((i - 1) / count) * TWO_PI + (math.random() - 0.5) * 0.35
-		items[i] = {
-			part = w,
-			angle = a,
-			basePos = floorPos + Vector3.new(math.cos(a) * 1.0, 0.12, math.sin(a) * 1.0),
-			speed = 7.5 + math.random() * 4.5,
-			lift = 5.5 + math.random() * 3.0,
-			pitch = math.rad(28 + math.random() * 24),
-		}
-	end
-	model.Parent = getContainer()
-
-	addTask(0.44, model, function(_dt: number, t: number)
-		local rise = math.sin(math.pi * math.min(1, t * 1.08))
-		local travel = t * 0.44
-		local trans = if t > 0.55 then (t - 0.55) / 0.45 else 0.05
-		for _, it in items do
-			local radial = Vector3.new(math.cos(it.angle), 0, math.sin(it.angle))
-			local pos = it.basePos + radial * (it.speed * travel * (1 - t * 0.32)) + Vector3.new(0, it.lift * 0.24 * rise - (t ^ 2) * 0.45, 0)
-			local lookCF = CFrame.lookAt(pos, pos + radial)
-			it.part.CFrame = lookCF * CFrame.Angles(it.pitch * (1 - t * 0.5), 0, 0)
-			it.part.Transparency = trans
-		end
-		return false
-	end)
-end
-
--- Sleek directional wind streak (shoots backward opposite motion and shrinks cleanly)
-local function spawnWindStreak(
-	startPos: Vector3,
-	dir: Vector3,
-	length: number,
-	thickness: number,
-	speed: number,
-	duration: number,
-	color: Color3
-)
-	local d = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.new(0, 0, -1)
-	local model = Instance.new("Model")
-	model.Name = "WindStreak"
-	local p = makeVfxPart("Streak", Vector3.new(thickness, thickness, length), color, Enum.Material.Neon, 0.2)
-	p.CFrame = CFrame.lookAt(startPos, startPos + d)
-	p.Parent = model
-	model.Parent = getContainer()
-
-	local pos = startPos
-	addTask(duration, model, function(dt: number, t: number)
-		pos += d * (speed * (1 - t * 0.5) * dt)
-		local curLen = length * (1 - t * 0.65)
-		local curThick = thickness * (1 - t)
-		p.Size = Vector3.new(math.max(0.02, curThick), math.max(0.02, curThick), math.max(0.05, curLen))
-		p.Transparency = 0.2 + 0.8 * (t ^ 1.3)
-		p.CFrame = CFrame.lookAt(pos, pos + d)
-		return false
-	end)
-end
-
--- ================================================================ 1. Roll / Side Dash VFX
+-- ================================================================ 1. Roll / Side Dash VFX (Video 2 00:02!)
 function PilgrammedVFX.PlayRollDash(character: Model, root: BasePart, moveDir: Vector3, important: boolean)
 	local q = getQualityAt(root.Position, important)
 	if q <= 0 then
@@ -454,53 +539,94 @@ function PilgrammedVFX.PlayRollDash(character: Model, root: BasePart, moveDir: V
 	local dir = Vector3.new(moveDir.X, 0, moveDir.Z)
 	dir = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
 	local back = -dir
-	local right = Vector3.yAxis:Cross(dir)
-	if right.Magnitude < 1e-4 then
-		right = Vector3.xAxis
-	else
-		right = right.Unit
-	end
-
 	local floorColor, floorPos = sampleFloorColor(character, root)
-	local launchPos = root.Position - Vector3.new(0, 0.35, 0)
+	local launchPos = root.Position - Vector3.new(0, 0.3, 0)
 
-	-- 1. Crisp 20-segment vertical white launch air ring perpendicular to dash vector
+	-- 1. Hand-painted vertical WindSwirlRing takeoff burst behind character
 	local ringCF = CFrame.lookAt(launchPos, launchPos + dir) * CFrame.Angles(math.rad(90), 0, 0)
-	spawnHollowRing(ringCF, 0.9, 3.8, 0.14, 0.02, 0.22, WHITE, Enum.Material.Neon, 0.18, back * 4)
+	spawnTexturedPlane(TEX.WindSwirlRing, ringCF, 1.8, 6.2, 0.24, WHITE, 0.16, 4.5, back * 5)
 
-	-- 2. Brief Pilgrammed white shoulder/hip wind Trails that fade smoothly
+	-- 2. Crisp stylized CloudPuff + fluttering SparkFleck dust kicked cleanly off heels!
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = floorPos + Vector3.new(0, 0.45, 0),
+		dir = (back + Vector3.new(0, 0.35, 0)).Unit,
+		count = math.max(4, math.floor(7 * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, WHITE),
+			ColorSequenceKeypoint.new(0.5, floorColor:Lerp(WHITE, 0.45)),
+			ColorSequenceKeypoint.new(1, floorColor),
+		}),
+		speed = NumberRange.new(6, 15),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.65),
+			NumberSequenceKeypoint.new(0.45, 1.45),
+			NumberSequenceKeypoint.new(1, 0.35),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.16),
+			NumberSequenceKeypoint.new(0.65, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.24, 0.42),
+		spreadDeg = 42,
+		drag = 5.0,
+		accel = Vector3.new(0, 2.5, 0),
+		lightEmission = 0.08,
+		lightInfluence = 0.45,
+	})
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = floorPos + Vector3.new(0, 0.35, 0),
+		dir = (back + Vector3.new(0, 0.45, 0)).Unit,
+		count = math.max(4, math.floor(8 * q)),
+		color = ColorSequence.new(WHITE, floorColor:Lerp(WHITE, 0.65)),
+		speed = NumberRange.new(8, 17),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.34),
+			NumberSequenceKeypoint.new(0.65, 0.24),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.22, 0.38),
+		spreadDeg = 55,
+		drag = 4.6,
+		accel = Vector3.new(0, -10, 0),
+		lightEmission = 0.15,
+		lightInfluence = 0.40,
+	})
+
+	-- 3. Silky textured Trail ribbons on left/right hips using WindStreak PNG!
 	local trailObjs: { Instance } = {}
 	local function addDashRibbon(offsetX: number, offsetY: number)
 		local a0 = Instance.new("Attachment")
 		a0.Name = "DashTrailA0"
-		a0.Position = Vector3.new(offsetX, offsetY + 0.16, 0.1)
+		a0.Position = Vector3.new(offsetX, offsetY + 0.22, 0.1)
 		a0.Parent = root
 
 		local a1 = Instance.new("Attachment")
 		a1.Name = "DashTrailA1"
-		a1.Position = Vector3.new(offsetX, offsetY - 0.16, 0.1)
+		a1.Position = Vector3.new(offsetX, offsetY - 0.22, 0.1)
 		a1.Parent = root
 
 		local trail = Instance.new("Trail")
 		trail.Name = "DashWindTrail"
+		trail.Texture = TEX.WindStreak
+		trail.TextureMode = Enum.TextureMode.Stretch
 		trail.Attachment0 = a0
 		trail.Attachment1 = a1
-		trail.Lifetime = 0.20
+		trail.Lifetime = 0.22
 		trail.MinLength = 0.05
 		trail.FaceCamera = true
 		trail.LightInfluence = 0
-		trail.LightEmission = 0.25
-		trail.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, WHITE),
-			ColorSequenceKeypoint.new(1, WIND_TINT),
-		})
+		trail.LightEmission = 0.45
+		trail.Color = ColorSequence.new(WHITE, WIND_TINT)
 		trail.WidthScale = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 		trail.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.28),
-			NumberSequenceKeypoint.new(0.65, 0.72),
+			NumberSequenceKeypoint.new(0, 0.22),
+			NumberSequenceKeypoint.new(0.65, 0.68),
 			NumberSequenceKeypoint.new(1, 1),
 		})
 		trail.Parent = root
@@ -509,67 +635,43 @@ function PilgrammedVFX.PlayRollDash(character: Model, root: BasePart, moveDir: V
 		table.insert(trailObjs, a0)
 		table.insert(trailObjs, a1)
 	end
-	addDashRibbon(1.05, 0.25)
-	addDashRibbon(-1.05, 0.25)
+	addDashRibbon(0.95, 0.15)
+	addDashRibbon(-0.95, 0.15)
 
-	-- 3. Crisp blocky square floor dust chips kicked backward (Pilgrammed aesthetic)
-	spawnSquareMotes(
-		floorPos + Vector3.new(0, 0.35, 0),
-		math.max(4, math.floor(8 * q)),
-		0.24,
-		0.46,
-		8,
-		18,
-		0.34,
-		WHITE,
-		floorColor,
-		WIND_TINT,
-		back * 9 + Vector3.new(0, 3.2, 0),
-		true,
-		-8
-	)
-
-	-- 4. Trailing speed lines + trailing floor square chips during dash (~0.26s)
-	local trailAcc = 0
+	-- 4. Trailing silky WindStreak needles & light trailing floor dust during dash
 	local streakAcc = 0
+	local dustAcc = 0
 	addTask(0.26, nil, function(dt: number)
 		if not (character.Parent and root.Parent) then
 			return true
 		end
 		streakAcc += dt
-		if streakAcc >= 0.065 then
+		if streakAcc >= 0.06 then
 			streakAcc = 0
-			local sideOff = (if math.random() > 0.5 then 1 else -1) * (0.95 + math.random() * 0.85)
-			local yOff = -0.5 + math.random() * 1.9
-			spawnWindStreak(
-				root.Position + right * sideOff + Vector3.new(0, yOff, 0),
-				back,
-				2.4 + math.random() * 1.3,
-				0.075,
-				26,
-				0.16,
-				if math.random() > 0.35 then WHITE else WIND_TINT
-			)
+			emitWindStreaks(root.Position + Vector3.new(0, 0.1, 0), back, math.max(1, math.floor(2 * q)), WHITE, NumberRange.new(18, 28), 0.72, NumberRange.new(0.14, 0.22), 18)
 		end
-		trailAcc += dt
-		if trailAcc >= 0.09 and q >= 0.7 then
-			trailAcc = 0
+		dustAcc += dt
+		if dustAcc >= 0.10 and q >= 0.65 then
+			dustAcc = 0
 			local fCol, fPos = sampleFloorColor(character, root)
-			spawnSquareMotes(
-				fPos + Vector3.new(0, 0.25, 0) + right * ((math.random() - 0.5) * 0.9),
-				2,
-				0.20,
-				0.34,
-				5,
-				11,
-				0.26,
-				WHITE,
-				fCol,
-				WIND_TINT,
-				back * 6 + Vector3.new(0, 2.2, 0),
-				true,
-				-7
-			)
+			emitPooledBurst({
+				texture = TEX.CloudPuff,
+				pos = fPos + Vector3.new(0, 0.3, 0),
+				dir = (back + Vector3.new(0, 0.35, 0)).Unit,
+				count = 2,
+				color = ColorSequence.new(WHITE, fCol),
+				speed = NumberRange.new(4, 9),
+				size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.48),
+					NumberSequenceKeypoint.new(0.5, 0.95),
+					NumberSequenceKeypoint.new(1, 0.2),
+				}),
+				lifetime = NumberRange.new(0.20, 0.34),
+				spreadDeg = 38,
+				drag = 4.5,
+				lightEmission = 0.05,
+				lightInfluence = 0.45,
+			})
 		end
 		return false
 	end, function()
@@ -577,12 +679,12 @@ function PilgrammedVFX.PlayRollDash(character: Model, root: BasePart, moveDir: V
 			if obj:IsA("Trail") then
 				obj.Enabled = false
 			end
-			Debris:AddItem(obj, 0.26)
+			Debris:AddItem(obj, 0.28)
 		end
 	end)
 end
 
--- ================================================================ 2. Continuous Dive VFX (Launch + Stream + Landing)
+-- ================================================================ 2. Continuous Air Dive VFX (Video 2 00:05!)
 local activeDiveStops: { [Model]: () -> () } = {}
 
 function PilgrammedVFX.StopDive(character: Model, playLandingBurst: boolean, root: BasePart?, important: boolean?)
@@ -608,62 +710,73 @@ function PilgrammedVFX.StartDive(character: Model, root: BasePart, moveDir: Vect
 	dir = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
 	local back = -dir
 
-	-- 1. Double staggered Pilgrammed launch air rings (punchy airborne kickoff!)
+	-- 1. Staggered painterly WindSwirlRing launch rings + crisp cartoon CloudPuff kickoff burst (Video 2 00:05!)
 	local ringCF = CFrame.lookAt(root.Position, root.Position + dir) * CFrame.Angles(math.rad(90), 0, 0)
-	spawnHollowRing(ringCF, 1.3, 5.4, 0.26, 0.03, 0.28, WHITE, Enum.Material.Neon, 0.14, back * 5)
-	task.delay(0.05, function()
+	spawnTexturedPlane(TEX.WindSwirlRing, ringCF, 2.2, 8.2, 0.28, WHITE, 0.12, 5.2, back * 6)
+	task.delay(0.055, function()
 		if root.Parent then
 			local ringCF2 = CFrame.lookAt(root.Position, root.Position + dir) * CFrame.Angles(math.rad(90), 0, 0)
-			spawnHollowRing(ringCF2, 0.9, 4.0, 0.18, 0.02, 0.24, WIND_TINT, Enum.Material.Neon, 0.24, back * 4)
+			spawnTexturedPlane(TEX.WindSwirlRing, ringCF2, 1.6, 6.2, 0.24, WIND_TINT, 0.22, -4.8, back * 4)
 		end
 	end)
 
-	-- 2. Directional white air-mote kickoff burst
-	emitSparkBurst(
-		root.Position,
-		back,
-		math.floor(12 * q),
-		WHITE,
-		NumberRange.new(12, 26),
-		0.4,
-		NumberRange.new(0.22, 0.36),
-		40,
-		0
-	)
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = root.Position + back * 0.6,
+		dir = back,
+		count = math.max(5, math.floor(9 * q)),
+		color = ColorSequence.new(WHITE, WIND_TINT),
+		speed = NumberRange.new(8, 18),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.85),
+			NumberSequenceKeypoint.new(0.45, 1.85),
+			NumberSequenceKeypoint.new(1, 0.35),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.10),
+			NumberSequenceKeypoint.new(0.60, 0.48),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.28, 0.46),
+		spreadDeg = 35,
+		drag = 4.2,
+		lightEmission = 0.14,
+		lightInfluence = 0.30,
+	})
+	emitWindStreaks(root.Position, back, math.max(4, math.floor(7 * q)), WHITE, NumberRange.new(20, 34), 0.95, NumberRange.new(0.18, 0.28), 26)
 
-	-- 3. Dual sleek tapered white wind Trails on left & right wingtips while diving
+	-- 2. Dual sleek textured WindStreak Trails + continuous billowing cartoon CloudPuff stream behind feet!
 	local cleanupObjs: { Instance } = {}
 	local function attachRibbon(offsetX: number)
 		local a0 = Instance.new("Attachment")
 		a0.Name = "DiveTrailA0"
-		a0.Position = Vector3.new(offsetX, 0.22, 0.2)
+		a0.Position = Vector3.new(offsetX, 0.26, 0.2)
 		a0.Parent = root
 
 		local a1 = Instance.new("Attachment")
 		a1.Name = "DiveTrailA1"
-		a1.Position = Vector3.new(offsetX, -0.22, 0.2)
+		a1.Position = Vector3.new(offsetX, -0.26, 0.2)
 		a1.Parent = root
 
 		local trail = Instance.new("Trail")
 		trail.Name = "DiveWindTrail"
+		trail.Texture = TEX.WindStreak
+		trail.TextureMode = Enum.TextureMode.Stretch
 		trail.Attachment0 = a0
 		trail.Attachment1 = a1
-		trail.Lifetime = 0.26
+		trail.Lifetime = 0.28
 		trail.MinLength = 0.05
 		trail.FaceCamera = true
 		trail.LightInfluence = 0
-		trail.LightEmission = 0.35
-		trail.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, WHITE),
-			ColorSequenceKeypoint.new(1, WIND_TINT),
-		})
+		trail.LightEmission = 0.50
+		trail.Color = ColorSequence.new(WHITE, WIND_TINT)
 		trail.WidthScale = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 		trail.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.25),
-			NumberSequenceKeypoint.new(0.6, 0.65),
+			NumberSequenceKeypoint.new(0, 0.20),
+			NumberSequenceKeypoint.new(0.6, 0.62),
 			NumberSequenceKeypoint.new(1, 1),
 		})
 		trail.Parent = root
@@ -672,50 +785,71 @@ function PilgrammedVFX.StartDive(character: Model, root: BasePart, moveDir: Vect
 		table.insert(cleanupObjs, a0)
 		table.insert(cleanupObjs, a1)
 	end
+	attachRibbon(1.15)
+	attachRibbon(-1.15)
 
-	attachRibbon(1.25)
-	attachRibbon(-1.25)
+	-- Continuous billowing CloudPuff & silky WindStreak emitters attached to HRP while diving!
+	local cloudAtt = Instance.new("Attachment")
+	cloudAtt.Name = "DiveCloudAtt"
+	cloudAtt.Position = Vector3.new(0, -0.35, 1.35)
+	cloudAtt.Parent = root
+	local cloudEmitter = Instance.new("ParticleEmitter")
+	cloudEmitter.Name = "DiveCloudStream"
+	cloudEmitter.Texture = TEX.CloudPuff
+	cloudEmitter.Rate = math.max(10, math.floor(18 * q))
+	cloudEmitter.Lifetime = NumberRange.new(0.24, 0.42)
+	cloudEmitter.Speed = NumberRange.new(3, 8)
+	cloudEmitter.SpreadAngle = Vector2.new(28, 28)
+	cloudEmitter.EmissionDirection = Enum.NormalId.Back
+	cloudEmitter.Drag = 4.5
+	cloudEmitter.LightEmission = 0.14
+	cloudEmitter.LightInfluence = 0.30
+	cloudEmitter.Color = ColorSequence.new(WHITE, WIND_TINT)
+	cloudEmitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.55),
+		NumberSequenceKeypoint.new(0.35, 1.45),
+		NumberSequenceKeypoint.new(1, 0.25),
+	})
+	cloudEmitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.14),
+		NumberSequenceKeypoint.new(0.6, 0.52),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	cloudEmitter.Rotation = NumberRange.new(0, 360)
+	cloudEmitter.RotSpeed = NumberRange.new(-90, 90)
+	cloudEmitter.Parent = cloudAtt
+	table.insert(cleanupObjs, cloudEmitter)
+	table.insert(cleanupObjs, cloudAtt)
 
-	-- 4. Continuous wind speed-lines streaming around diving character until StopDive() is called
 	local streakAcc = 0
 	local stopTask = addTask(0, nil, function(dt: number)
 		if not (character.Parent and root.Parent) then
 			return true
 		end
 		streakAcc += dt
-		local interval = if q >= 0.8 then 0.06 else 0.11
+		local interval = if q >= 0.75 then 0.065 else 0.11
 		if streakAcc >= interval then
 			streakAcc = 0
 			local vel = root.AssemblyLinearVelocity
 			local flowBack = if vel.Magnitude > 4 then -vel.Unit else back
-			local right = Vector3.yAxis:Cross(flowBack)
-			if right.Magnitude < 1e-4 then
-				right = Vector3.xAxis
-			else
-				right = right.Unit
-			end
-			local sideOff = (if math.random() > 0.5 then 1 else -1) * (1.0 + math.random() * 1.1)
-			local yOff = (math.random() - 0.5) * 1.6
-			spawnWindStreak(
-				root.Position + right * sideOff + Vector3.new(0, yOff, 0),
+			emitWindStreaks(
+				root.Position + Vector3.new((math.random() - 0.5) * 2.2, (math.random() - 0.5) * 1.4, (math.random() - 0.5) * 1.2),
 				flowBack,
-				3.2 + math.random() * 1.6,
-				0.09,
-				26,
-				0.20,
-				if math.random() > 0.35 then WHITE else WIND_TINT
+				2,
+				WHITE,
+				NumberRange.new(18, 30),
+				0.82,
+				NumberRange.new(0.14, 0.22),
+				12
 			)
 		end
 		return false
 	end, function()
-		-- Fade ribbons gracefully instead of popping them abruptly
 		for _, obj in cleanupObjs do
-			if obj:IsA("Trail") then
+			if obj:IsA("Trail") or obj:IsA("ParticleEmitter") then
 				obj.Enabled = false
-				Debris:AddItem(obj, 0.35)
-			else
-				Debris:AddItem(obj, 0.35)
 			end
+			Debris:AddItem(obj, 0.45)
 		end
 	end)
 
@@ -729,40 +863,56 @@ function PilgrammedVFX.PlayDiveLand(character: Model, root: BasePart, important:
 	end
 
 	local floorColor, floorPos = sampleFloorColor(character, root)
-	local groundCF = CFrame.new(floorPos + Vector3.new(0, 0.18, 0))
+	local groundCF = CFrame.new(floorPos + Vector3.new(0, 0.14, 0))
 
-	-- Expanding smooth 20-segment flat ground shockwave ring + low-poly ground wedge burst
-	spawnHollowRing(groundCF, 1.2, 5.8, 0.18, 0.02, 0.28, floorColor:Lerp(WHITE, 0.55), Enum.Material.SmoothPlastic, 0.14)
-	spawnGroundWedges(floorPos, math.max(4, math.floor(6 * q)), floorColor)
-
-	-- Crisp radial square dust burst
-	spawnSquareMotes(
-		floorPos + Vector3.new(0, 0.35, 0),
-		math.max(6, math.floor(10 * q)),
-		0.26,
-		0.52,
-		11,
-		22,
-		0.40,
-		WHITE,
-		floorColor,
-		WIND_TINT,
-		Vector3.new(0, 4.2, 0),
-		true,
-		-10
-	)
-
-	emitSparkBurst(
-		floorPos + Vector3.new(0, 0.5, 0),
-		Vector3.yAxis,
-		math.floor(14 * q),
-		floorColor,
-		NumberRange.new(8, 18),
-		0.5,
-		NumberRange.new(0.25, 0.45),
-		80,
-		0.3
-	)
+	-- Crisp textured ShockwaveRing + billowing floor CloudPuff ring + SparkFleck chips
+	spawnTexturedPlane(TEX.ShockwaveRing, groundCF, 2.2, 9.6, 0.30, floorColor:Lerp(WHITE, 0.62), 0.16, 2.0)
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = floorPos + Vector3.new(0, 0.35, 0),
+		dir = Vector3.yAxis,
+		count = math.max(6, math.floor(12 * q)),
+		color = ColorSequence.new(WHITE, floorColor),
+		speed = NumberRange.new(10, 22),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.72),
+			NumberSequenceKeypoint.new(0.4, 1.75),
+			NumberSequenceKeypoint.new(1, 0.3),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14),
+			NumberSequenceKeypoint.new(0.65, 0.52),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.28, 0.46),
+		spreadDeg = 78,
+		drag = 5.4,
+		accel = Vector3.new(0, -5, 0),
+		lightEmission = 0.08,
+		lightInfluence = 0.45,
+	})
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = floorPos + Vector3.new(0, 0.35, 0),
+		dir = Vector3.yAxis,
+		count = math.max(5, math.floor(10 * q)),
+		color = ColorSequence.new(WHITE, floorColor),
+		speed = NumberRange.new(11, 22),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.36),
+			NumberSequenceKeypoint.new(0.6, 0.24),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.26, 0.42),
+		spreadDeg = 75,
+		drag = 4.2,
+		accel = Vector3.new(0, -24, 0),
+		lightEmission = 0.15,
+		lightInfluence = 0.45,
+	})
+	if important then
+		VfxAssets.TriggerCameraShake(0.22, floorPos, 80)
+	end
 end
 
 -- ================================================================ 3. Double Jump / Wall Jump VFX
@@ -772,65 +922,63 @@ function PilgrammedVFX.PlayDoubleJump(character: Model, root: BasePart, importan
 		return
 	end
 
-	local feetPos = root.Position - Vector3.new(0, 2.5, 0)
+	local feetPos = root.Position - Vector3.new(0, 2.4, 0)
 
-	-- 1. Signature Pilgrammed Jumpmaster twin thin horizontal air rings under feet
-	spawnHollowRing(CFrame.new(feetPos), 0.9, 4.9, 0.15, 0.02, 0.28, WHITE, Enum.Material.Neon, 0.12, Vector3.new(0, -1.0, 0))
-	task.delay(0.045, function()
+	-- Signature Pilgrammed Jumpmaster twin painterly WindSwirlRings under feet + crisp CloudPuff & upward WindStreaks!
+	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(feetPos), 1.8, 7.6, 0.28, WHITE, 0.12, 4.8, Vector3.new(0, -1.2, 0))
+	task.delay(0.05, function()
 		if character.Parent and root.Parent then
-			spawnHollowRing(CFrame.new(feetPos + Vector3.new(0, 0.30, 0)), 0.65, 3.3, 0.11, 0.02, 0.22, WIND_TINT, Enum.Material.Neon, 0.22, Vector3.new(0, -0.4, 0))
+			spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(feetPos + Vector3.new(0, 0.35, 0)), 1.3, 5.4, 0.24, WIND_TINT, 0.22, -4.2, Vector3.new(0, -0.5, 0))
 		end
 	end)
 
-	-- 2. Radial outward fluttering square white/ice-cyan air chips
-	spawnSquareMotes(
-		feetPos + Vector3.new(0, 0.15, 0),
-		math.max(5, math.floor(8 * q)),
-		0.20,
-		0.38,
-		10,
-		18,
-		0.32,
-		WHITE,
-		WIND_TINT,
-		WHITE,
-		Vector3.new(0, -2.5, 0),
-		true,
-		-3
-	)
-
-	-- 3. Vertical upward lift streaks flanking the body
-	local streakCount = if q >= 0.8 then 3 else 2
-	for i = 1, streakCount do
-		local a = (i / streakCount) * TWO_PI + math.random()
-		local off = Vector3.new(math.cos(a) * 1.25, -1.1, math.sin(a) * 1.25)
-		spawnWindStreak(root.Position + off, Vector3.yAxis, 2.3, 0.065, 23, 0.18, WHITE)
-	end
-
-	-- 4. Crisp radial white air sparkle burst
-	emitSparkBurst(
-		feetPos,
-		-Vector3.yAxis,
-		math.floor(10 * q),
-		WHITE,
-		NumberRange.new(8, 16),
-		0.34,
-		NumberRange.new(0.18, 0.30),
-		75,
-		0
-	)
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = feetPos + Vector3.new(0, 0.2, 0),
+		dir = -Vector3.yAxis,
+		count = math.max(5, math.floor(8 * q)),
+		color = ColorSequence.new(WHITE, WIND_TINT),
+		speed = NumberRange.new(7, 15),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.65),
+			NumberSequenceKeypoint.new(0.4, 1.55),
+			NumberSequenceKeypoint.new(1, 0.3),
+		}),
+		lifetime = NumberRange.new(0.24, 0.40),
+		spreadDeg = 76,
+		drag = 5.2,
+		lightEmission = 0.16,
+		lightInfluence = 0.25,
+	})
+	emitWindStreaks(root.Position - Vector3.new(0, 0.8, 0), Vector3.yAxis, math.max(3, math.floor(5 * q)), WHITE, NumberRange.new(16, 26), 0.78, NumberRange.new(0.16, 0.24), 24)
 end
 
--- ================================================================ 4. Combat Dodge / Hit / Telegraph Micro-VFX
-function PilgrammedVFX.PlayDodgeFlash(character: Model, root: BasePart, important: boolean)
+-- ================================================================ 4. Combat Dodge / Hit / Telegraph VFX (Video 1 00:00!)
+function PilgrammedVFX.PlayDodgeFlash(_character: Model, root: BasePart, important: boolean)
 	local q = getQualityAt(root.Position, important)
 	if q <= 0 then
 		return
 	end
 	local cyan = Color3.fromRGB(162, 240, 255)
-	spawnHollowRing(CFrame.new(root.Position), 1.1, 4.6, 0.16, 0.02, 0.24, cyan, Enum.Material.Neon, 0.08)
-	spawnSquareMotes(root.Position, math.max(4, math.floor(7 * q)), 0.18, 0.32, 9, 18, 0.30, WHITE, cyan, WIND_TINT, Vector3.zero, false, 0)
-	emitSparkBurst(root.Position, Vector3.yAxis, math.floor(10 * q), cyan, NumberRange.new(10, 20), 0.32, NumberRange.new(0.18, 0.32), 180, 0)
+	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(root.Position), 2.0, 7.6, 0.24, cyan, 0.12, 5.5)
+	spawnBillboardFlash(TEX.GlintStar, root.Position, nil, 1.2, 3.6, 0.22, cyan, 55, false)
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = root.Position,
+		count = math.max(5, math.floor(10 * q)),
+		color = ColorSequence.new(WHITE, cyan),
+		speed = NumberRange.new(10, 22),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.36),
+			NumberSequenceKeypoint.new(0.6, 0.22),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.18, 0.32),
+		spreadDeg = 180,
+		drag = 5.5,
+		lightEmission = 0.7,
+		lightInfluence = 0,
+	})
 end
 
 function PilgrammedVFX.PlayHitSparks(pos: Vector3, important: boolean)
@@ -838,24 +986,46 @@ function PilgrammedVFX.PlayHitSparks(pos: Vector3, important: boolean)
 	if q <= 0 then
 		return
 	end
-	-- Authentic Pilgrammed radial cream-white / warm-peach square contact sparks + tight impact ring
-	spawnHollowRing(CFrame.new(pos), 0.55, 2.85, 0.13, 0.02, 0.16, CREAM_SPARK, Enum.Material.Neon, 0.14)
-	spawnSquareMotes(
-		pos,
-		math.max(6, math.floor((if important then 10 else 7) * q)),
-		0.20,
-		0.38,
-		12,
-		26,
-		0.26,
-		WHITE,
-		CREAM_SPARK,
+	-- Authentic Pilgrammed Video 1 (00:00): crisp painterly white/cream/peach SparkFleck burst + tight GlintStar flash + subtle ShockwaveRing!
+	spawnBillboardFlash(TEX.GlintStar, pos, nil, 0.9, if important then 3.2 else 2.4, 0.16, CREAM_SPARK, 65, false)
+	spawnTexturedPlane(
+		TEX.ShockwaveRing,
+		CFrame.new(pos) * CFrame.Angles(math.random() * 2, math.random() * 2, math.random() * 2),
+		1.0,
+		if important then 5.2 else 3.8,
+		0.18,
 		PEACH_GOLD,
-		Vector3.zero,
-		true,
-		-3
+		0.18,
+		2.5
 	)
-	emitSparkBurst(pos, Vector3.yAxis, math.floor(10 * q), PEACH_GOLD, NumberRange.new(10, 24), 0.34, NumberRange.new(0.16, 0.30), 180, 0)
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = pos,
+		count = math.max(7, math.floor((if important then 14 else 9) * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, WHITE),
+			ColorSequenceKeypoint.new(0.45, CREAM_SPARK),
+			ColorSequenceKeypoint.new(1, PEACH_GOLD),
+		}),
+		speed = NumberRange.new(14, 30),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.44),
+			NumberSequenceKeypoint.new(0.55, 0.30),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.18, 0.34),
+		spreadDeg = 180,
+		drag = 5.8,
+		accel = Vector3.new(0, -8, 0),
+		lightEmission = 0.72,
+		lightInfluence = 0,
+	})
+	emitWindStreaks(pos, Vector3.yAxis, math.max(3, math.floor(6 * q)), PEACH_GOLD, NumberRange.new(16, 28), 0.56, NumberRange.new(0.12, 0.20), 180)
+
+	if important then
+		VfxAssets.TriggerCameraShake(0.28, pos, 90)
+		VfxAssets.TriggerHitStop(0.45, Players.LocalPlayer.Character)
+	end
 end
 
 function PilgrammedVFX.PlayBladeGlint(part: BasePart, heavy: boolean)
@@ -867,51 +1037,18 @@ function PilgrammedVFX.PlayBladeGlint(part: BasePart, heavy: boolean)
 		return
 	end
 	local tipAtt = part:FindFirstChild("BladeTip")
-	local col = if heavy then Color3.fromRGB(255, 76, 52) else Color3.fromRGB(255, 232, 148)
+	local col = if heavy then Color3.fromRGB(255, 86, 56) else Color3.fromRGB(255, 236, 154)
 	local startPos = if tipAtt and tipAtt:IsA("Attachment") then tipAtt.WorldPosition else part.Position
+	local localOff: Vector3? = if tipAtt and tipAtt:IsA("Attachment") then tipAtt.Position else nil
 
-	-- Crisp shrinking/expanding telegraph glint + star ring right on the blade tip
-	local model = Instance.new("Model")
-	model.Name = "TelegraphGlint"
-	local core = makeVfxPart("GlintCore", Vector3.new(0.35, 0.35, 0.35), WHITE, Enum.Material.Neon, 0.05, Enum.PartType.Ball)
-	local barH = makeVfxPart("GlintH", Vector3.new(2.2, 0.14, 0.14), col, Enum.Material.Neon, 0.08)
-	local barV = makeVfxPart("GlintV", Vector3.new(0.14, 2.2, 0.14), col, Enum.Material.Neon, 0.08)
-	core.Parent = model
-	barH.Parent = model
-	barV.Parent = model
-	model.Parent = getContainer()
-
-	local dur = if heavy then 0.42 else 0.28
-	local maxLen = if heavy then 3.4 else 2.3
-	addTask(dur, model, function(_dt: number, t: number)
-		if not part.Parent then
-			return true
-		end
-		local pos = if tipAtt and tipAtt:IsA("Attachment") then tipAtt.WorldPosition else part.Position
-		local cam = workspace.CurrentCamera
-		local cf = if cam then CFrame.lookAt(pos, cam.CFrame.Position) else CFrame.new(pos)
-		local pulse = math.sin(math.pi * t)
-		local s = 0.25 + 0.55 * pulse
-		local len = 0.4 + maxLen * pulse
-		local trans = 0.05 + 0.95 * (t ^ 1.6)
-		core.Size = Vector3.new(s, s, s)
-		core.Transparency = trans
-		core.CFrame = cf
-		barH.Size = Vector3.new(len, 0.14 * (1 - t * 0.5), 0.14 * (1 - t * 0.5))
-		barH.Transparency = trans
-		barH.CFrame = cf
-		barV.Size = Vector3.new(0.14 * (1 - t * 0.5), len, 0.14 * (1 - t * 0.5))
-		barV.Transparency = trans
-		barV.CFrame = cf
-		return false
-	end)
-
+	-- Crisp hand-painted 4-point GlintStar sprite following blade tip (zero Neon spheres or cross bricks!)
+	spawnBillboardFlash(TEX.GlintStar, part, localOff, 0.8, if heavy then 4.4 else 3.0, if heavy then 0.38 else 0.26, col, 72, false)
 	if heavy then
-		spawnHollowRing(CFrame.new(startPos), 0.6, 3.6, 0.18, 0.02, 0.34, col, Enum.Material.Neon, 0.16)
+		spawnTexturedPlane(TEX.ShockwaveRing, CFrame.new(startPos) * CFrame.Angles(math.rad(90), 0, 0), 1.2, 6.2, 0.32, col, 0.18, 3.8)
 	end
 end
 
--- Crisp Pilgrammed white wind-up air-ring at start of Heavy Spin (matches Kai Fist / Mithril Spear / Buster Sword GIFs)
+-- Signature Pilgrammed Heavy Attack Wind-Up Air-Ring (Video 1 00:02!)
 function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean)
 	if not root.Parent then
 		return
@@ -920,16 +1057,30 @@ function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean)
 	if q <= 0 then
 		return
 	end
-	local windWhite = Color3.fromRGB(246, 250, 255)
 	local centerPos = root.Position + Vector3.new(0, 0.35, 0)
-	local centerCF = CFrame.new(centerPos)
-	-- Smooth 20-segment signature thin white heavy wind-up ring + secondary tilted inner air ring
-	spawnHollowRing(centerCF * CFrame.Angles(math.rad(16), 0, math.rad(12)), 0.75, 4.4, 0.14, 0.02, 0.25, windWhite, Enum.Material.Neon, 0.16)
-	spawnHollowRing(centerCF * CFrame.Angles(math.rad(-20), math.rad(32), math.rad(-16)), 0.55, 3.4, 0.10, 0.02, 0.22, WIND_TINT, Enum.Material.SmoothPlastic, 0.28)
-	spawnSquareMotes(centerPos, math.max(4, math.floor(6 * q)), 0.16, 0.28, 7, 14, 0.26, WHITE, windWhite, WIND_TINT, Vector3.zero, false, 0)
+	-- Twin counter-rotating painterly WindSwirlRing planes wrapping tightly around torso!
+	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(centerPos) * CFrame.Angles(math.rad(16), 0, math.rad(12)), 1.6, 7.8, 0.28, WHITE, 0.14, 7.5, nil, root, CFrame.new(0, 0.35, 0) * CFrame.Angles(math.rad(16), 0, math.rad(12)))
+	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(centerPos) * CFrame.Angles(math.rad(-20), math.rad(35), math.rad(-14)), 1.2, 6.2, 0.25, WIND_TINT, 0.24, -6.8, nil, root, CFrame.new(0, 0.25, 0) * CFrame.Angles(math.rad(-20), math.rad(35), math.rad(-14)))
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = centerPos,
+		count = math.max(5, math.floor(8 * q)),
+		color = ColorSequence.new(WHITE, WIND_TINT),
+		speed = NumberRange.new(8, 16),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.30),
+			NumberSequenceKeypoint.new(0.6, 0.18),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.18, 0.30),
+		spreadDeg = 180,
+		drag = 5.0,
+		lightEmission = 0.6,
+		lightInfluence = 0,
+	})
 end
 
--- Pilgrammed swirling translucent white wind-gust cyclone (used by both Player R Heavy Spin & Thief SpinSlash)
+-- Pilgrammed Heavy Spin Swirling Wind Cyclone (Video 1 00:02 — painterly swirling arcs + crescent + wind gusts!)
 function PilgrammedVFX.PlaySpinWindGust(root: BasePart, duration: number, important: boolean)
 	if not root.Parent then
 		return
@@ -940,117 +1091,76 @@ function PilgrammedVFX.PlaySpinWindGust(root: BasePart, duration: number, import
 	end
 
 	local dur = math.max(0.35, duration)
-	local windWhite = Color3.fromRGB(244, 248, 255)
-	local windMist = Color3.fromRGB(214, 224, 236)
+	local windWhite = Color3.fromRGB(246, 250, 255)
+	local windMist = Color3.fromRGB(214, 230, 246)
 
-	-- 1. Smooth translucent swirling wind ribbons wrapping tightly around the character
-	local ribbonCount = math.max(4, math.floor(6 * q))
-	local segsPerRibbon = 5
-	local model = Instance.new("Model")
-	model.Name = "PilgrammedSpinWind"
-
-	type RibbonData = {
-		parts: { Part },
-		baseAngle: number,
-		baseRadius: number,
-		yOff: number,
-		tilt: number,
-		speedMult: number,
-		width: number,
-	}
-	local ribbons: { RibbonData } = table.create(ribbonCount)
-	for r = 1, ribbonCount do
-		local parts: { Part } = table.create(segsPerRibbon)
-		local col = if r % 2 == 0 then windWhite else windMist
-		local mat = if r % 3 == 0 then Enum.Material.Neon else Enum.Material.SmoothPlastic
-		for s = 1, segsPerRibbon do
-			local p = makeVfxPart("WindRibbon", Vector3.new(0.14, 0.30, 1.2), col, mat, 0.42)
-			p.Parent = model
-			parts[s] = p
-		end
-		ribbons[r] = {
-			parts = parts,
-			baseAngle = ((r - 1) / ribbonCount) * TWO_PI,
-			baseRadius = 2.3 + (r % 3) * 1.1,
-			yOff = -0.8 + ((r - 1) % 3) * 0.85,
-			tilt = math.rad(((r % 2 == 0) and 1 or -1) * (8 + (r % 3) * 5)),
-			speedMult = 1.0 + (r % 2) * 0.25,
-			width = 0.34 + (r % 2) * 0.14,
-		}
+	-- 1. Triple layered counter-spinning WindSwirlRing + sweeping SlashCrescent blades around torso!
+	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(root.Position), 3.6, 11.2, dur, windWhite, 0.16, 11.5, nil, root, CFrame.new(0, 0.2, 0) * CFrame.Angles(math.rad(10), 0, 0))
+	spawnTexturedPlane(TEX.SlashCrescent, CFrame.new(root.Position), 5.2, 10.4, dur * 0.92, WHITE, 0.14, 15.0, nil, root, CFrame.new(0, 0.35, 0) * CFrame.Angles(math.rad(-8), 0, math.rad(8)))
+	if q >= 0.65 then
+		spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(root.Position), 2.8, 9.2, dur * 0.85, windMist, 0.28, -9.5, nil, root, CFrame.new(0, -0.5, 0) * CFrame.Angles(math.rad(-14), 0, math.rad(-10)))
 	end
-	model.Parent = getContainer()
 
-	-- 2. Smooth 20-segment pale-white expanding ground air-gust rings at start and mid-cyclone
-	spawnHollowRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 2.0, 8.6, 0.18, 0.02, 0.36, windWhite, Enum.Material.SmoothPlastic, 0.44)
-	task.delay(dur * 0.42, function()
+	-- 2. Ground ShockwaveRing pulses at start and mid-spin
+	spawnTexturedPlane(TEX.ShockwaveRing, CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 3.2, 13.5, 0.36, windWhite, 0.24, 3.0)
+	task.delay(dur * 0.44, function()
 		if root.Parent then
-			spawnHollowRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 2.2, 9.0, 0.16, 0.02, 0.34, windMist, Enum.Material.SmoothPlastic, 0.50)
+			spawnTexturedPlane(TEX.ShockwaveRing, CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 3.6, 14.5, 0.34, windMist, 0.32, -2.5)
 		end
 	end)
 
-	-- 3. Crisp fluttering white square wind flakes spinning outward
-	local flakeCount = math.max(8, math.floor(14 * q))
-	local flakes: { PuffData } = table.create(flakeCount)
-	for i = 1, flakeCount do
-		local ang = (i / flakeCount) * TWO_PI + math.random() * 0.4
-		local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
-		local tang = Vector3.new(-math.sin(ang), 0, math.cos(ang))
-		local sz = 0.20 + math.random() * 0.18
-		local p = makeVfxPart("WindFlake", Vector3.new(sz, sz, 0.06), windWhite, Enum.Material.SmoothPlastic, 0.12, Enum.PartType.Block)
-		flakes[i] = {
-			part = p,
-			pos = root.Position + dir * (2.2 + math.random() * 2.0) + Vector3.new(0, -1.2 + math.random() * 2.4, 0),
-			vel = dir * (9 + math.random() * 9) + tang * (8 + math.random() * 8) + Vector3.new(0, 1.5 + math.random() * 3.0, 0),
-			rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
-			rotVel = Vector3.new((math.random() - 0.5) * 14, (math.random() - 0.5) * 14, (math.random() - 0.5) * 14),
-			startSize = sz,
-			endSize = sz * 0.28,
-			drag = 4.2,
-			gravityY = -2.5,
-			startTrans = 0.12,
-		}
+	-- 3. Crisp fluttering SparkFleck & CloudPuff outward wind swirl
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = root.Position,
+		count = math.max(8, math.floor(14 * q)),
+		color = ColorSequence.new(WHITE, windMist),
+		speed = NumberRange.new(12, 24),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.34),
+			NumberSequenceKeypoint.new(0.6, 0.24),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(dur * 0.6, dur + 0.14),
+		spreadDeg = 85,
+		drag = 4.6,
+		lightEmission = 0.55,
+		lightInfluence = 0.1,
+	})
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = root.Position - Vector3.new(0, 1.8, 0),
+		count = math.max(5, math.floor(9 * q)),
+		color = ColorSequence.new(windWhite, windMist),
+		speed = NumberRange.new(10, 18),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.75),
+			NumberSequenceKeypoint.new(0.45, 1.75),
+			NumberSequenceKeypoint.new(1, 0.3),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.24),
+			NumberSequenceKeypoint.new(0.65, 0.62),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.28, 0.46),
+		spreadDeg = 80,
+		drag = 5.0,
+		lightEmission = 0.12,
+		lightInfluence = 0.35,
+	})
+
+	if important then
+		VfxAssets.TriggerCameraShake(0.36, root.Position, 100)
 	end
-	spawnPuffCluster(flakes, dur + 0.18)
-
-	addTask(dur, model, function(_dt: number, t: number)
-		if not root.Parent then
-			return true
-		end
-		local center = root.Position
-		local envelope = math.sin(math.pi * math.clamp(t, 0, 1))
-		local baseTrans = 1 - 0.56 * (envelope ^ 0.7)
-		local spinAngle = t * math.pi * 5.2
-		local expand = 1 + 0.58 * (t ^ 0.75)
-
-		for _, rb in ribbons do
-			local head = rb.baseAngle + spinAngle * rb.speedMult
-			local rad = rb.baseRadius * expand
-			local pitchCF = CFrame.new(center + Vector3.new(0, rb.yOff, 0)) * CFrame.Angles(rb.tilt, 0, 0)
-			for s = 1, segsPerRibbon do
-				local a0 = head - (s - 1) * 0.28
-				local a1 = a0 + 0.30
-				local p0 = (pitchCF * CFrame.new(math.cos(a0) * rad, 0, math.sin(a0) * rad)).Position
-				local p1 = (pitchCF * CFrame.new(math.cos(a1) * rad, 0, math.sin(a1) * rad)).Position
-				local mid = (p0 + p1) * 0.5
-				local segLen = math.max(0.2, (p1 - p0).Magnitude * 1.12)
-				local taper = 1 - ((s - 1) / segsPerRibbon) * 0.68
-				local segPart = rb.parts[s]
-				segPart.Size = Vector3.new(0.07 * taper, rb.width * taper * (0.65 + 0.35 * envelope), segLen)
-				segPart.Transparency = math.clamp(baseTrans + (s - 1) * 0.10, 0.32, 1)
-				segPart.CFrame = CFrame.lookAt(mid, p1)
-			end
-		end
-		return false
-	end)
 end
 
 function PilgrammedVFX.PlaySpinSlashArc(root: BasePart)
 	PilgrammedVFX.PlaySpinWindGust(root, 0.62, false)
 end
 
--- ================================================================ 5. Player Old Sword Combat VFX
--- Pilgrammed authentic M1 philosophy: blade SwordTrail + square sparks carry light M1 cleanly;
--- Finisher (step 3) releases a crisp forward air-gust ring + sharp wind needles & fluttering squares (no bulky brick arcs).
+-- ================================================================ 5. Player Old Sword Combat VFX (Video 1 00:00!)
+-- Clean painterly SlashCrescent arc sweeping along the blade plane — zero Neon bricks or cluttered balls!
 function PilgrammedVFX.PlaySwordSlashArc(root: BasePart, dir: Vector3, stepIndex: number)
 	if not root.Parent then
 		return
@@ -1062,29 +1172,64 @@ function PilgrammedVFX.PlaySwordSlashArc(root: BasePart, dir: Vector3, stepIndex
 
 	local flatDir = Vector3.new(dir.X, 0, dir.Z)
 	flatDir = if flatDir.Magnitude > 1e-4 then flatDir.Unit else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
-	local right = Vector3.yAxis:Cross(flatDir)
-	right = if right.Magnitude > 1e-4 then right.Unit else Vector3.xAxis
-
-	local slashPos = root.Position + flatDir * 3.1 + Vector3.new(0, 0.2, 0)
+	local slashPos = root.Position + flatDir * 2.5 + Vector3.new(0, 0.25, 0)
 	local isFinisher = (stepIndex == 3)
 
+	-- Rotate SlashCrescent (+X outer arc tip) so it faces forward along flatDir & sweeps dynamically per combo step!
+	local yawAlign = CFrame.lookAt(slashPos, slashPos + flatDir) * CFrame.Angles(0, math.rad(-90), 0)
 	if isFinisher then
-		local baseCF = CFrame.lookAt(slashPos, slashPos + flatDir) * CFrame.Angles(math.rad(90), 0, 0)
-		spawnHollowRing(baseCF, 0.9, 4.2, 0.14, 0.02, 0.22, WHITE, Enum.Material.SmoothPlastic, 0.26, flatDir * 7)
-		for i = -1, 1 do
-			local origin = slashPos + right * (i * 0.85) + Vector3.new(0, (math.abs(i) == 1) and 0.35 or -0.25, 0)
-			spawnWindStreak(origin, flatDir, 2.8 + (if i == 0 then 0.8 else 0), 0.065, 28, 0.17, WHITE)
-		end
-		spawnSquareMotes(slashPos, math.max(5, math.floor(7 * q)), 0.16, 0.30, 8, 17, 0.28, WHITE, WIND_TINT, CREAM_SPARK, flatDir * 8, true, -2)
+		local finCF = yawAlign * CFrame.Angles(math.rad(14), math.rad(-25), math.rad(-10))
+		spawnTexturedPlane(TEX.SlashCrescent, finCF, 5.2, 8.8, 0.22, CREAM_SPARK, 0.08, 7.5, flatDir * 6.5)
+		local ringCF = CFrame.lookAt(slashPos + flatDir * 0.8, slashPos + flatDir * 2.0) * CFrame.Angles(math.rad(90), 0, 0)
+		spawnTexturedPlane(TEX.WindSwirlRing, ringCF, 1.8, 6.8, 0.22, WHITE, 0.22, 4.5, flatDir * 8)
+		emitWindStreaks(slashPos, flatDir, math.max(3, math.floor(5 * q)), WHITE, NumberRange.new(20, 32), 0.72, NumberRange.new(0.14, 0.22), 20)
+		emitPooledBurst({
+			texture = TEX.SparkFleck,
+			pos = slashPos,
+			dir = flatDir,
+			count = math.max(5, math.floor(8 * q)),
+			color = ColorSequence.new(WHITE, PEACH_GOLD),
+			speed = NumberRange.new(10, 20),
+			size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.34),
+				NumberSequenceKeypoint.new(0.6, 0.22),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			lifetime = NumberRange.new(0.18, 0.30),
+			spreadDeg = 42,
+			drag = 5.5,
+			lightEmission = 0.65,
+			lightInfluence = 0,
+		})
+		VfxAssets.TriggerCameraShake(0.22, slashPos, 85)
 	else
-		-- Subtle airy gust for M1 1/2 without visual clutter
-		local offSide = if stepIndex == 2 then -0.8 else 0.8
-		spawnWindStreak(slashPos + right * offSide, flatDir, 2.1, 0.055, 22, 0.14, WIND_TINT)
-		spawnSquareMotes(slashPos, math.max(2, math.floor(4 * q)), 0.14, 0.24, 6, 12, 0.22, WHITE, WIND_TINT, WHITE, flatDir * 5, true, -2)
+		-- Crisp subtle painterly crescent for M1 1/2 (zero bloat, high readability!)
+		local rollTilt = if stepIndex == 2 then math.rad(-18) else math.rad(18)
+		local sweepSpin = if stepIndex == 2 then -6.2 else 6.2
+		local m1CF = yawAlign * CFrame.Angles(rollTilt, math.rad(if stepIndex == 2 then 22 else -22), 0)
+		spawnTexturedPlane(TEX.SlashCrescent, m1CF, 4.2, 6.4, 0.16, WHITE, 0.20, sweepSpin, flatDir * 4.0)
+		emitPooledBurst({
+			texture = TEX.SparkFleck,
+			pos = slashPos,
+			dir = flatDir,
+			count = math.max(3, math.floor(5 * q)),
+			color = ColorSequence.new(WHITE, WIND_TINT),
+			speed = NumberRange.new(8, 16),
+			size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.26),
+				NumberSequenceKeypoint.new(0.6, 0.16),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			lifetime = NumberRange.new(0.14, 0.24),
+			spreadDeg = 36,
+			drag = 5.5,
+			lightEmission = 0.55,
+			lightInfluence = 0,
+		})
 	end
 end
 
--- Crisp twin downward diagonal air-slash needles matching Pilgrammed Aerial Attack
+-- Crisp twin plunging diagonal SlashCrescent arcs + WindStreak needles (replaces rigid Neon sticks!)
 function PilgrammedVFX.PlayAerialSlash(root: BasePart, dir: Vector3)
 	if not root.Parent then
 		return
@@ -1096,44 +1241,14 @@ function PilgrammedVFX.PlayAerialSlash(root: BasePart, dir: Vector3)
 
 	local flatDir = Vector3.new(dir.X, 0, dir.Z)
 	flatDir = if flatDir.Magnitude > 1e-4 then flatDir.Unit else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
-	local right = Vector3.yAxis:Cross(flatDir)
-	right = if right.Magnitude > 1e-4 then right.Unit else Vector3.xAxis
+	local origin = root.Position + flatDir * 3.0 + Vector3.new(0, 0.8, 0)
+	local slashCol = Color3.fromRGB(255, 244, 224)
 
-	local slashCol = Color3.fromRGB(252, 240, 224)
-	local model = Instance.new("Model")
-	model.Name = "AerialCrossSlash"
-
-	-- Twin sharp diagonal plunging lines cutting steeply downward across the front
-	local streakL = makeVfxPart("AerialStreakL", Vector3.new(0.09, 0.09, 5.2), slashCol, Enum.Material.Neon, 0.04)
-	local streakR = makeVfxPart("AerialStreakR", Vector3.new(0.09, 0.09, 4.6), WHITE, Enum.Material.Neon, 0.08)
-	streakL.Parent = model
-	streakR.Parent = model
-	model.Parent = getContainer()
-
-	local origin = root.Position + flatDir * 3.4 + Vector3.new(0, 1.4, 0)
-	local sliceDir1 = (flatDir * 0.45 - Vector3.yAxis * 0.85 - right * 0.25).Unit
-	local sliceDir2 = (flatDir * 0.45 - Vector3.yAxis * 0.85 + right * 0.25).Unit
-
-	addTask(0.24, model, function(_dt: number, t: number)
-		local travel = t * 2.9
-		local len1 = 5.4 * (0.45 + 0.65 * math.sin(math.pi * math.min(1, t * 1.2)))
-		local len2 = 4.6 * (0.45 + 0.65 * math.sin(math.pi * math.min(1, t * 1.2)))
-		local thick = math.max(0.02, 0.11 * (1 - t * 0.85))
-		local trans = 0.04 + 0.96 * (t ^ 1.4)
-
-		local p1 = origin + right * 0.75 + sliceDir1 * travel
-		local p2 = origin - right * 0.75 + sliceDir2 * travel
-		streakL.Size = Vector3.new(thick, thick, len1)
-		streakL.Transparency = trans
-		streakL.CFrame = CFrame.lookAt(p1, p1 + sliceDir1)
-		streakR.Size = Vector3.new(thick, thick, len2)
-		streakR.Transparency = trans
-		streakR.CFrame = CFrame.lookAt(p2, p2 + sliceDir2)
-		return false
-	end)
-
-	spawnHollowRing(CFrame.lookAt(origin, origin + flatDir) * CFrame.Angles(math.rad(65), 0, 0), 0.7, 3.3, 0.11, 0.02, 0.20, WHITE, Enum.Material.SmoothPlastic, 0.30, flatDir * 4)
-	spawnSquareMotes(origin - Vector3.new(0, 0.9, 0), math.max(4, math.floor(6 * q)), 0.18, 0.32, 8, 16, 0.32, WHITE, slashCol, WIND_TINT, flatDir * 6, false, -6)
+	local baseCF = CFrame.lookAt(origin, origin + flatDir) * CFrame.Angles(0, math.rad(-90), 0)
+	spawnTexturedPlane(TEX.SlashCrescent, baseCF * CFrame.Angles(math.rad(68), math.rad(-18), math.rad(28)), 4.6, 8.2, 0.22, slashCol, 0.10, 6.5, flatDir * 5 - Vector3.new(0, 6, 0))
+	spawnTexturedPlane(TEX.SlashCrescent, baseCF * CFrame.Angles(math.rad(-68), math.rad(18), math.rad(-28)), 4.2, 7.6, 0.22, WHITE, 0.16, -6.5, flatDir * 5 - Vector3.new(0, 6, 0))
+	emitWindStreaks(origin, (flatDir * 0.5 - Vector3.yAxis * 0.86).Unit, math.max(4, math.floor(6 * q)), slashCol, NumberRange.new(20, 34), 0.82, NumberRange.new(0.16, 0.24), 22)
+	VfxAssets.TriggerCameraShake(0.24, origin, 90)
 end
 
 function PilgrammedVFX.PlayPlayerSpinSlash(root: BasePart)
@@ -1148,41 +1263,11 @@ function PilgrammedVFX.PlayParryReadyGlint(part: BasePart, localOffset: Vector3?
 	if q <= 0 then
 		return
 	end
-	local gold = Color3.fromRGB(255, 238, 152)
-	local model = Instance.new("Model")
-	model.Name = "ParryWindowGlint"
-	local core = makeVfxPart("ParryCore", Vector3.new(0.28, 0.28, 0.28), WHITE, Enum.Material.Neon, 0.08, Enum.PartType.Ball)
-	local barH = makeVfxPart("ParryH", Vector3.new(2.0, 0.12, 0.12), gold, Enum.Material.Neon, 0.10)
-	local barV = makeVfxPart("ParryV", Vector3.new(0.12, 2.0, 0.12), gold, Enum.Material.Neon, 0.10)
-	core.Parent = model
-	barH.Parent = model
-	barV.Parent = model
-	model.Parent = getContainer()
-
-	addTask(0.26, model, function(_dt: number, t: number)
-		if not part.Parent then
-			return true
-		end
-		local pos = if localOffset then part.CFrame:PointToWorldSpace(localOffset) else part.Position
-		local cam = workspace.CurrentCamera
-		local cf = if cam then CFrame.lookAt(pos, cam.CFrame.Position) else CFrame.new(pos)
-		local pulse = math.sin(math.pi * t)
-		local s = 0.2 + 0.42 * pulse
-		local len = 0.4 + 2.2 * pulse
-		local trans = 0.08 + 0.92 * (t ^ 1.5)
-		core.Size = Vector3.new(s, s, s)
-		core.Transparency = trans
-		core.CFrame = cf
-		barH.Size = Vector3.new(len, 0.11, 0.11)
-		barH.Transparency = trans
-		barH.CFrame = cf
-		barV.Size = Vector3.new(0.11, len, 0.11)
-		barV.Transparency = trans
-		barV.CFrame = cf
-		return false
-	end)
+	local gold = Color3.fromRGB(255, 240, 156)
+	spawnBillboardFlash(TEX.GlintStar, part, localOffset, 0.7, 3.0, 0.24, gold, 60, false)
 end
 
+-- Authentic Pilgrammed Parry Flash: razor 8-point ParryStarburst + BlockShield & Shockwave rings + Hit-Stop + Camera Shake!
 function PilgrammedVFX.PlayParryFlash(root: BasePart, important: boolean)
 	if not root.Parent then
 		return
@@ -1192,77 +1277,113 @@ function PilgrammedVFX.PlayParryFlash(root: BasePart, important: boolean)
 		return
 	end
 
-	local pos = root.Position + Vector3.new(0, 0.5, 0) + root.CFrame.LookVector * 1.4
+	local pos = root.Position + Vector3.new(0, 0.55, 0) + root.CFrame.LookVector * 1.4
 
-	-- Authentic Pilgrammed double golden-white clash rings + 8-point white-peach starburst
-	spawnHollowRing(CFrame.new(pos), 0.9, 6.2, 0.20, 0.02, 0.26, PEACH_GOLD, Enum.Material.Neon, 0.04)
-	spawnHollowRing(CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0), 0.8, 5.0, 0.15, 0.02, 0.22, CREAM_SPARK, Enum.Material.Neon, 0.08)
+	-- 1. Iconic Pilgrammed sharp 8-point white-peach ParryStarburst Billboard (zero Neon ball + sticks!)
+	spawnBillboardFlash(TEX.ParryStarburst, pos, nil, 1.8, 7.4, 0.26, PEACH_GOLD, 38, false)
+	spawnBillboardFlash(TEX.GlintStar, pos, nil, 1.2, 4.8, 0.20, WHITE, -42, false)
 
-	local star = Instance.new("Model")
-	star.Name = "ParryClashStar"
-	local core = makeVfxPart("Core", Vector3.new(0.85, 0.85, 0.85), WHITE, Enum.Material.Neon, 0.02, Enum.PartType.Ball)
-	local h = makeVfxPart("H", Vector3.new(6.0, 0.18, 0.18), PEACH_GOLD, Enum.Material.Neon, 0.03)
-	local v = makeVfxPart("V", Vector3.new(0.18, 6.0, 0.18), PEACH_GOLD, Enum.Material.Neon, 0.03)
-	local d1 = makeVfxPart("D1", Vector3.new(4.2, 0.11, 0.11), CREAM_SPARK, Enum.Material.Neon, 0.06)
-	local d2 = makeVfxPart("D2", Vector3.new(4.2, 0.11, 0.11), CREAM_SPARK, Enum.Material.Neon, 0.06)
-	core.Parent = star
-	h.Parent = star
-	v.Parent = star
-	d1.Parent = star
-	d2.Parent = star
-	star.Parent = getContainer()
+	-- 2. Crisp concentric BlockShield + ShockwaveRing shockwave planes
+	local faceCF = CFrame.lookAt(pos, pos + root.CFrame.LookVector) * CFrame.Angles(math.rad(90), 0, 0)
+	spawnTexturedPlane(TEX.BlockShield, faceCF, 2.2, 8.8, 0.26, PEACH_GOLD, 0.06, 3.5)
+	spawnTexturedPlane(TEX.ShockwaveRing, CFrame.new(pos), 1.8, 9.6, 0.28, CREAM_SPARK, 0.12, -2.5)
 
-	addTask(0.26, star, function(_dt: number, t: number)
-		local cam = workspace.CurrentCamera
-		local cf = if cam then CFrame.lookAt(pos, cam.CFrame.Position) * CFrame.Angles(0, 0, t * 0.75) else CFrame.new(pos)
-		local pulse = math.sin(math.pi * math.min(1, t * 1.3))
-		local len = 1.4 + 6.0 * pulse
-		local diagLen = 0.9 + 4.3 * pulse
-		local s = math.max(0.08, 0.95 * (1 - t))
-		local trans = 0.02 + 0.98 * (t ^ 1.35)
-		local thickMain = math.max(0.03, 0.20 * (1 - t * 0.75))
-		local thickDiag = math.max(0.02, 0.12 * (1 - t * 0.75))
-		core.Size = Vector3.new(s, s, s)
-		core.Transparency = trans
-		core.CFrame = cf
-		h.Size = Vector3.new(len, thickMain, thickMain)
-		h.Transparency = trans
-		h.CFrame = cf
-		v.Size = Vector3.new(thickMain, len, thickMain)
-		v.Transparency = trans
-		v.CFrame = cf
-		d1.Size = Vector3.new(diagLen, thickDiag, thickDiag)
-		d1.Transparency = trans
-		d1.CFrame = cf * CFrame.Angles(0, 0, math.rad(45))
-		d2.Size = Vector3.new(diagLen, thickDiag, thickDiag)
-		d2.Transparency = trans
-		d2.CFrame = cf * CFrame.Angles(0, 0, math.rad(-45))
-		return false
-	end)
+	-- 3. Crisp radial SparkFleck & WindStreak clash sparks
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = pos,
+		count = math.max(8, math.floor(16 * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, WHITE),
+			ColorSequenceKeypoint.new(0.45, PEACH_GOLD),
+			ColorSequenceKeypoint.new(1, CREAM_SPARK),
+		}),
+		speed = NumberRange.new(16, 34),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.46),
+			NumberSequenceKeypoint.new(0.55, 0.30),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.20, 0.38),
+		spreadDeg = 180,
+		drag = 5.4,
+		accel = Vector3.new(0, -6, 0),
+		lightEmission = 0.85,
+		lightInfluence = 0,
+	})
+	emitWindStreaks(pos, Vector3.yAxis, math.max(4, math.floor(8 * q)), PEACH_GOLD, NumberRange.new(18, 34), 0.72, NumberRange.new(0.14, 0.24), 180)
 
-	spawnSquareMotes(pos, math.max(6, math.floor(10 * q)), 0.18, 0.36, 14, 28, 0.32, WHITE, PEACH_GOLD, CREAM_SPARK, Vector3.zero, false, -2)
-	emitSparkBurst(pos, Vector3.yAxis, math.floor(14 * q), PEACH_GOLD, NumberRange.new(14, 30), 0.38, NumberRange.new(0.20, 0.36), 180, 0)
+	if important then
+		VfxAssets.TriggerCameraShake(0.55, pos, 110)
+		VfxAssets.TriggerHitStop(0.85, Players.LocalPlayer.Character)
+	end
 end
 
+-- Authentic Pilgrammed Block Impact & Crimson Guard Break Shatter (Charge1ThiefKing2 f5!)
 function PilgrammedVFX.PlayBlockSparks(pos: Vector3, guardBreak: boolean)
 	local q = getQualityAt(pos, true)
 	if q <= 0 then
 		return
 	end
 	if guardBreak then
-		-- Guard break shatter: crimson-orange double ring + tumbling shard squares
-		spawnHollowRing(CFrame.new(pos), 0.9, 5.4, 0.22, 0.02, 0.28, GUARD_CRIMSON, Enum.Material.Neon, 0.06)
-		spawnHollowRing(CFrame.new(pos) * CFrame.Angles(math.rad(68), math.rad(25), 0), 0.7, 4.4, 0.16, 0.02, 0.24, PEACH_GOLD, Enum.Material.Neon, 0.12)
-		spawnSquareMotes(pos, math.max(8, math.floor(14 * q)), 0.22, 0.44, 14, 28, 0.38, CREAM_SPARK, GUARD_CRIMSON, BLOCK_ORANGE, Vector3.zero, false, -5)
-		emitSparkBurst(pos, Vector3.yAxis, math.floor(14 * q), GUARD_CRIMSON, NumberRange.new(12, 26), 0.40, NumberRange.new(0.18, 0.34), 180, 0)
+		spawnBillboardFlash(TEX.ParryStarburst, pos, nil, 1.5, 6.2, 0.26, GUARD_CRIMSON, -55, false)
+		spawnTexturedPlane(TEX.BlockShield, CFrame.new(pos) * CFrame.Angles(math.rad(78), 0, 0), 2.4, 9.2, 0.30, GUARD_CRIMSON, 0.08, 4.2)
+		spawnTexturedPlane(TEX.ShockwaveRing, CFrame.new(pos), 2.0, 9.8, 0.28, BLOCK_ORANGE, 0.14, -3.5)
+		emitPooledBurst({
+			texture = TEX.SparkFleck,
+			pos = pos,
+			count = math.max(10, math.floor(18 * q)),
+			color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, CREAM_SPARK),
+				ColorSequenceKeypoint.new(0.4, GUARD_CRIMSON),
+				ColorSequenceKeypoint.new(1, BLOCK_ORANGE),
+			}),
+			speed = NumberRange.new(15, 32),
+			size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.50),
+				NumberSequenceKeypoint.new(0.6, 0.32),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			lifetime = NumberRange.new(0.22, 0.42),
+			spreadDeg = 180,
+			drag = 4.8,
+			accel = Vector3.new(0, -14, 0),
+			lightEmission = 0.85,
+			lightInfluence = 0,
+		})
+		emitWindStreaks(pos, Vector3.yAxis, math.max(5, math.floor(8 * q)), GUARD_CRIMSON, NumberRange.new(18, 32), 0.72, NumberRange.new(0.16, 0.26), 180)
+		VfxAssets.TriggerCameraShake(0.68, pos, 120)
+		VfxAssets.TriggerHitStop(0.88, Players.LocalPlayer.Character)
 	else
-		-- Pilgrammed iconic warm orange-gold Block shield ring + crisp square sparks
-		spawnHollowRing(CFrame.new(pos) * CFrame.Angles(math.rad(78), 0, 0), 0.7, 3.6, 0.15, 0.02, 0.20, BLOCK_ORANGE, Enum.Material.Neon, 0.08)
-		spawnSquareMotes(pos, math.max(5, math.floor(8 * q)), 0.16, 0.30, 10, 22, 0.28, CREAM_SPARK, BLOCK_ORANGE, PEACH_GOLD, Vector3.zero, false, -2)
-		emitSparkBurst(pos, Vector3.yAxis, math.floor(9 * q), BLOCK_ORANGE, NumberRange.new(10, 22), 0.32, NumberRange.new(0.16, 0.30), 180, 0)
+		spawnTexturedPlane(TEX.BlockShield, CFrame.new(pos) * CFrame.Angles(math.rad(78), 0, 0), 1.8, 6.0, 0.22, BLOCK_ORANGE, 0.10, 2.2)
+		spawnBillboardFlash(TEX.GlintStar, pos, nil, 0.8, 2.8, 0.16, CREAM_SPARK, 45, false)
+		emitPooledBurst({
+			texture = TEX.SparkFleck,
+			pos = pos,
+			count = math.max(6, math.floor(11 * q)),
+			color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, CREAM_SPARK),
+				ColorSequenceKeypoint.new(0.5, BLOCK_ORANGE),
+				ColorSequenceKeypoint.new(1, PEACH_GOLD),
+			}),
+			speed = NumberRange.new(12, 24),
+			size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.36),
+				NumberSequenceKeypoint.new(0.6, 0.24),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			lifetime = NumberRange.new(0.16, 0.30),
+			spreadDeg = 180,
+			drag = 5.4,
+			accel = Vector3.new(0, -6, 0),
+			lightEmission = 0.75,
+			lightInfluence = 0,
+		})
+		VfxAssets.TriggerCameraShake(0.24, pos, 90)
 	end
 end
 
+-- Pooled orbiting golden GlintStar sprites circling a staggered enemy or Elder-ton's skull (zero Neon cubes!)
 function PilgrammedVFX.PlayStaggerStars(head: BasePart, duration: number)
 	if not head.Parent then
 		return
@@ -1272,36 +1393,44 @@ function PilgrammedVFX.PlayStaggerStars(head: BasePart, duration: number)
 		return
 	end
 
-	local starCol = Color3.fromRGB(255, 224, 72)
-	local model = Instance.new("Model")
-	model.Name = "StaggerStars"
-	local stars: { Part } = table.create(3)
+	local starCol = Color3.fromRGB(255, 228, 92)
+	local stars: { VfxAssets.PooledBillboard } = table.create(3)
 	for i = 1, 3 do
-		local p = makeVfxPart("StunStar", Vector3.new(0.32, 0.32, 0.32), starCol, Enum.Material.Neon, 0.06)
-		p.Parent = model
-		stars[i] = p
+		local bb = VfxAssets.AcquireBillboard()
+		bb.img.Image = TEX.GlintStar
+		bb.img.ImageColor3 = starCol
+		bb.img.ImageTransparency = 0.05
+		bb.gui.AlwaysOnTop = false
+		bb.gui.Brightness = 2.4
+		bb.gui.Size = UDim2.fromScale(1.15, 1.15)
+		stars[i] = bb
 	end
-	model.Parent = getContainer()
 
 	local parentModel = head.Parent
-	addTask(math.max(0.4, duration), model, function(_dt: number, t: number)
+	local isElderDemo = (parentModel ~= nil and parentModel.Name == "ElderTon")
+	addTask(math.max(0.4, duration), nil, function(_dt: number, t: number)
 		if not head.Parent then
 			return true
 		end
-		if parentModel and parentModel:IsA("Model") and parentModel:GetAttribute("EnemyState") ~= "Staggered" then
+		if not isElderDemo and parentModel and parentModel:IsA("Model") and parentModel:GetAttribute("EnemyState") ~= "Staggered" then
 			return true
 		end
-		local basePos = head.Position + Vector3.new(0, 1.45, 0)
+		local basePos = head.Position + Vector3.new(0, 1.55, 0)
 		local spin = t * math.pi * 6.5
-		local fade = if t > 0.82 then (t - 0.82) / 0.18 else 0
+		local fade = if t > 0.80 then (t - 0.80) / 0.20 else 0
 		for i = 1, 3 do
 			local ang = spin + (i - 1) * (math.pi * 2 / 3)
-			local pos = basePos + Vector3.new(math.cos(ang) * 1.15, math.sin(ang * 2) * 0.14, math.sin(ang) * 1.15)
+			local pos = basePos + Vector3.new(math.cos(ang) * 1.18, math.sin(ang * 2) * 0.16, math.sin(ang) * 1.18)
 			local s = stars[i]
-			s.Transparency = 0.06 + 0.94 * fade
-			s.CFrame = CFrame.new(pos) * CFrame.Angles(ang, ang * 1.4, math.rad(45))
+			s.part.CFrame = CFrame.new(pos)
+			s.img.Rotation = math.deg(ang) * 1.6
+			s.img.ImageTransparency = 0.05 + 0.95 * fade
 		end
 		return false
+	end, function()
+		for _, s in stars do
+			VfxAssets.ReleaseBillboard(s)
+		end
 	end)
 end
 

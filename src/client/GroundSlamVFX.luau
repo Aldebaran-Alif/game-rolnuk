@@ -10,6 +10,9 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+local VfxAssets = require(script.Parent:WaitForChild("PilgrammedVfxAssets"))
+local TEX = VfxAssets.Textures
+
 -- ================================================================ Types
 export type ImpactOptions = {
 	fallHeight: number?,
@@ -314,50 +317,40 @@ local function scheduleTask(
 	end
 end
 
--- ================================================================ Procedural Visual Layers
-local function spawnShockwaveRing(
+-- ================================================================ Pooled Texture-Driven Visual Layers (Zero Neon Cubes!)
+local function spawnTexturedShockPlane(
+	texture: string,
 	groundCF: CFrame,
-	startR: number,
-	endR: number,
-	startThick: number,
-	endThick: number,
+	startSize: number,
+	endSize: number,
 	duration: number,
 	color: Color3,
-	material: Enum.Material,
 	startTrans: number,
-	segCount: number,
+	spinSpeed: number,
 	liftY: number
 ): () -> ()
-	local model = Instance.new("Model")
-	model.Name = "ShockwaveRing"
-	local segs: { Part } = table.create(segCount)
-	local angles: { number } = table.create(segCount)
-	local chordRatio = 2 * math.tan(math.pi / segCount) * 1.06
+	local item = VfxAssets.AcquirePlane()
+	local part = item.part
+	item.topImg.Image = texture
+	item.botImg.Image = texture
+	item.topImg.ImageColor3 = color
+	item.botImg.ImageColor3 = color
+	item.topImg.ImageTransparency = startTrans
+	item.botImg.ImageTransparency = startTrans
+	part.Size = Vector3.new(startSize, 0.05, startSize)
+	part.CFrame = groundCF * CFrame.new(0, liftY, 0)
 
-	for i = 1, segCount do
-		local a = ((i - 1) / segCount) * TWO_PI
-		angles[i] = a
-		local p = makePart("RingSeg", Vector3.new(startR * chordRatio, startThick, startThick), color, material, startTrans)
-		p.Parent = model
-		segs[i] = p
-	end
-	model.Parent = getContainer()
-
-	return scheduleTask(duration, model, function(_dt: number, t: number)
-		local ease = expOut(t, 7.2)
-		local r = startR + (endR - startR) * ease
-		local thick = math.max(0.03, startThick + (endThick - startThick) * ease)
-		local segLen = r * chordRatio
+	return scheduleTask(duration, nil, function(_dt: number, t: number)
+		local ease = expOut(t, 6.8)
+		local sz = startSize + (endSize - startSize) * ease
 		local trans = startTrans + (1 - startTrans) * (t ^ 1.35)
-		local ringBase = groundCF * CFrame.new(0, liftY * (0.35 + 0.65 * ease), 0)
-
-		for i = 1, segCount do
-			local seg = segs[i]
-			seg.Size = Vector3.new(segLen, thick, thick)
-			seg.Transparency = trans
-			seg.CFrame = ringBase * CFrame.Angles(0, angles[i], 0) * CFrame.new(0, 0, r)
-		end
+		part.Size = Vector3.new(sz, 0.05, sz)
+		part.CFrame = groundCF * CFrame.new(0, liftY * (0.4 + 0.6 * ease), 0) * CFrame.Angles(0, spinSpeed * t, 0)
+		item.topImg.ImageTransparency = trans
+		item.botImg.ImageTransparency = trans
 		return false
+	end, function()
+		VfxAssets.ReleasePlane(item)
 	end)
 end
 
@@ -368,244 +361,179 @@ local function spawnRadialDebris(
 	quality: number,
 	onDone: () -> ()
 ): () -> ()
-	local puffCount = math.max(4, math.floor(11 * quality))
-	local chunkCount = math.max(2, math.floor(7 * quality))
-	local total = puffCount + chunkCount
-
-	local model = Instance.new("Model")
-	model.Name = "ImpactDebris"
-	local items: { DebrisItem } = table.create(total)
-
-	for i = 1, puffCount do
-		local a = (i / puffCount) * TWO_PI + (math.random() - 0.5) * 0.35
-		local radDir = groundCF:VectorToWorldSpace(Vector3.new(math.cos(a), 0, math.sin(a)))
-		local sz = (0.72 + math.random() * 0.52) * scale
-		local col = if i % 3 == 0 then sample.shockColor else sample.dustColor
-		local p = makePart("DustPuff", Vector3.new(sz, sz, sz), col, Enum.Material.SmoothPlastic, 0.14, Enum.PartType.Block)
-		p.Parent = model
-
-		items[i] = {
-			part = p,
-			pos = sample.position + radDir * (1.35 * scale) + sample.normal * (0.45 + math.random() * 0.4),
-			vel = radDir * ((17 + math.random() * 11) * scale) + sample.normal * ((5.5 + math.random() * 6.5) * scale),
-			rot = CFrame.Angles(math.random() * TWO_PI, math.random() * TWO_PI, math.random() * TWO_PI),
-			rotVel = Vector3.new((math.random() - 0.5) * 8, (math.random() - 0.5) * 8, (math.random() - 0.5) * 8),
-			startSize = sz,
-			endSize = sz * 1.9,
-			drag = 5.0,
-			gravityY = -14,
-			startTrans = 0.14,
-			isChunk = false,
-		}
-	end
-
-	local chunkCol = sample.floorColor:Lerp(sample.crackColor, 0.32)
-	for j = 1, chunkCount do
-		local a = (j / chunkCount) * TWO_PI + (math.random() - 0.5) * 0.45
-		local radDir = groundCF:VectorToWorldSpace(Vector3.new(math.cos(a), 0, math.sin(a)))
-		local sz = (0.36 + math.random() * 0.32) * scale
-		local p = makePart("FloorChunk", Vector3.new(sz, sz * 0.8, sz), chunkCol, Enum.Material.SmoothPlastic, 0.04, Enum.PartType.Block)
-		p.Parent = model
-
-		items[puffCount + j] = {
-			part = p,
-			pos = sample.position + radDir * (1.15 * scale) + sample.normal * 0.35,
-			vel = radDir * ((14 + math.random() * 12) * scale) + sample.normal * ((14 + math.random() * 10) * scale),
-			rot = CFrame.Angles(math.random() * TWO_PI, math.random() * TWO_PI, math.random() * TWO_PI),
-			rotVel = Vector3.new((math.random() - 0.5) * 16, (math.random() - 0.5) * 16, (math.random() - 0.5) * 16),
-			startSize = sz,
-			endSize = sz * 0.45,
-			drag = 1.8,
-			gravityY = -58,
-			startTrans = 0.04,
-			isChunk = true,
-		}
-	end
-
-	model.Parent = getContainer()
-
-	return scheduleTask(CONFIG.DebrisDuration, model, function(dt: number, t: number)
-		local sizeEase = 1 - (1 - t) ^ 2
-		local transAlpha = t ^ 1.45
-
-		for _, item in items do
-			item.vel *= math.exp(-item.drag * dt)
-			item.vel += Vector3.new(0, item.gravityY * dt, 0)
-			item.pos += item.vel * dt
-
-			local s = item.startSize + (item.endSize - item.startSize) * sizeEase
-			if item.isChunk then
-				local heightAbove = (item.pos - sample.position):Dot(sample.normal)
-				if heightAbove < s * 0.4 then
-					item.pos += sample.normal * (s * 0.4 - heightAbove)
-					local vn = item.vel:Dot(sample.normal)
-					if vn < 0 then
-						item.vel = (item.vel - sample.normal * vn) * 0.65 - sample.normal * (vn * 0.30)
-					end
-				end
-			end
-
-			item.rot *= CFrame.Angles(item.rotVel.X * dt, item.rotVel.Y * dt, item.rotVel.Z * dt)
-			item.part.Size = if item.isChunk then Vector3.new(s, s * 0.78, s) else Vector3.new(s, s, s)
-			item.part.Transparency = item.startTrans + (1 - item.startTrans) * transAlpha
-			item.part.CFrame = CFrame.new(item.pos) * item.rot
-		end
-		return false
-	end, onDone)
-end
-
-local function spawnCrackCrater(groundCF: CFrame, crackColor: Color3, scale: number, quality: number): () -> ()
-	local rayCount = math.max(5, math.floor(9 * quality))
-	local includeForks = quality >= 0.72
-	local model = Instance.new("Model")
-	model.Name = "ImpactCrater"
-	local cracks: { CrackItem } = {}
-
-	for i = 1, rayCount do
-		local a = (i / rayCount) * TWO_PI + (math.random() - 0.5) * 0.34
-		local maxLen = (3.4 + math.random() * 2.8) * scale
-		local width = (0.20 + math.random() * 0.12) * scale
-		local startDist = 0.75 * scale
-		local originLocal = Vector3.new(math.sin(a) * startDist, 0.035, math.cos(a) * startDist)
-
-		local p = makePart("CrackRay", Vector3.new(width, 0.05, 0.4), crackColor, Enum.Material.SmoothPlastic, 0.16)
-		p.Parent = model
-		table.insert(cracks, {
-			part = p,
-			originLocal = originLocal,
-			dirAngle = a,
-			maxLen = maxLen,
-			width = width,
-			baseTrans = 0.16,
-		})
-
-		if includeForks and i % 2 == 0 then
-			local forkDist = startDist + maxLen * (0.45 + math.random() * 0.2)
-			local forkAngle = a + (if math.random() > 0.5 then 1 else -1) * (0.48 + math.random() * 0.3)
-			local forkLen = maxLen * (0.42 + math.random() * 0.18)
-			local forkWidth = width * 0.72
-			local fp = makePart("CrackFork", Vector3.new(forkWidth, 0.05, 0.3), crackColor, Enum.Material.SmoothPlastic, 0.22)
-			fp.Parent = model
-			table.insert(cracks, {
-				part = fp,
-				originLocal = Vector3.new(math.sin(a) * forkDist, 0.032, math.cos(a) * forkDist),
-				dirAngle = forkAngle,
-				maxLen = forkLen,
-				width = forkWidth,
-				baseTrans = 0.22,
-			})
-		end
-	end
-
-	model.Parent = getContainer()
-
-	return scheduleTask(CONFIG.CrackDuration, model, function(_dt: number, t: number)
-		local growT = math.clamp(t / 0.14, 0, 1)
-		local growEase = 1 - (1 - growT) ^ 3
-		local fadeT = if t > 0.36 then (t - 0.36) / 0.64 else 0
-		local fadeAlpha = fadeT ^ 1.35
-
-		for _, c in cracks do
-			local len = math.max(0.2, c.maxLen * (0.15 + 0.85 * growEase))
-			local w = math.max(0.03, c.width * (1 - 0.35 * fadeAlpha))
-			local dirLocal = Vector3.new(math.sin(c.dirAngle), 0, math.cos(c.dirAngle))
-			local midLocal = c.originLocal + dirLocal * (len * 0.5)
-			c.part.Size = Vector3.new(w, 0.05, len)
-			c.part.Transparency = c.baseTrans + (1 - c.baseTrans) * fadeAlpha
-			c.part.CFrame = groundCF * CFrame.new(midLocal) * CFrame.Angles(0, c.dirAngle, 0)
-		end
-		return false
-	end)
-end
-
-local function emitUpwardDustBurst(sample: FloorSample, scale: number, quality: number)
-	local count = math.max(6, math.floor(20 * quality))
-	local holder = makePart("UpwardBurstAnchor", Vector3.new(0.2, 0.2, 0.2), sample.dustColor, Enum.Material.SmoothPlastic, 1)
-	holder.CFrame = CFrame.new(sample.position + Vector3.new(0, 0.35, 0))
-	holder.Parent = getContainer()
-
-	local pe = Instance.new("ParticleEmitter")
-	pe.Enabled = false
-	pe.EmissionDirection = Enum.NormalId.Top
-	pe.SpreadAngle = Vector2.new(20, 20)
-	pe.Speed = NumberRange.new(24 * scale, 44 * scale)
-	pe.Drag = 4.2
-	pe.Acceleration = Vector3.new(0, -18, 0)
-	pe.Lifetime = NumberRange.new(0.35, 0.65)
-	pe.LightInfluence = 0.25
-	pe.LightEmission = 0.18
-	pe.Color = ColorSequence.new({
+	-- 1. Billowing stylized Pilgrammed CloudPuff radial dust wave
+	local cloudItem = VfxAssets.AcquireAnchor()
+	cloudItem.part.CFrame = groundCF * CFrame.new(0, 0.4, 0)
+	local cpe = cloudItem.emitter
+	cpe.Texture = TEX.CloudPuff
+	cpe.EmissionDirection = Enum.NormalId.Top
+	cpe.SpreadAngle = Vector2.new(82, 82)
+	cpe.Speed = NumberRange.new(14 * scale, 28 * scale)
+	cpe.Drag = 4.6
+	cpe.Acceleration = Vector3.new(0, -10, 0)
+	cpe.Lifetime = NumberRange.new(0.32, 0.56)
+	cpe.LightInfluence = 0.42
+	cpe.LightEmission = 0.08
+	cpe.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, sample.shockColor),
 		ColorSequenceKeypoint.new(0.45, sample.dustColor),
 		ColorSequenceKeypoint.new(1, sample.floorColor),
 	})
+	cpe.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9 * scale),
+		NumberSequenceKeypoint.new(0.35, 2.35 * scale),
+		NumberSequenceKeypoint.new(1, 0.45 * scale),
+	})
+	cpe.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.12),
+		NumberSequenceKeypoint.new(0.62, 0.48),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	cpe.Rotation = NumberRange.new(0, 360)
+	cpe.RotSpeed = NumberRange.new(-110, 110)
+	cpe:Emit(math.max(8, math.floor(18 * quality)))
+
+	-- 2. Crisp painterly SparkFleck debris chips flying up & arcing downward
+	local chipItem = VfxAssets.AcquireAnchor()
+	chipItem.part.CFrame = groundCF * CFrame.new(0, 0.35, 0)
+	local kpe = chipItem.emitter
+	kpe.Texture = TEX.SparkFleck
+	kpe.EmissionDirection = Enum.NormalId.Top
+	kpe.SpreadAngle = Vector2.new(68, 68)
+	kpe.Speed = NumberRange.new(16 * scale, 34 * scale)
+	kpe.Drag = 2.8
+	kpe.Acceleration = Vector3.new(0, -48, 0)
+	kpe.Lifetime = NumberRange.new(0.30, 0.54)
+	kpe.LightInfluence = 0.35
+	kpe.LightEmission = 0.25
+	kpe.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, sample.shockColor),
+		ColorSequenceKeypoint.new(0.4, sample.dustColor),
+		ColorSequenceKeypoint.new(1, sample.floorColor),
+	})
+	kpe.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.52 * scale),
+		NumberSequenceKeypoint.new(0.65, 0.34 * scale),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	kpe.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(0.7, 0.35),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	kpe.Rotation = NumberRange.new(0, 360)
+	kpe.RotSpeed = NumberRange.new(-220, 220)
+	kpe:Emit(math.max(6, math.floor(16 * quality)))
+
+	return scheduleTask(CONFIG.DebrisDuration, nil, function()
+		return false
+	end, function()
+		VfxAssets.ReleaseAnchor(cloudItem)
+		VfxAssets.ReleaseAnchor(chipItem)
+		onDone()
+	end)
+end
+
+local function spawnCrackCrater(groundCF: CFrame, crackColor: Color3, scale: number, _quality: number): () -> ()
+	-- Hand-drawn jagged ink radial crater texture hugging floor normal cleanly!
+	local item = VfxAssets.AcquirePlane()
+	local part = item.part
+	item.topGui.LightInfluence = 0.65
+	item.topGui.Brightness = 1.0
+	item.botGui.Enabled = false
+	item.topImg.Image = TEX.GroundCrack
+	item.topImg.ImageColor3 = crackColor:Lerp(Color3.fromRGB(255, 255, 255), 0.35)
+	item.topImg.ImageTransparency = 0.06
+	local maxSize = 11.8 * scale
+	local yaw = math.random() * TWO_PI
+	part.Size = Vector3.new(2.0 * scale, 0.05, 2.0 * scale)
+	part.CFrame = groundCF * CFrame.new(0, 0.06, 0) * CFrame.Angles(0, yaw, 0)
+
+	return scheduleTask(CONFIG.CrackDuration + 0.35, nil, function(_dt: number, t: number)
+		local growT = math.clamp(t / 0.14, 0, 1)
+		local growEase = 1 - (1 - growT) ^ 3
+		local fadeT = if t > 0.48 then (t - 0.48) / 0.52 else 0
+		local sz = maxSize * (0.22 + 0.78 * growEase)
+		part.Size = Vector3.new(sz, 0.05, sz)
+		part.CFrame = groundCF * CFrame.new(0, 0.06, 0) * CFrame.Angles(0, yaw, 0)
+		item.topImg.ImageTransparency = 0.06 + 0.94 * (fadeT ^ 1.35)
+		return false
+	end, function()
+		VfxAssets.ReleasePlane(item)
+	end)
+end
+
+local function emitUpwardDustBurst(sample: FloorSample, scale: number, quality: number)
+	local count = math.max(5, math.floor(14 * quality))
+	local item = VfxAssets.AcquireAnchor()
+	item.part.CFrame = CFrame.new(sample.position + Vector3.new(0, 0.4, 0))
+	local pe = item.emitter
+	pe.Texture = TEX.WindStreak
+	pe.Orientation = Enum.ParticleOrientation.VelocityParallel
+	pe.EmissionDirection = Enum.NormalId.Top
+	pe.SpreadAngle = Vector2.new(24, 24)
+	pe.Speed = NumberRange.new(24 * scale, 46 * scale)
+	pe.Drag = 4.2
+	pe.Acceleration = Vector3.new(0, -14, 0)
+	pe.Lifetime = NumberRange.new(0.24, 0.42)
+	pe.LightInfluence = 0.10
+	pe.LightEmission = 0.65
+	pe.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, CRISP_WHITE),
+		ColorSequenceKeypoint.new(0.5, sample.shockColor),
+		ColorSequenceKeypoint.new(1, sample.dustColor),
+	})
 	pe.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.55 * scale),
-		NumberSequenceKeypoint.new(0.35, 1.15 * scale),
+		NumberSequenceKeypoint.new(0, 0.85 * scale),
+		NumberSequenceKeypoint.new(0.5, 0.55 * scale),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	pe.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.14),
-		NumberSequenceKeypoint.new(0.6, 0.48),
+		NumberSequenceKeypoint.new(0, 0.10),
+		NumberSequenceKeypoint.new(0.6, 0.45),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	pe.Rotation = NumberRange.new(0, 360)
-	pe.RotSpeed = NumberRange.new(-110, 110)
-	pe.Parent = holder
-
+	pe.Squash = NumberSequence.new(0.55)
+	pe.Rotation = NumberRange.new(0, 0)
+	pe.RotSpeed = NumberRange.new(0, 0)
 	pe:Emit(count)
-	Debris:AddItem(holder, 0.65 + 0.35)
+	task.delay(0.55, function()
+		VfxAssets.ReleaseAnchor(item)
+	end)
 end
 
 local function spawnImpactFlash(sample: FloorSample, scale: number, reducedMotion: boolean): () -> ()
-	local model = Instance.new("Model")
-	model.Name = "ImpactFlash"
-	local anchor = makePart("FlashAnchor", Vector3.new(0.2, 0.2, 0.2), sample.shockColor, Enum.Material.SmoothPlastic, 1)
-	anchor.CFrame = CFrame.new(sample.position + sample.normal * 1.8)
-	anchor.Parent = model
+	-- Crisp painterly ParryStarburst impact contact flash + warm PointLight
+	local bb = VfxAssets.AcquireBillboard()
+	bb.part.CFrame = CFrame.new(sample.position + sample.normal * 1.2)
+	bb.img.Image = TEX.ParryStarburst
+	bb.img.ImageColor3 = sample.shockColor
+	bb.img.ImageTransparency = 0.05
+	bb.img.Rotation = math.random(-35, 35)
+	bb.gui.Brightness = 2.4
+	bb.gui.Size = UDim2.fromScale(2.5 * scale, 2.5 * scale)
 
-	local startBrightness = if reducedMotion then 0.9 else 3.2 * scale
-	local baseRange = 14 * scale
 	local light = Instance.new("PointLight")
 	light.Color = sample.shockColor
+	local startBrightness = if reducedMotion then 0.8 else 2.6 * scale
+	local baseRange = 14 * scale
 	light.Brightness = startBrightness
 	light.Range = baseRange
 	light.Shadows = false
-	light.Parent = anchor
+	light.Parent = bb.part
 
-	model.Parent = getContainer()
-
-	return scheduleTask(CONFIG.FlashDuration, model, function(_dt: number, t: number)
+	return scheduleTask(CONFIG.FlashDuration + 0.08, nil, function(_dt: number, t: number)
+		local pulse = math.sin(math.pi * math.min(1, t * 1.25))
+		local sz = (2.2 + 5.6 * pulse) * scale
+		bb.gui.Size = UDim2.fromScale(sz, sz)
+		bb.img.ImageTransparency = math.clamp(t ^ 1.35, 0, 1)
 		local decay = (1 - t) ^ 2.2
 		light.Brightness = startBrightness * decay
 		light.Range = baseRange * (0.75 + 0.35 * (1 - t))
 		return false
-	end)
-end
-
-local function spawnMicroShake(humanoid: Humanoid, scale: number): () -> ()
-	local prevOffset = Vector3.zero
-	local amp = 0.55 * scale
-	local phase = math.random() * TWO_PI
-
-	return scheduleTask(CONFIG.ShakeDuration, nil, function(_dt: number, t: number)
-		if not humanoid.Parent then
-			return true
-		end
-		local trauma = (1 - t) ^ 2
-		local nextOffset = Vector3.new(
-			math.sin(t * 42 + phase) * amp * 0.45 * trauma,
-			-math.sin(t * math.pi) * amp * trauma,
-			0
-		)
-		humanoid.CameraOffset = humanoid.CameraOffset - prevOffset + nextOffset
-		prevOffset = nextOffset
-		return false
 	end, function()
-		if humanoid.Parent then
-			humanoid.CameraOffset -= prevOffset
-		end
-		prevOffset = Vector3.zero
+		light:Destroy()
+		VfxAssets.ReleaseBillboard(bb)
 	end)
 end
 
@@ -636,32 +564,28 @@ local function playWithSample(sample: FloorSample, opts: ImpactOptions): () -> (
 		end
 	end
 
-	table.insert(stops, spawnShockwaveRing(
+	table.insert(stops, spawnTexturedShockPlane(
+		TEX.ShockwaveRing,
 		groundCF,
-		1.5 * scale,
-		11.5 * scale,
-		0.44 * scale,
-		0.04,
+		3.0 * scale,
+		21.5 * scale,
 		CONFIG.ShockwaveDuration,
 		sample.shockColor,
-		ringMat,
-		0.12,
-		segCount,
-		0.28
+		0.10,
+		2.4,
+		0.22
 	))
-	if quality >= 0.7 then
-		table.insert(stops, spawnShockwaveRing(
+	if quality >= 0.65 then
+		table.insert(stops, spawnTexturedShockPlane(
+			TEX.WindSwirlRing,
 			groundCF,
-			1.1 * scale,
-			8.0 * scale,
-			0.56 * scale,
-			0.06,
-			CONFIG.ShockwaveDuration + 0.06,
+			2.4 * scale,
+			16.0 * scale,
+			CONFIG.ShockwaveDuration + 0.08,
 			sample.dustColor,
-			Enum.Material.SmoothPlastic,
-			0.20,
-			segCount,
-			0.16
+			0.18,
+			-3.8,
+			0.35
 		))
 	end
 
@@ -672,8 +596,11 @@ local function playWithSample(sample: FloorSample, opts: ImpactOptions): () -> (
 	if opts.enableFlash ~= false and quality >= 0.45 then
 		table.insert(stops, spawnImpactFlash(sample, scale, reducedMotion))
 	end
-	if opts.shakeHumanoid and opts.enableShake ~= false and not reducedMotion then
-		table.insert(stops, spawnMicroShake(opts.shakeHumanoid, scale))
+	if opts.enableShake ~= false and not reducedMotion then
+		VfxAssets.TriggerCameraShake(math.clamp(0.48 * scale, 0.28, 0.78), sample.position, 130)
+		if important then
+			VfxAssets.TriggerHitStop(0.78, Players.LocalPlayer.Character)
+		end
 	end
 
 	return function()
