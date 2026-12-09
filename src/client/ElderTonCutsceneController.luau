@@ -211,9 +211,9 @@ end
 -- PROCEDURAL R6 SKELETON POSE EVALUATOR + LIVE PILGRAMMED VFX CUES
 -- ============================================================================
 local function evalPoseAndVfx(r: RigCache, anim: DemoAnimName, elapsed: number): (CFrame, CFrame, CFrame, CFrame, CFrame, CFrame)
-	-- Base seated cross-legged fireside pose (grounded cleanly on Y = 29.0 floor!)
+	-- Base seated cross-legged fireside pose (grounded cleanly on Y = 29.0 floor for standard R6 rig with HRP at Y = 31.3!)
 	local breath = math.sin(elapsed * 2.3) * 0.04
-	local seatRoot = CFrame.new(0, -0.76 + breath, 0) * CFrame.Angles(math.rad(-4), 0, 0)
+	local seatRoot = CFrame.new(0, -1.05 + breath, 0) * CFrame.Angles(math.rad(-4), 0, 0)
 	local seatNeck = CFrame.Angles(math.rad(-4 + math.sin(elapsed * 1.4) * 4), math.rad(math.sin(elapsed * 0.8) * 7), 0)
 	local seatRS = CFrame.Angles(math.rad(34), math.rad(-10), math.rad(-12))
 	local seatLS = CFrame.Angles(math.rad(34), math.rad(10), math.rad(12))
@@ -235,8 +235,8 @@ local function evalPoseAndVfx(r: RigCache, anim: DemoAnimName, elapsed: number):
 		return seatRoot * CFrame.new(0, 0.12, 0), waveNeck, waveRS, seatLS, seatRH, seatLH
 	end
 
-	-- Standing base pose (feet resting neatly on Y = 29.0 floor!)
-	local standY = 0.56
+	-- Standing base pose (standard R6 HRP height = 3.0 above floor Y = 29.0 -> offset +0.70 from 31.3!)
+	local standY = 0.70
 	local standRH = CFrame.Angles(math.rad(-6), math.rad(-8), math.rad(5))
 	local standLH = CFrame.Angles(math.rad(6), math.rad(8), math.rad(-5))
 
@@ -708,12 +708,17 @@ function ElderTonCutsceneController.Start()
 		r.curRH = r.curRH:Lerp(tRH, alpha)
 		r.curLH = r.curLH:Lerp(tLH, alpha)
 
-		r.rootJoint.C0 = r.origRoot * r.curRoot
-		r.neck.C0 = r.origNeck * r.curNeck
-		r.rShoulder.C0 = r.origRS * r.curRS
-		r.lShoulder.C0 = r.origLS * r.curLS
-		r.rHip.C0 = r.origRH * r.curRH
-		r.lHip.C0 = r.origLH * r.curLH
+		-- Apply Character-Space poseOffset cleanly on standard Roblox R6 Motor6Ds (where C0.Rotation == C1.Rotation)!
+		local function applyCharPose(motor: Motor6D, origC0: CFrame, poseOffset: CFrame)
+			motor.C0 = CFrame.new(origC0.Position) * poseOffset * origC0.Rotation
+		end
+
+		applyCharPose(r.rootJoint, r.origRoot, r.curRoot)
+		applyCharPose(r.neck, r.origNeck, r.curNeck)
+		applyCharPose(r.rShoulder, r.origRS, r.curRS)
+		applyCharPose(r.lShoulder, r.origLS, r.curLS)
+		applyCharPose(r.rHip, r.origRH, r.curRH)
+		applyCharPose(r.lHip, r.origLH, r.curLH)
 	end)
 end
 

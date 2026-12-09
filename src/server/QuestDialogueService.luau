@@ -73,9 +73,29 @@ local function getNpcFolder(): Folder
 	return nf
 end
 
--- Build Elder-ton: Classic Roblox Skeleton (exposed ribcage, spine, pelvis, skull grin)
--- crowned with vibrant Orange Spiky Hair ("rambut oren jigrak"), rigged with live R6 Motor6D joints
--- + hidden Demo Sword for live O'Myers fireside combat demonstrations!
+-- Build Elder-ton: Authentic Roblox Classic Skeleton Package (Official Bundle 295 + Official Skull 36883367)
+-- via HumanoidDescription / official R6 CharacterMesh IDs, crowned with vibrant Orange Spiky Hair
+-- ("rambut oren jigrak") + hidden Demo Sword for live O'Myers fireside combat demonstrations!
+local SKELETON_DESC_IDS = {
+	Torso = 36781360,
+	RightArm = 36781407,
+	LeftArm = 36781447,
+	LeftLeg = 36781481,
+	RightLeg = 36781518,
+	SkullHat = "36883367",
+}
+
+local SKELETON_R6_CHARACTER_MESHES: { { bodyPart: Enum.BodyPart, meshId: number, overlayTexId: number } } = {
+	{ bodyPart = Enum.BodyPart.Torso, meshId = 36780113, overlayTexId = 36780292 },
+	{ bodyPart = Enum.BodyPart.RightArm, meshId = 36780156, overlayTexId = 36780292 },
+	{ bodyPart = Enum.BodyPart.LeftArm, meshId = 36780032, overlayTexId = 36780292 },
+	{ bodyPart = Enum.BodyPart.LeftLeg, meshId = 36780079, overlayTexId = 36780292 },
+	{ bodyPart = Enum.BodyPart.RightLeg, meshId = 36780195, overlayTexId = 36780292 },
+}
+
+local SKULL_MESH_ID = "rbxassetid://36869983"
+local SKULL_TEX_ID = "rbxassetid://36869975"
+
 local function weldTo(parentLimb: BasePart, child: BasePart, relCF: CFrame)
 	child.Anchored = false
 	child.Massless = true
@@ -105,6 +125,62 @@ local function makeMotor(
 	return m
 end
 
+-- Offline/fallback builder using the exact official R6 Skeleton CharacterMesh + Skull SpecialMesh IDs
+local function buildFallbackOfficialR6Skeleton(baseCF: CFrame, boneTone: Color3): Model
+	local model = Instance.new("Model")
+	model.Name = "ElderTon"
+
+	local function makeLimb(name: string, size: Vector3, cf: CFrame): Part
+		local p = makePart(name, size, boneTone, Enum.Material.Plastic, false)
+		p.Anchored = false
+		p.Massless = true
+		p.CFrame = cf
+		p.Parent = model
+		return p
+	end
+
+	local hrp = makeLimb("HumanoidRootPart", Vector3.new(2, 2, 1), baseCF)
+	hrp.Transparency = 1
+	local torso = makeLimb("Torso", Vector3.new(2, 2, 1), baseCF)
+	local head = makeLimb("Head", Vector3.new(2, 1, 1), baseCF * CFrame.new(0, 1.5, 0))
+	local rArm = makeLimb("Right Arm", Vector3.new(1, 2, 1), baseCF * CFrame.new(1.5, 0, 0))
+	local lArm = makeLimb("Left Arm", Vector3.new(1, 2, 1), baseCF * CFrame.new(-1.5, 0, 0))
+	local rLeg = makeLimb("Right Leg", Vector3.new(1, 2, 1), baseCF * CFrame.new(0.5, -2, 0))
+	local lLeg = makeLimb("Left Leg", Vector3.new(1, 2, 1), baseCF * CFrame.new(-0.5, -2, 0))
+
+	local skullMesh = Instance.new("SpecialMesh")
+	skullMesh.MeshType = Enum.MeshType.FileMesh
+	skullMesh.MeshId = SKULL_MESH_ID
+	skullMesh.TextureId = SKULL_TEX_ID
+	skullMesh.Scale = Vector3.new(0.95, 0.90, 0.95)
+	skullMesh.Parent = head
+
+	local r6RootRot = CFrame.Angles(-math.pi * 0.5, 0, math.pi)
+	local r6RightRot = CFrame.Angles(0, math.pi * 0.5, 0)
+	local r6LeftRot = CFrame.Angles(0, -math.pi * 0.5, 0)
+	makeMotor("RootJoint", hrp, torso, r6RootRot, r6RootRot)
+	makeMotor("Neck", torso, head, CFrame.new(0, 1, 0) * r6RootRot, CFrame.new(0, -0.5, 0) * r6RootRot)
+	makeMotor("Right Shoulder", torso, rArm, CFrame.new(1, 0.5, 0) * r6RightRot, CFrame.new(-0.5, 0.5, 0) * r6RightRot)
+	makeMotor("Left Shoulder", torso, lArm, CFrame.new(-1, 0.5, 0) * r6LeftRot, CFrame.new(0.5, 0.5, 0) * r6LeftRot)
+	makeMotor("Right Hip", torso, rLeg, CFrame.new(1, -1, 0) * r6RightRot, CFrame.new(0.5, 1, 0) * r6RightRot)
+	makeMotor("Left Hip", torso, lLeg, CFrame.new(-1, -1, 0) * r6LeftRot, CFrame.new(-0.5, 1, 0) * r6LeftRot)
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.Parent = model
+
+	for _, cmDef in SKELETON_R6_CHARACTER_MESHES do
+		local cm = Instance.new("CharacterMesh")
+		cm.BodyPart = cmDef.bodyPart
+		cm.MeshId = cmDef.meshId
+		cm.OverlayTextureId = cmDef.overlayTexId
+		cm.Parent = model
+	end
+
+	model.PrimaryPart = hrp
+	return model
+end
+
 local function buildElderTonModel(): (Model, BasePart, ProximityPrompt)
 	local npcFolder = getNpcFolder()
 	local old = npcFolder:FindFirstChild("ElderTon")
@@ -114,150 +190,174 @@ local function buildElderTonModel(): (Model, BasePart, ProximityPrompt)
 
 	local spec = WorldZones.TutorNpc
 	local baseCF = CFrame.new(spec.position) * CFrame.Angles(0, math.rad(spec.yawDeg), 0)
+	local boneTone = Color3.fromRGB(234, 228, 216)
 
-	local model = Instance.new("Model")
+	-- Primary path: Official Roblox HumanoidDescription for Classic Skeleton (Bundle 295 + Skull 36883367) on R6!
+	local desc = Instance.new("HumanoidDescription")
+	desc.Torso = SKELETON_DESC_IDS.Torso
+	desc.RightArm = SKELETON_DESC_IDS.RightArm
+	desc.LeftArm = SKELETON_DESC_IDS.LeftArm
+	desc.LeftLeg = SKELETON_DESC_IDS.LeftLeg
+	desc.RightLeg = SKELETON_DESC_IDS.RightLeg
+	desc.HatAccessory = SKELETON_DESC_IDS.SkullHat
+	desc.HeadColor = boneTone
+	desc.TorsoColor = boneTone
+	desc.LeftArmColor = boneTone
+	desc.RightArmColor = boneTone
+	desc.LeftLegColor = boneTone
+	desc.RightLegColor = boneTone
+
+	local okCreate, created = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6)
+	end)
+	desc:Destroy()
+
+	local model: Model
+	local usedOfficialDesc = false
+	if okCreate and created and created:IsA("Model") then
+		model = created
+		usedOfficialDesc = true
+	else
+		model = buildFallbackOfficialR6Skeleton(baseCF, boneTone)
+	end
+
 	model.Name = "ElderTon"
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local boneIvory = Color3.fromRGB(228, 222, 208)
-	local boneMid = Color3.fromRGB(196, 188, 174)
-	local boneDark = Color3.fromRGB(154, 146, 134)
-	local socketCol = Color3.fromRGB(18, 16, 22)
+	local hrpInst = model:FindFirstChild("HumanoidRootPart")
+	local torsoInst = model:FindFirstChild("Torso")
+	local headInst = model:FindFirstChild("Head")
+	local rArmInst = model:FindFirstChild("Right Arm")
+	if not (
+		hrpInst and hrpInst:IsA("BasePart")
+		and torsoInst and torsoInst:IsA("BasePart")
+		and headInst and headInst:IsA("BasePart")
+		and rArmInst and rArmInst:IsA("BasePart")
+	) then
+		model:Destroy()
+		model = buildFallbackOfficialR6Skeleton(baseCF, boneTone)
+		usedOfficialDesc = false
+		hrpInst = model:FindFirstChild("HumanoidRootPart")
+		torsoInst = model:FindFirstChild("Torso")
+		headInst = model:FindFirstChild("Head")
+		rArmInst = model:FindFirstChild("Right Arm")
+	end
+	local hrp = hrpInst :: BasePart
+	local _torso = torsoInst :: BasePart
+	local head = headInst :: BasePart
+	local rArm = rArmInst :: BasePart
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	-- Set PrimaryPart BEFORE PivotTo so HumanoidRootPart lands at exact baseCF (not bounding-box center!)
+	model.PrimaryPart = hrp
+
+	-- Guarantee all 5 official R6 Skeleton CharacterMeshes are present even if streaming/catalog deferred any piece
+	local existingParts: { [Enum.BodyPart]: boolean } = {}
+	for _, ch in model:GetChildren() do
+		if ch:IsA("CharacterMesh") then
+			existingParts[ch.BodyPart] = true
+		end
+	end
+	for _, cmDef in SKELETON_R6_CHARACTER_MESHES do
+		if not existingParts[cmDef.bodyPart] then
+			local cm = Instance.new("CharacterMesh")
+			cm.BodyPart = cmDef.bodyPart
+			cm.MeshId = cmDef.meshId
+			cm.OverlayTextureId = cmDef.overlayTexId
+			cm.Parent = model
+		end
+	end
+
+	-- Clean up default R6 smiley Head underneath the official 3D Skull Hat so hollow sockets look 100% authentic!
+	if usedOfficialDesc then
+		local defaultFace = head:FindFirstChild("face")
+		if defaultFace then
+			defaultFace:Destroy()
+		end
+		local hasSkullAcc = false
+		for _, ch in model:GetChildren() do
+			if ch:IsA("Accessory") then
+				hasSkullAcc = true
+				local handle = ch:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					handle.CanCollide = false
+					handle.Massless = true
+				end
+			end
+		end
+		if hasSkullAcc then
+			head.Transparency = 1
+		else
+			-- Ensure official Skull mesh renders directly on Head if HatAccessory didn't populate
+			local oldMesh = head:FindFirstChildOfClass("SpecialMesh")
+			if oldMesh then
+				oldMesh:Destroy()
+			end
+			local skullMesh = Instance.new("SpecialMesh")
+			skullMesh.MeshType = Enum.MeshType.FileMesh
+			skullMesh.MeshId = SKULL_MESH_ID
+			skullMesh.TextureId = SKULL_TEX_ID
+			skullMesh.Scale = Vector3.new(0.95, 0.90, 0.95)
+			skullMesh.Parent = head
+		end
+	end
+
+	-- Anchor HRP at campfire spot; disable Humanoid physics/state-machine overhead so client Motor6D demos run smoothly!
+	model:PivotTo(baseCF)
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.CanCollide = false
+			p.Anchored = (p == hrp)
+			p.Massless = (p ~= hrp)
+		end
+	end
+	if hum then
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		hum.EvaluateStateMachine = false
+		hum.PlatformStand = true
+		hum.AutoRotate = false
+		hum.WalkSpeed = 0
+		hum.JumpPower = 0
+	end
+
+	-- Remove any default Animate script if present
+	local animateScript = model:FindFirstChild("Animate")
+	if animateScript then
+		animateScript:Destroy()
+	end
+
+	-- Vibrant Orange Spiky Hair ("rambut oren jigrak") crowning the official Roblox Classic Skull!
 	local hairOrange = Color3.fromRGB(238, 114, 28)
 	local hairBright = Color3.fromRGB(255, 152, 52)
 	local hairDeep = Color3.fromRGB(198, 78, 18)
 
-	local hrp = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), boneMid, Enum.Material.SmoothPlastic, false)
-	hrp.Transparency = 1
-	hrp.CFrame = baseCF
-	hrp.Parent = model
-
-	-- Invisible structural R6 limb hubs connected via real Motor6Ds so the client drives smooth 60fps poses!
-	local function makeBoneHub(name: string, size: Vector3, cf: CFrame): Part
-		local p = makePart(name, size, boneIvory, Enum.Material.SmoothPlastic, false)
-		p.Anchored = false
-		p.Massless = true
-		p.Transparency = 1
-		p.CFrame = cf
-		p.Parent = model
-		return p
-	end
-
-	local torso = makeBoneHub("Torso", Vector3.new(2.0, 2.0, 1.0), baseCF)
-	local head = makeBoneHub("Head", Vector3.new(1.24, 1.24, 1.24), baseCF * CFrame.new(0, 1.62, 0))
-	local rArm = makeBoneHub("Right Arm", Vector3.new(0.75, 1.85, 0.75), baseCF * CFrame.new(1.32, 0, 0))
-	local lArm = makeBoneHub("Left Arm", Vector3.new(0.75, 1.85, 0.75), baseCF * CFrame.new(-1.32, 0, 0))
-	local rLeg = makeBoneHub("Right Leg", Vector3.new(0.72, 1.85, 0.72), baseCF * CFrame.new(0.54, -1.9, 0))
-	local lLeg = makeBoneHub("Left Leg", Vector3.new(0.72, 1.85, 0.72), baseCF * CFrame.new(-0.54, -1.9, 0))
-
-	-- Real R6 Motor6D rig (standard pivot positions so poses match R6 movement/combat!)
-	makeMotor("RootJoint", hrp, torso, CFrame.new(0, 0, 0), CFrame.new(0, 0, 0))
-	makeMotor("Neck", torso, head, CFrame.new(0, 1.0, 0), CFrame.new(0, -0.62, 0))
-	makeMotor("Right Shoulder", torso, rArm, CFrame.new(1.18, 0.72, 0), CFrame.new(0, 0.72, 0))
-	makeMotor("Left Shoulder", torso, lArm, CFrame.new(-1.18, 0.72, 0), CFrame.new(0, 0.72, 0))
-	makeMotor("Right Hip", torso, rLeg, CFrame.new(0.54, -0.94, 0), CFrame.new(0, 0.88, 0))
-	makeMotor("Left Hip", torso, lLeg, CFrame.new(-0.54, -0.94, 0), CFrame.new(0, 0.88, 0))
-
-	-- CLASSIC ROBLOX SKELETON TORSO (Exposed hollow ribcage, spine, clavicle & pelvis — NO cloak!)
-	weldTo(torso, makePart("SpineShaft", Vector3.new(0.38, 1.86, 0.36), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0, 0.14))
-	for _, vy in { -0.58, -0.26, 0.06, 0.38, 0.68 } do
-		weldTo(torso, makePart("Vertebra", Vector3.new(0.48, 0.16, 0.44), boneDark, Enum.Material.SmoothPlastic, false), CFrame.new(0, vy, 0.16))
-	end
-	-- Collarbone & Sternum
-	weldTo(torso, makePart("Clavicle", Vector3.new(1.78, 0.24, 0.34), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.80, -0.02))
-	weldTo(torso, makePart("Sternum", Vector3.new(0.34, 1.02, 0.20), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.24, -0.44))
-	-- 4 pairs of classic hollow curved ribs (front, sides & back bars with crisp visible gaps between ribs!)
-	local ribYs = { 0.56, 0.30, 0.04, -0.22 }
-	local ribWidths = { 1.62, 1.56, 1.44, 1.24 }
-	for idx, ry in ribYs do
-		local rw = ribWidths[idx]
-		local halfW = rw * 0.5
-		-- Front rib bar (split left/right slightly around sternum for authentic skeleton silhouette)
-		weldTo(torso, makePart("RibFrontL" .. tostring(idx), Vector3.new(halfW - 0.12, 0.15, 0.18), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(-(halfW * 0.5 + 0.06), ry, -0.42))
-		weldTo(torso, makePart("RibFrontR" .. tostring(idx), Vector3.new(halfW - 0.12, 0.15, 0.18), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(halfW * 0.5 + 0.06, ry, -0.42))
-		-- Side wrap-around ribs
-		weldTo(torso, makePart("RibSideL" .. tostring(idx), Vector3.new(0.18, 0.15, 0.72), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(-halfW, ry, -0.08))
-		weldTo(torso, makePart("RibSideR" .. tostring(idx), Vector3.new(0.18, 0.15, 0.72), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(halfW, ry, -0.08))
-		-- Back ribs connecting into spine
-		weldTo(torso, makePart("RibBack" .. tostring(idx), Vector3.new(rw, 0.14, 0.18), boneDark, Enum.Material.SmoothPlastic, false), CFrame.new(0, ry, 0.28))
-	end
-	-- Skeletal Pelvis / Hip Bowl
-	weldTo(torso, makePart("PelvisMain", Vector3.new(1.54, 0.36, 0.62), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.82, -0.02))
-	weldTo(torso, makePart("PelvisCenter", Vector3.new(0.58, 0.44, 0.66), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.92, -0.02))
-	weldTo(torso, makePart("PelvisNotchL", Vector3.new(0.32, 0.20, 0.68), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(-0.46, -0.86, -0.02))
-	weldTo(torso, makePart("PelvisNotchR", Vector3.new(0.32, 0.20, 0.68), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(0.46, -0.86, -0.02))
-
-	-- CLASSIC ROBLOX SKULL HEAD + VIBRANT ORANGE SPIKY HAIR ("rambut oren jigrak")
-	weldTo(head, makePart("SkullCranium", Vector3.new(1.22, 0.94, 1.20), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.12, 0))
-	weldTo(head, makePart("SkullJaw", Vector3.new(0.92, 0.40, 0.96), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.44, -0.08))
-	weldTo(head, makePart("SkullCheekL", Vector3.new(0.22, 0.24, 0.30), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(-0.56, -0.18, -0.34))
-	weldTo(head, makePart("SkullCheekR", Vector3.new(0.22, 0.24, 0.30), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0.56, -0.18, -0.34))
-	-- Classic hollow black eye sockets + subtle warm amber pinpoint glint
-	for _, ex in { -0.26, 0.26 } do
-		weldTo(head, makePart("EyeSocket", Vector3.new(0.32, 0.30, 0.12), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(ex, 0.10, -0.57))
-		weldTo(head, makePart("EyeGlint", Vector3.new(0.09, 0.09, 0.06), Color3.fromRGB(255, 224, 168), Enum.Material.Neon, false), CFrame.new(ex, 0.12, -0.62))
-	end
-	-- Classic skeleton nose cavity & vertical-slotted bony teeth grin
-	weldTo(head, makePart("NoseCavity", Vector3.new(0.16, 0.20, 0.10), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.14, -0.58))
-	weldTo(head, makePart("JawGrinBack", Vector3.new(0.74, 0.18, 0.08), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.44, -0.54))
-	for _, tx in { -0.24, -0.08, 0.08, 0.24 } do
-		weldTo(head, makePart("Tooth", Vector3.new(0.08, 0.20, 0.10), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(tx, -0.44, -0.55))
-	end
-
-	-- Bold Orange Spiky Hair ("rambut oren jigrak") welded straight to Head so spikes bounce on nods & swings!
-	weldTo(head, makePart("HairCrownBase", Vector3.new(1.38, 0.34, 1.34), hairDeep, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.56, 0.04))
+	weldTo(head, makePart("HairCrownBase", Vector3.new(1.18, 0.24, 1.14), hairDeep, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.64, 0.06))
 	local spikes: { { size: Vector3, cf: CFrame, col: Color3 } } = {
-		-- Tall center & front-upturned jigrak spikes
-		{ size = Vector3.new(0.36, 1.18, 0.46), cf = CFrame.new(0, 1.04, -0.10) * CFrame.Angles(math.rad(-18), 0, 0), col = hairBright },
-		{ size = Vector3.new(0.30, 1.04, 0.42), cf = CFrame.new(-0.34, 0.98, -0.26) * CFrame.Angles(math.rad(-26), math.rad(16), math.rad(20)), col = hairOrange },
-		{ size = Vector3.new(0.30, 1.04, 0.42), cf = CFrame.new(0.34, 0.98, -0.26) * CFrame.Angles(math.rad(-26), math.rad(-16), math.rad(-20)), col = hairOrange },
-		-- Side spiky flare
-		{ size = Vector3.new(0.32, 1.02, 0.42), cf = CFrame.new(-0.56, 0.88, 0.02) * CFrame.Angles(math.rad(-6), math.rad(24), math.rad(36)), col = hairBright },
-		{ size = Vector3.new(0.32, 1.02, 0.42), cf = CFrame.new(0.56, 0.88, 0.02) * CFrame.Angles(math.rad(-6), math.rad(-24), math.rad(-36)), col = hairBright },
-		{ size = Vector3.new(0.30, 0.94, 0.40), cf = CFrame.new(-0.68, 0.64, 0.28) * CFrame.Angles(math.rad(18), math.rad(38), math.rad(52)), col = hairOrange },
-		{ size = Vector3.new(0.30, 0.94, 0.40), cf = CFrame.new(0.68, 0.64, 0.28) * CFrame.Angles(math.rad(18), math.rad(-38), math.rad(-52)), col = hairOrange },
-		-- Back wild spiky silhouette
-		{ size = Vector3.new(0.36, 1.06, 0.46), cf = CFrame.new(0, 0.92, 0.44) * CFrame.Angles(math.rad(38), 0, 0), col = hairOrange },
-		{ size = Vector3.new(0.28, 0.88, 0.38), cf = CFrame.new(-0.38, 0.78, 0.54) * CFrame.Angles(math.rad(46), math.rad(24), math.rad(22)), col = hairBright },
-		{ size = Vector3.new(0.28, 0.88, 0.38), cf = CFrame.new(0.38, 0.78, 0.54) * CFrame.Angles(math.rad(46), math.rad(-24), math.rad(-22)), col = hairBright },
-		-- Front temple bangs framing the skull
-		{ size = Vector3.new(0.24, 0.66, 0.28), cf = CFrame.new(-0.58, 0.30, -0.42) * CFrame.Angles(math.rad(-22), math.rad(18), math.rad(16)), col = hairDeep },
-		{ size = Vector3.new(0.24, 0.66, 0.28), cf = CFrame.new(0.58, 0.30, -0.42) * CFrame.Angles(math.rad(-22), math.rad(-18), math.rad(-16)), col = hairDeep },
+		{ size = Vector3.new(0.34, 1.12, 0.44), cf = CFrame.new(0, 1.08, -0.06) * CFrame.Angles(math.rad(-18), 0, 0), col = hairBright },
+		{ size = Vector3.new(0.28, 0.98, 0.40), cf = CFrame.new(-0.30, 1.02, -0.18) * CFrame.Angles(math.rad(-22), math.rad(16), math.rad(20)), col = hairOrange },
+		{ size = Vector3.new(0.28, 0.98, 0.40), cf = CFrame.new(0.30, 1.02, -0.18) * CFrame.Angles(math.rad(-22), math.rad(-16), math.rad(-20)), col = hairOrange },
+		{ size = Vector3.new(0.30, 0.96, 0.40), cf = CFrame.new(-0.52, 0.90, 0.06) * CFrame.Angles(math.rad(-6), math.rad(24), math.rad(36)), col = hairBright },
+		{ size = Vector3.new(0.30, 0.96, 0.40), cf = CFrame.new(0.52, 0.90, 0.06) * CFrame.Angles(math.rad(-6), math.rad(-24), math.rad(-36)), col = hairBright },
+		{ size = Vector3.new(0.28, 0.88, 0.38), cf = CFrame.new(-0.60, 0.70, 0.28) * CFrame.Angles(math.rad(18), math.rad(38), math.rad(52)), col = hairOrange },
+		{ size = Vector3.new(0.28, 0.88, 0.38), cf = CFrame.new(0.60, 0.70, 0.28) * CFrame.Angles(math.rad(18), math.rad(-38), math.rad(-52)), col = hairOrange },
+		{ size = Vector3.new(0.34, 1.00, 0.44), cf = CFrame.new(0, 0.94, 0.42) * CFrame.Angles(math.rad(38), 0, 0), col = hairOrange },
+		{ size = Vector3.new(0.26, 0.84, 0.36), cf = CFrame.new(-0.34, 0.80, 0.48) * CFrame.Angles(math.rad(46), math.rad(24), math.rad(22)), col = hairBright },
+		{ size = Vector3.new(0.26, 0.84, 0.36), cf = CFrame.new(0.34, 0.80, 0.48) * CFrame.Angles(math.rad(46), math.rad(-24), math.rad(-22)), col = hairBright },
+		{ size = Vector3.new(0.22, 0.56, 0.26), cf = CFrame.new(-0.52, 0.38, -0.32) * CFrame.Angles(math.rad(-18), math.rad(18), math.rad(16)), col = hairDeep },
+		{ size = Vector3.new(0.22, 0.56, 0.26), cf = CFrame.new(0.52, 0.38, -0.32) * CFrame.Angles(math.rad(-18), math.rad(-18), math.rad(-16)), col = hairDeep },
 	}
 	for i, sp in spikes do
 		local w = makeWedge("HairSpike" .. tostring(i), sp.size, sp.col, Enum.Material.SmoothPlastic)
 		weldTo(head, w, sp.cf)
 	end
 
-	-- CLASSIC SKELETAL ARMS (Slender bone shafts + knuckle joints!)
-	local function buildBoneArm(hub: BasePart, prefix: string)
-		weldTo(hub, makePart(prefix .. "ShoulderBall", Vector3.new(0.46, 0.44, 0.46), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.68, 0))
-		weldTo(hub, makePart(prefix .. "Humerus", Vector3.new(0.28, 0.74, 0.28), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.30, 0))
-		weldTo(hub, makePart(prefix .. "Elbow", Vector3.new(0.38, 0.32, 0.38), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.06, 0))
-		weldTo(hub, makePart(prefix .. "Forearm", Vector3.new(0.26, 0.72, 0.32), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.42, 0))
-		weldTo(hub, makePart(prefix .. "Hand", Vector3.new(0.44, 0.32, 0.44), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.84, 0))
-	end
-	buildBoneArm(rArm, "R_")
-	buildBoneArm(lArm, "L_")
-
-	-- CLASSIC SKELETAL LEGS (Femur, kneecap, tibia & bony foot!)
-	local function buildBoneLeg(hub: BasePart, prefix: string)
-		weldTo(hub, makePart(prefix .. "HipBall", Vector3.new(0.46, 0.42, 0.46), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.68, 0))
-		weldTo(hub, makePart(prefix .. "Femur", Vector3.new(0.32, 0.78, 0.32), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.28, 0))
-		weldTo(hub, makePart(prefix .. "Knee", Vector3.new(0.42, 0.34, 0.42), boneDark, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.10, -0.03))
-		weldTo(hub, makePart(prefix .. "Tibia", Vector3.new(0.28, 0.76, 0.28), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.48, 0))
-		weldTo(hub, makePart(prefix .. "Foot", Vector3.new(0.46, 0.24, 0.68), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.86, -0.14))
-	end
-	buildBoneLeg(rLeg, "R_")
-	buildBoneLeg(lLeg, "L_")
-
-	-- Toggleable Demo Sword welded to Right Hand (invisible until M1 / Heavy Attack demo!)
+	-- Toggleable Demo Sword welded cleanly to Right Arm's skeletal grip (invisible until M1 / Heavy Attack demo!)
 	local swordParts: { { name: string, size: Vector3, col: Color3, mat: Enum.Material, cf: CFrame } } = {
-		{ name = "DemoSword_Grip", size = Vector3.new(0.22, 0.22, 0.95), col = Color3.fromRGB(72, 46, 28), mat = Enum.Material.Leather, cf = CFrame.new(0, -0.88, -0.15) },
-		{ name = "DemoSword_Pommel", size = Vector3.new(0.32, 0.32, 0.26), col = Color3.fromRGB(204, 166, 72), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.88, 0.38) },
-		{ name = "DemoSword_Guard", size = Vector3.new(1.18, 0.24, 0.26), col = Color3.fromRGB(142, 134, 126), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.88, -0.66) },
-		{ name = "DemoSword_Blade", size = Vector3.new(0.38, 0.12, 3.75), col = Color3.fromRGB(234, 240, 248), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.88, -2.62) },
-		{ name = "DemoSword_Tip", size = Vector3.new(0.24, 0.10, 0.62), col = Color3.fromRGB(246, 250, 255), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.88, -4.74) },
+		{ name = "DemoSword_Grip", size = Vector3.new(0.22, 0.22, 0.95), col = Color3.fromRGB(72, 46, 28), mat = Enum.Material.Leather, cf = CFrame.new(0, -0.95, -0.15) },
+		{ name = "DemoSword_Pommel", size = Vector3.new(0.32, 0.32, 0.26), col = Color3.fromRGB(204, 166, 72), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.95, 0.38) },
+		{ name = "DemoSword_Guard", size = Vector3.new(1.18, 0.24, 0.26), col = Color3.fromRGB(142, 134, 126), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.95, -0.66) },
+		{ name = "DemoSword_Blade", size = Vector3.new(0.38, 0.12, 3.75), col = Color3.fromRGB(234, 240, 248), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.95, -2.62) },
+		{ name = "DemoSword_Tip", size = Vector3.new(0.24, 0.10, 0.62), col = Color3.fromRGB(246, 250, 255), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.95, -4.74) },
 	}
 	for _, sp in swordParts do
 		local p = makePart(sp.name, sp.size, sp.col, sp.mat, false)
