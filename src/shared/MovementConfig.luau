@@ -85,15 +85,21 @@ local MovementConfig = {
 	RateLimitMax = 24,
 
 	-- Animation playback
-	MinRunAnimSpeed = 1.5,
+	MinWalkAnimSpeed = 1.1,
+	MinRunAnimSpeed = 1.8,
+	WalkBaseSpeed = 16,
 	RunBaseSpeed = 24,
-	RunFadeIn = 0.18,
-	RunFadeOut = 0.22,
+	RunFadeIn = 0.14,
+	RunFadeOut = 0.16,
 
 	-- Optional published Roblox AnimationIds ("rbxassetid://...").
 	-- Empty strings use the built-in R6 KeyframeSequences via KeyframePlayer (Studio == Live).
 	AnimationIds = {
+		Idle = "",
+		Walk = "",
 		Run = "",
+		Jump = "",
+		Fall = "",
 		Roll = "",
 		DashLeft = "",
 		DashRight = "",

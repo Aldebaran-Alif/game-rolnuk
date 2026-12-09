@@ -33,8 +33,10 @@ type CharCombatTracks = {
 	Aerial: any,
 	HeavySpin: any,
 	Block: any,
+	ParryStart: any,
 	ParrySuccess: any,
 	UnarmedBlock: any,
+	UnarmedParryStart: any,
 	UnarmedParrySuccess: any,
 	BranchIdle: any,
 	BranchCarry: any,
@@ -209,8 +211,10 @@ local function getOrLoadTracks(char: Model): CharCombatTracks?
 		Aerial = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Aerial")),
 		HeavySpin = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_HeavySpin")),
 		Block = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Block")),
+		ParryStart = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_ParryStart")),
 		ParrySuccess = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_ParrySuccess")),
 		UnarmedBlock = KeyframePlayer.Load(char, R6CombatClips.Get("Unarmed_Block")),
+		UnarmedParryStart = KeyframePlayer.Load(char, R6CombatClips.Get("Unarmed_ParryStart")),
 		UnarmedParrySuccess = KeyframePlayer.Load(char, R6CombatClips.Get("Unarmed_ParrySuccess")),
 		BranchIdle = KeyframePlayer.Load(char, R6CombatClips.Get("Branch_Idle")),
 		BranchCarry = KeyframePlayer.Load(char, R6CombatClips.Get("Branch_Carry")),
@@ -394,12 +398,16 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 		suppressDefaultToolAnims(char, hum)
 	end
 
-	local climbOrDive = char:GetAttribute(MovementConfig.AttrWallClimbing) == true
+	local suppressStance = char:GetAttribute(MovementConfig.AttrWallClimbing) == true
 		or char:GetAttribute(MovementConfig.AttrDiving) == true
+		or char:GetAttribute("LocalDiving") == true
+		or char:GetAttribute("LocalRolling") == true
+		or char:GetAttribute(CombatConfig.AttrBlocking) == true
+		or (char == LocalPlayer.Character and blockingLocal)
 
 	local targetIdle: any? = nil
 	local targetCarry: any? = nil
-	if hum.Health > 0 and not climbOrDive then
+	if hum.Health > 0 and not suppressStance then
 		if WeaponCatalog.IsMelee(weaponId) then
 			targetIdle = trs.SwordIdle
 			targetCarry = trs.SwordCarry
@@ -438,15 +446,19 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 		wantTrack = if curMode == "Idle" then targetIdle else targetCarry
 	end
 
+	local carryRate = math.clamp(flatSpeed / MovementConfig.WalkBaseSpeed, 0.85, 1.40)
 	local allIdleCarry = { trs.SwordIdle, trs.SwordCarry, trs.BranchIdle, trs.BranchCarry }
 	for _, t in allIdleCarry do
 		if t == wantTrack then
+			local targetRate = if t == targetCarry then carryRate else 1
 			if not t.IsPlaying then
 				t.Looped = true
-				t:Play(0.12, 1, 1)
+				t:Play(0.11, 1, targetRate)
+			elseif t == targetCarry then
+				t:AdjustSpeed(targetRate)
 			end
 		elseif t.IsPlaying then
-			t:Stop(0.12)
+			t:Stop(0.10)
 		end
 	end
 end
@@ -546,6 +558,9 @@ local function stopLocalBlock(sendRemote: boolean)
 	end
 	blockingLocal = false
 	local char = LocalPlayer.Character
+	if char and char:GetAttribute("LocalBlocking") == true then
+		char:SetAttribute("LocalBlocking", false)
+	end
 	local trs = if char then tracksByChar[char] else nil
 	if trs then
 		if trs.Block.IsPlaying then
@@ -553,6 +568,12 @@ local function stopLocalBlock(sendRemote: boolean)
 		end
 		if trs.UnarmedBlock.IsPlaying then
 			trs.UnarmedBlock:Stop(0.10)
+		end
+		if trs.ParryStart.IsPlaying then
+			trs.ParryStart:Stop(0.08)
+		end
+		if trs.UnarmedParryStart.IsPlaying then
+			trs.UnarmedParryStart:Stop(0.08)
 		end
 	end
 	if sendRemote and combatAction then
@@ -571,6 +592,12 @@ function CombatClient.PlayParrySuccess(targetModel: Model)
 	if trs.UnarmedBlock.IsPlaying then
 		trs.UnarmedBlock:Stop(0.04)
 	end
+	if trs.ParryStart.IsPlaying then
+		trs.ParryStart:Stop(0.03)
+	end
+	if trs.UnarmedParryStart.IsPlaying then
+		trs.UnarmedParryStart:Stop(0.03)
+	end
 	local parryTrack = if getEquippedWeaponId(targetModel) == "" then trs.UnarmedParrySuccess else trs.ParrySuccess
 	parryTrack.Looped = false
 	parryTrack:Stop(0)
@@ -588,6 +615,9 @@ function CombatClient.PlayParrySuccess(targetModel: Model)
 		localParryReadyAt = 0
 		blockingLocal = false
 		blockKeyHeld = false
+		if targetModel:GetAttribute("LocalBlocking") == true then
+			targetModel:SetAttribute("LocalBlocking", false)
+		end
 	end
 end
 
@@ -633,11 +663,10 @@ local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: n
 
 	local track = if stepDef.step == 1 then trs.Combo1 elseif stepDef.step == 2 then trs.Combo2 else trs.Combo3
 	if activeSwingTrack and activeSwingTrack ~= track and activeSwingTrack.IsPlaying then
-		activeSwingTrack:Stop(0.06)
+		activeSwingTrack:Stop(0.07)
 	end
 	track.Looped = false
-	track:Stop(0)
-	track:Play(if chained then 0.04 else 0.10, 1, spd)
+	track:Play(if chained then 0.055 else 0.08, 1, spd)
 	activeSwingTrack = track
 
 	swingToken += 1
@@ -850,24 +879,29 @@ local function startLocalBlock(char: Model, hum: Humanoid, now: number)
 
 	local unarmed = (getEquippedWeaponId(char) == "")
 	blockingLocal = true
+	char:SetAttribute("LocalBlocking", true)
 	bufferedM1At = nil
 
 	if unarmed then
 		if trs.Block.IsPlaying then
-			trs.Block:Stop(0.06)
+			trs.Block:Stop(0.05)
 		end
 		trs.UnarmedBlock.Looped = true
-		trs.UnarmedBlock:Play(0.08, 1, 1)
+		trs.UnarmedBlock:Play(0.06, 1, 1)
 	else
 		if trs.UnarmedBlock.IsPlaying then
-			trs.UnarmedBlock:Stop(0.06)
+			trs.UnarmedBlock:Stop(0.05)
 		end
 		trs.Block.Looped = true
-		trs.Block:Play(0.08, 1, 1)
+		trs.Block:Play(0.06, 1, 1)
 	end
 
 	if now >= localParryReadyAt then
 		localParryReadyAt = now + CombatConfig.ParryCooldown
+		-- Play snappy Parry Startup intercept snap right over the active parry window!
+		local parryStartTrack = if unarmed then trs.UnarmedParryStart else trs.ParryStart
+		parryStartTrack.Looped = false
+		parryStartTrack:Play(0.03, 1, 1)
 		local glintPart = findEquippedWeaponGlowOrBlade(char)
 		if glintPart then
 			PilgrammedVFX.PlayParryReadyGlint(glintPart)
@@ -1001,16 +1035,22 @@ local function bindRemoteCharacter(player: Player, char: Model)
 			local unarmed = (getEquippedWeaponId(char) == "")
 			if unarmed then
 				if trs.Block.IsPlaying then
-					trs.Block:Stop(0.06)
+					trs.Block:Stop(0.05)
 				end
 				trs.UnarmedBlock.Looped = true
-				trs.UnarmedBlock:Play(0.08, 1, 1)
+				trs.UnarmedBlock:Play(0.06, 1, 1)
 			else
 				if trs.UnarmedBlock.IsPlaying then
-					trs.UnarmedBlock:Stop(0.06)
+					trs.UnarmedBlock:Stop(0.05)
 				end
 				trs.Block.Looped = true
-				trs.Block:Play(0.08, 1, 1)
+				trs.Block:Play(0.06, 1, 1)
+			end
+			local parryUntil = (char:GetAttribute(CombatConfig.AttrParryUntil) :: number?) or 0
+			if parryUntil > workspace:GetServerTimeNow() then
+				local pStart = if unarmed then trs.UnarmedParryStart else trs.ParryStart
+				pStart.Looped = false
+				pStart:Play(0.03, 1, 1)
 			end
 		else
 			if trs.Block.IsPlaying then
@@ -1018,6 +1058,12 @@ local function bindRemoteCharacter(player: Player, char: Model)
 			end
 			if trs.UnarmedBlock.IsPlaying then
 				trs.UnarmedBlock:Stop(0.10)
+			end
+			if trs.ParryStart.IsPlaying then
+				trs.ParryStart:Stop(0.08)
+			end
+			if trs.UnarmedParryStart.IsPlaying then
+				trs.UnarmedParryStart:Stop(0.08)
 			end
 		end
 	end)
@@ -1092,6 +1138,16 @@ local function bindLocalCharacter(char: Model)
 
 	char:GetAttributeChangedSignal(MovementConfig.AttrActionSeq):Connect(function()
 		if blockingLocal then
+			stopLocalBlock(false)
+		end
+	end)
+	char:GetAttributeChangedSignal("LocalRolling"):Connect(function()
+		if char:GetAttribute("LocalRolling") == true and blockingLocal then
+			stopLocalBlock(false)
+		end
+	end)
+	char:GetAttributeChangedSignal("LocalDiving"):Connect(function()
+		if char:GetAttribute("LocalDiving") == true and blockingLocal then
 			stopLocalBlock(false)
 		end
 	end)

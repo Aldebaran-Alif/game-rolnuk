@@ -291,8 +291,14 @@ local cooldownHud = PilgrammedCooldownHud.Create(
 )
 
 -- ================================================================ R6 Animation Manager (Local + Remote)
+type LocoState = "None" | "Idle" | "Walk" | "Run" | "Jump" | "Fall"
+
 type AnimTracks = {
+	Idle: any,
+	Walk: any,
 	Run: any,
+	Jump: any,
+	Fall: any,
 	Roll: any,
 	DashLeft: any,
 	DashRight: any,
@@ -307,7 +313,8 @@ type AnimEntry = {
 	humanoid: Humanoid,
 	root: BasePart,
 	tracks: AnimTracks,
-	runPlaying: boolean,
+	locoState: LocoState,
+	airSince: number?,
 	climbPlaying: boolean,
 	divePlaying: boolean,
 	climbRate: number,
@@ -348,13 +355,55 @@ local function playLocalOneShot(clipName: "Roll" | "DashLeft" | "DashRight" | "D
 	end
 end
 
+local function getLocoTrack(tracks: AnimTracks, state: LocoState): any?
+	if state == "Idle" then
+		return tracks.Idle
+	elseif state == "Walk" then
+		return tracks.Walk
+	elseif state == "Run" then
+		return tracks.Run
+	elseif state == "Jump" then
+		return tracks.Jump
+	elseif state == "Fall" then
+		return tracks.Fall
+	end
+	return nil
+end
+
+local function setLocoState(entry: AnimEntry, nextState: LocoState, fade: number?, speed: number?)
+	local cur = entry.locoState
+	if cur == nextState then
+		if speed then
+			local tr = getLocoTrack(entry.tracks, cur)
+			if tr and tr.IsPlaying then
+				tr:AdjustSpeed(speed)
+			end
+		end
+		return
+	end
+	local f = fade or 0.12
+	local oldTrack = getLocoTrack(entry.tracks, cur)
+	if oldTrack and oldTrack.IsPlaying then
+		oldTrack:Stop(f)
+	end
+	entry.locoState = nextState
+	local newTrack = getLocoTrack(entry.tracks, nextState)
+	if newTrack then
+		newTrack:Play(f, 1, speed or 1)
+	end
+end
+
 local function cleanupAnimEntry(character: Model)
 	PilgrammedVFX.StopDive(character, false)
 	local entry = trackedAnims[character]
 	if not entry then
 		return
 	end
+	entry.tracks.Idle:Stop(0)
+	entry.tracks.Walk:Stop(0)
 	entry.tracks.Run:Stop(0)
+	entry.tracks.Jump:Stop(0)
+	entry.tracks.Fall:Stop(0)
 	entry.tracks.Roll:Stop(0)
 	entry.tracks.DashLeft:Stop(0)
 	entry.tracks.DashRight:Stop(0)
@@ -392,12 +441,16 @@ local function setupCharacterAnims(player: Player, character: Model)
 	end
 
 	local tracks: AnimTracks = {
+		Idle = loadClipTrack(character, animator, "Idle", Enum.AnimationPriority.Core, true),
+		Walk = loadClipTrack(character, animator, "Walk", Enum.AnimationPriority.Movement, true),
 		Run = loadClipTrack(character, animator, "Run", Enum.AnimationPriority.Movement, true),
-		Roll = loadClipTrack(character, animator, "Roll", Enum.AnimationPriority.Action2, false),
-		DashLeft = loadClipTrack(character, animator, "DashLeft", Enum.AnimationPriority.Action2, false),
-		DashRight = loadClipTrack(character, animator, "DashRight", Enum.AnimationPriority.Action2, false),
-		Dive = loadClipTrack(character, animator, "Dive", Enum.AnimationPriority.Action2, true),
-		DoubleJump = loadClipTrack(character, animator, "DoubleJump", Enum.AnimationPriority.Action, false),
+		Jump = loadClipTrack(character, animator, "Jump", Enum.AnimationPriority.Movement, false),
+		Fall = loadClipTrack(character, animator, "Fall", Enum.AnimationPriority.Movement, true),
+		Roll = loadClipTrack(character, animator, "Roll", Enum.AnimationPriority.Action3, false),
+		DashLeft = loadClipTrack(character, animator, "DashLeft", Enum.AnimationPriority.Action3, false),
+		DashRight = loadClipTrack(character, animator, "DashRight", Enum.AnimationPriority.Action3, false),
+		Dive = loadClipTrack(character, animator, "Dive", Enum.AnimationPriority.Action3, true),
+		DoubleJump = loadClipTrack(character, animator, "DoubleJump", Enum.AnimationPriority.Action3, false),
 		WallClimb = loadClipTrack(character, animator, "WallClimb", Enum.AnimationPriority.Action, true),
 	}
 
@@ -407,13 +460,15 @@ local function setupCharacterAnims(player: Player, character: Model)
 		humanoid = hum,
 		root = root,
 		tracks = tracks,
-		runPlaying = false,
+		locoState = "None",
+		airSince = nil,
 		climbPlaying = false,
 		divePlaying = false,
 		climbRate = 1,
 		lastSeq = (character:GetAttribute(MovementConfig.AttrActionSeq) :: number?) or 0,
 		conns = {},
 	}
+	setLocoState(entry, "Idle", 0.08, 1)
 
 	table.insert(entry.conns, character:GetAttributeChangedSignal(MovementConfig.AttrActionSeq):Connect(function()
 		local seq = (character:GetAttribute(MovementConfig.AttrActionSeq) :: number?) or 0
@@ -457,10 +512,7 @@ local function setupCharacterAnims(player: Player, character: Model)
 			setSprint(false)
 			moveState = "Locked"
 		end
-		if entry.runPlaying then
-			entry.runPlaying = false
-			entry.tracks.Run:Stop(MovementConfig.RunFadeOut)
-		end
+		setLocoState(entry, "None", 0.12)
 		if entry.climbPlaying then
 			entry.climbPlaying = false
 			entry.tracks.WallClimb:Stop(0.1)
@@ -500,6 +552,14 @@ stopActiveRollOrDive = function(notifyDiveEnd: boolean?, playLandVfx: boolean?)
 		fn()
 	end
 	local char, hum, root = getCharParts()
+	if char then
+		if char:GetAttribute("LocalRolling") == true then
+			char:SetAttribute("LocalRolling", false)
+		end
+		if char:GetAttribute("LocalDiving") == true then
+			char:SetAttribute("LocalDiving", false)
+		end
+	end
 	if wasDiving and char then
 		PilgrammedVFX.StopDive(char, playLandVfx == true, root, true)
 		if playLandVfx == true and root then
@@ -724,10 +784,11 @@ local function performGroundRoll(hum: Humanoid, root: BasePart)
 	end
 	activeMoverCleanup = cleanup
 
-	local clipSpd = if clipName == "Roll" then 1.14 else 1.05
+	local clipSpd = if clipName == "Roll" then 1.06 else 1.02
 	playLocalOneShot(clipName, clipSpd, 0.04)
 	local char = LocalPlayer.Character
 	if char then
+		char:SetAttribute("LocalRolling", true)
 		PilgrammedVFX.PlayRollDash(char, root, moveDir, true)
 	end
 	movementEvent:FireServer("RollDash", clipName)
@@ -800,6 +861,7 @@ local function performAirDive(hum: Humanoid, root: BasePart)
 
 	local char = LocalPlayer.Character
 	if char then
+		char:SetAttribute("LocalDiving", true)
 		PilgrammedVFX.StartDive(char, root, moveDir, true)
 	end
 	movementEvent:FireServer("Dive")
@@ -1176,28 +1238,24 @@ RunService.PreSimulation:Connect(function(dt: number)
 	end
 end)
 
--- ================================================================ Heartbeat: Looping R6 Animations (Run, WallClimb, Dive)
-local NON_RUN_STATES: { [Enum.HumanoidStateType]: boolean } = {
+-- ================================================================ Heartbeat: Unified Smooth R6 Locomotion (Idle, Walk, Run, Jump, Fall, WallClimb, Dive)
+local NATIVE_OVERRIDE_STATES: { [Enum.HumanoidStateType]: boolean } = {
 	[Enum.HumanoidStateType.Climbing] = true,
 	[Enum.HumanoidStateType.Swimming] = true,
 	[Enum.HumanoidStateType.Seated] = true,
 	[Enum.HumanoidStateType.Dead] = true,
-	[Enum.HumanoidStateType.Freefall] = true,
-	[Enum.HumanoidStateType.Jumping] = true,
 	[Enum.HumanoidStateType.Physics] = true,
 	[Enum.HumanoidStateType.Ragdoll] = true,
 }
 
 RunService.Heartbeat:Connect(function(dt: number)
+	local now = os.clock()
 	local rateAlpha = 1 - math.exp(-12 * dt)
 	for _, entry in trackedAnims do
 		local hum = entry.humanoid
 		local root = entry.root
 		if hum.Health <= 0 or not entry.character.Parent then
-			if entry.runPlaying then
-				entry.runPlaying = false
-				entry.tracks.Run:Stop(MovementConfig.RunFadeOut)
-			end
+			setLocoState(entry, "None", 0.12)
 			if entry.climbPlaying then
 				entry.climbPlaying = false
 				entry.tracks.WallClimb:Stop(0.1)
@@ -1215,17 +1273,14 @@ RunService.Heartbeat:Connect(function(dt: number)
 			else (entry.character:GetAttribute(MovementConfig.AttrDiving) == true)
 
 		if isDiving then
-			if entry.runPlaying then
-				entry.runPlaying = false
-				entry.tracks.Run:Stop(0.14)
-			end
+			setLocoState(entry, "None", 0.10)
 			if entry.climbPlaying then
 				entry.climbPlaying = false
-				entry.tracks.WallClimb:Stop(0.14)
+				entry.tracks.WallClimb:Stop(0.12)
 			end
 			if not entry.divePlaying then
 				entry.divePlaying = true
-				entry.tracks.Dive:Play(0.16, 1, 1.0)
+				entry.tracks.Dive:Play(0.10, 1, 1.0)
 				if not isLocal then
 					PilgrammedVFX.StartDive(entry.character, root, root.AssemblyLinearVelocity, false)
 				end
@@ -1233,7 +1288,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 			continue
 		elseif entry.divePlaying then
 			entry.divePlaying = false
-			entry.tracks.Dive:Stop(0.20)
+			entry.tracks.Dive:Stop(0.16)
 			if not isLocal then
 				PilgrammedVFX.StopDive(entry.character, hum.FloorMaterial ~= Enum.Material.Air, root, false)
 			end
@@ -1244,10 +1299,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 			else (entry.character:GetAttribute(MovementConfig.AttrWallClimbing) == true)
 
 		if isClimbing then
-			if entry.runPlaying then
-				entry.runPlaying = false
-				entry.tracks.Run:Stop(0.14)
-			end
+			setLocoState(entry, "None", 0.12)
 			local moveMag = if isLocal
 				then math.sqrt(smoothClimbVelY * smoothClimbVelY + smoothStrafeSpeed * smoothStrafeSpeed)
 				else root.AssemblyLinearVelocity.Magnitude
@@ -1257,35 +1309,68 @@ RunService.Heartbeat:Connect(function(dt: number)
 			entry.climbRate += (targetRate - entry.climbRate) * rateAlpha
 			if not entry.climbPlaying then
 				entry.climbPlaying = true
-				entry.tracks.WallClimb:Play(0.15, 1, entry.climbRate)
+				entry.tracks.WallClimb:Play(0.12, 1, entry.climbRate)
 			else
 				entry.tracks.WallClimb:AdjustSpeed(entry.climbRate)
 			end
 			continue
 		elseif entry.climbPlaying then
 			entry.climbPlaying = false
-			entry.tracks.WallClimb:Stop(0.18)
+			entry.tracks.WallClimb:Stop(0.15)
+		end
+
+		local state = hum:GetState()
+		if NATIVE_OVERRIDE_STATES[state] then
+			entry.airSince = nil
+			setLocoState(entry, "None", 0.12)
+			continue
+		end
+
+		local vel = root.AssemblyLinearVelocity
+		local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		local grounded = (hum.FloorMaterial ~= Enum.Material.Air)
+			and state ~= Enum.HumanoidStateType.Jumping
+			and state ~= Enum.HumanoidStateType.Freefall
+
+		if grounded then
+			entry.airSince = nil
+		elseif not entry.airSince then
+			entry.airSince = now
+		end
+
+		-- Short 0.07s air hysteresis avoids stair-step jitter while jumping rises instantly!
+		local airborneNow = not grounded
+			and (state == Enum.HumanoidStateType.Jumping or vel.Y > 6 or (now - (entry.airSince or now)) >= 0.07)
+
+		if airborneNow then
+			if vel.Y > 4.5 or state == Enum.HumanoidStateType.Jumping then
+				setLocoState(entry, "Jump", 0.07, 1.0)
+			else
+				setLocoState(entry, "Fall", 0.14, 1.0)
+			end
+			continue
 		end
 
 		local sprinting = if isLocal
 			then (sprintEnabled and moveState ~= "RollDash" and moveState ~= "Mantle")
 			else (entry.character:GetAttribute(MovementConfig.AttrSprinting) == true)
-		local vel = root.AssemblyLinearVelocity
-		local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
-		local state = hum:GetState()
-		local shouldRun = sprinting and not NON_RUN_STATES[state] and horizSpeed >= MovementConfig.MinRunAnimSpeed
+		local blocking = (entry.character:GetAttribute(CombatConfig.AttrBlocking) == true)
+			or (isLocal and entry.character:GetAttribute("LocalBlocking") == true)
+		local movingNow = if entry.locoState == "Walk" or entry.locoState == "Run"
+			then (horizSpeed >= 0.75 or hum.MoveDirection.Magnitude > 0.08)
+			else (horizSpeed >= MovementConfig.MinWalkAnimSpeed or hum.MoveDirection.Magnitude > 0.12)
 
-		if shouldRun then
-			local speedRatio = math.clamp(horizSpeed / MovementConfig.RunBaseSpeed, 0.75, 1.5)
-			if not entry.runPlaying then
-				entry.runPlaying = true
-				entry.tracks.Run:Play(MovementConfig.RunFadeIn, 1, speedRatio)
+		if movingNow then
+			if sprinting and not blocking and horizSpeed >= MovementConfig.MinRunAnimSpeed then
+				local runRatio = math.clamp(horizSpeed / MovementConfig.RunBaseSpeed, 0.80, 1.45)
+				setLocoState(entry, "Run", MovementConfig.RunFadeIn, runRatio)
 			else
-				entry.tracks.Run:AdjustSpeed(speedRatio)
+				local walkRatio = math.clamp(horizSpeed / MovementConfig.WalkBaseSpeed, 0.55, 1.35)
+				setLocoState(entry, "Walk", 0.12, walkRatio)
 			end
-		elseif entry.runPlaying then
-			entry.runPlaying = false
-			entry.tracks.Run:Stop(MovementConfig.RunFadeOut)
+		else
+			local idleFade = if entry.locoState == "Run" then MovementConfig.RunFadeOut else 0.15
+			setLocoState(entry, "Idle", idleFade, 1.0)
 		end
 	end
 end)
