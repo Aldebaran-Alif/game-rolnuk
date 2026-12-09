@@ -1,16 +1,17 @@
 --!strict
--- Data-driven enemy configuration (Pilgrammed-inspired R6 enemies).
--- Attack hit times are shared between server hitboxes and client R6 animations.
+-- Data-driven enemy configuration (Pilgrammed-inspired R6 enemies & Prairie Slime).
+-- Attack hit times are shared between server hitboxes and client animations.
 
-export type AttackId = "Combo1" | "Combo2" | "Combo3" | "SpinSlash"
+export type EnemyArchetype = "Thief" | "ArmoredThief" | "Slime"
+export type AttackId = "Combo1" | "Combo2" | "Combo3" | "SpinSlash" | "SlimeHop" | "SlimeJumpSlam"
 
 export type AttackDef = {
 	id: AttackId,
 	range: number, -- distance to initiate this attack
-	reach: number, -- cone hitbox reach at strike moment
+	reach: number, -- cone/AoE hitbox reach at strike moment
 	halfAngleDeg: number, -- cone half-angle in degrees (180 = full 360-deg AoE)
 	heightTol: number, -- vertical tolerance (studs)
-	windup: number, -- telegraph duration before strike
+	windup: number, -- telegraph duration before strike / launch
 	hitTime: number, -- first/single strike time from attack start
 	hitTimes: { number }?, -- optional multi-hit strike times (e.g. cyclone spin)
 	hitDamages: { number }?, -- optional per-tick damages matching hitTimes
@@ -19,7 +20,9 @@ export type AttackDef = {
 	knockback: number, -- horizontal knockback speed (studs/s)
 	lungeSpeed: number, -- forward step burst during strike
 	cooldown: number,
-	heavy: boolean, -- true = crimson warning glint + HeavyHit recoil anim on player
+	heavy: boolean, -- true = yellow heavy warning glint + HeavyHit recoil anim on player
+	jumpHeight: number?, -- optional parabolic jump apex height (SlimeJumpSlam)
+	telegraphRadius: number?, -- optional ground AoE telegraph circle radius
 }
 
 export type AttackPattern = {
@@ -32,123 +35,237 @@ export type AttackPattern = {
 
 export type EnemyDef = {
 	id: string,
+	archetype: EnemyArchetype,
 	displayName: string,
 	maxHealth: number,
+	defense: number, -- flat DEF (reduced by 80% while Staggered per pilgrammed-combat)
 	walkSpeed: number,
+	attackSpeedMult: number, -- scales attack anim + hitbox timings 1:1
 	aggroRange: number,
 	leashRange: number,
 	respawnDelay: number,
 	heavyCooldown: number,
 	comboBreakRange: number,
-	hitstunDuration: number, -- brief micro-stun on normal hit (seconds, NOT full stagger)
-	heavyHitstunDuration: number, -- slightly longer micro-stun on heavy hit (seconds)
-	hitstunChainMax: number, -- max consecutive hitstuns before brief anti-stunlock poise grace
-	hitstunChainWindow: number, -- window (s) to count consecutive hitstuns
-	hitstunImmuneDuration: number, -- brief poise grace (s) after hitting chain cap
+	staggerDuration: number, -- parry stagger duration (s)
+	hitstunDuration: number, -- brief micro-stun on Last Hit (s)
+	heavyHitstunDuration: number, -- slightly longer micro-stun on Heavy Attack (s)
+	hitstunChainMax: number,
+	hitstunChainWindow: number,
+	hitstunImmuneDuration: number,
+	weaponPool: { string }?,
 	attacks: { AttackDef },
 	patterns: { AttackPattern },
 }
 
+local function makeBanditAttacks(dmgScale: number): { AttackDef }
+	local function s(v: number): number
+		return math.max(1, math.floor(v * dmgScale + 0.5))
+	end
+	return {
+		{
+			id = "Combo1",
+			range = 7.8,
+			reach = 8.4,
+			halfAngleDeg = 66,
+			heightTol = 5.5,
+			windup = 0.34,
+			hitTime = 0.38,
+			duration = 0.58,
+			damage = s(10),
+			knockback = 4,
+			lungeSpeed = 11,
+			cooldown = 0,
+			heavy = false,
+		},
+		{
+			id = "Combo2",
+			range = 8.4,
+			reach = 8.6,
+			halfAngleDeg = 68,
+			heightTol = 5.5,
+			windup = 0.22,
+			hitTime = 0.26,
+			duration = 0.52,
+			damage = s(11),
+			knockback = 4,
+			lungeSpeed = 14,
+			cooldown = 0,
+			heavy = false,
+		},
+		{
+			id = "Combo3",
+			range = 8.8,
+			reach = 9.0,
+			halfAngleDeg = 72,
+			heightTol = 5.5,
+			windup = 0.32,
+			hitTime = 0.37,
+			duration = 0.84,
+			damage = s(14),
+			knockback = 20,
+			lungeSpeed = 18,
+			cooldown = 0,
+			heavy = false,
+		},
+		{
+			id = "SpinSlash",
+			range = 9.8,
+			reach = 9.2,
+			halfAngleDeg = 180, -- full 360-degree cyclone heavy spin
+			heightTol = 5.5,
+			windup = 0.55,
+			hitTime = 0.62,
+			hitTimes = { 0.62, 0.80, 0.98 },
+			hitDamages = { s(7), s(7), s(10) },
+			duration = 1.56,
+			damage = s(10),
+			knockback = 22,
+			lungeSpeed = 20,
+			cooldown = 2.1,
+			heavy = true,
+		},
+	}
+end
+
+local BANDIT_PATTERNS: { AttackPattern } = {
+	{ id = "SuddenHeavy", steps = { "SpinSlash" }, maxRange = 9.8, weight = 30, usesHeavy = true },
+	{ id = "Combo123", steps = { "Combo1", "Combo2", "Combo3" }, maxRange = 7.8, weight = 38, usesHeavy = false },
+	{ id = "Combo123Heavy", steps = { "Combo1", "Combo2", "Combo3", "SpinSlash" }, maxRange = 7.8, weight = 20, usesHeavy = true },
+	{ id = "Combo12Heavy", steps = { "Combo1", "Combo2", "SpinSlash" }, maxRange = 7.8, weight = 14, usesHeavy = true },
+}
+
 local EnemyConfig = {
 	FolderName = "Enemies",
-	IFrameGraceSeconds = 0.06, -- slight network generosity so visual dodges always feel fair
-	MaxAttackersPerTarget = 2, -- attack token cap
+	IFrameGraceSeconds = 0.06,
+	MaxAttackersPerTarget = 2,
 
-	-- Spawn locations in Bandit Meadows east of Havenbrook Bridge (5 Thieves for the starter quest)
+	-- Prairie enemy population caps (total 23 active mobs spread across The Prairie)
+	PrairiePopulation = {
+		Thief = 12,
+		ArmoredThief = 5,
+		PrairieSlime = 6,
+	},
+
+	-- Legacy fallback spawn points in Bandit Meadows east of Havenbrook Bridge
 	Spawns = {
 		{ enemyId = "Thief", position = Vector3.new(76, 3.6, 16), yawDeg = 95 },
 		{ enemyId = "Thief", position = Vector3.new(86, 3.6, -14), yawDeg = 80 },
 		{ enemyId = "Thief", position = Vector3.new(106, 3.6, 10), yawDeg = 120 },
-		{ enemyId = "Thief", position = Vector3.new(122, 3.6, -18), yawDeg = 70 },
-		{ enemyId = "Thief", position = Vector3.new(136, 3.6, 14), yawDeg = 135 },
+		{ enemyId = "ArmoredThief", position = Vector3.new(138, 3.6, -24), yawDeg = 70 },
+		{ enemyId = "PrairieSlime", position = Vector3.new(118, 3.6, 32), yawDeg = 135 },
 	},
 
 	Defs = {
 		Thief = {
 			id = "Thief",
+			archetype = "Thief",
 			displayName = "Thief",
 			maxHealth = 60,
-			walkSpeed = 14,
+			defense = 0,
+			walkSpeed = 14.5,
+			attackSpeedMult = 1.24, -- faster, snappier bandit swings balanced against player
 			aggroRange = 32,
 			leashRange = 68,
 			respawnDelay = 6.0,
-			heavyCooldown = 2.6,
+			heavyCooldown = 2.1,
 			comboBreakRange = 13.5,
-			hitstunDuration = 0.28, -- 280 ms brief stun on normal hit
-			heavyHitstunDuration = 0.42, -- 420 ms brief stun on heavy hit
-			hitstunChainMax = 4, -- allows full 3-hit M1 combo + 1 follow-up before brief hyper-armor break
+			staggerDuration = 1.25, -- crisp punish window (shortened from 2.2s!)
+			hitstunDuration = 0.24, -- brief micro-stun on Last Hit only
+			heavyHitstunDuration = 0.36, -- brief micro-stun on Heavy Attack (R)
+			hitstunChainMax = 4,
+			hitstunChainWindow = 2.0,
+			hitstunImmuneDuration = 0.90,
+			weaponPool = { "WoodenDagger", "OldSword", "CopperSword" },
+			attacks = makeBanditAttacks(1.0),
+			patterns = BANDIT_PATTERNS,
+		} :: EnemyDef,
+
+		ArmoredThief = {
+			id = "ArmoredThief",
+			archetype = "ArmoredThief",
+			displayName = "Armored Thief",
+			maxHealth = 115,
+			defense = 5, -- flat 5 DEF (drops to 1 DEF while Parried/Staggered!)
+			walkSpeed = 13.5,
+			attackSpeedMult = 1.15,
+			aggroRange = 34,
+			leashRange = 72,
+			respawnDelay = 9.0,
+			heavyCooldown = 2.0,
+			comboBreakRange = 14.0,
+			staggerDuration = 1.15,
+			hitstunDuration = 0.20,
+			heavyHitstunDuration = 0.32,
+			hitstunChainMax = 3,
+			hitstunChainWindow = 2.0,
+			hitstunImmuneDuration = 1.10,
+			weaponPool = { "OldSword", "CopperSword" },
+			attacks = makeBanditAttacks(1.25),
+			patterns = {
+				{ id = "SuddenHeavy", steps = { "SpinSlash" }, maxRange = 9.8, weight = 36, usesHeavy = true },
+				{ id = "Combo123", steps = { "Combo1", "Combo2", "Combo3" }, maxRange = 7.8, weight = 32, usesHeavy = false },
+				{ id = "Combo123Heavy", steps = { "Combo1", "Combo2", "Combo3", "SpinSlash" }, maxRange = 7.8, weight = 22, usesHeavy = true },
+				{ id = "Combo12Heavy", steps = { "Combo1", "Combo2", "SpinSlash" }, maxRange = 7.8, weight = 18, usesHeavy = true },
+			},
+		} :: EnemyDef,
+
+		PrairieSlime = {
+			id = "PrairieSlime",
+			archetype = "Slime",
+			displayName = "Prairie Slime",
+			maxHealth = 95,
+			defense = 2,
+			walkSpeed = 10.5,
+			attackSpeedMult = 1.0,
+			aggroRange = 34,
+			leashRange = 74,
+			respawnDelay = 7.5,
+			heavyCooldown = 2.4,
+			comboBreakRange = 16.0,
+			staggerDuration = 1.40,
+			hitstunDuration = 0.24,
+			heavyHitstunDuration = 0.38,
+			hitstunChainMax = 3,
 			hitstunChainWindow = 2.2,
-			hitstunImmuneDuration = 0.95,
+			hitstunImmuneDuration = 1.00,
 			attacks = {
 				{
-					id = "Combo1",
-					range = 7.6,
-					reach = 8.4,
-					halfAngleDeg = 66,
+					id = "SlimeHop",
+					range = 8.2,
+					reach = 7.8,
+					halfAngleDeg = 76,
 					heightTol = 5.5,
 					windup = 0.34,
-					hitTime = 0.38,
-					duration = 0.58,
-					damage = 10,
-					knockback = 4,
-					lungeSpeed = 10,
-					cooldown = 0,
-					heavy = false,
-				},
-				{
-					id = "Combo2",
-					range = 8.4,
-					reach = 8.6,
-					halfAngleDeg = 68,
-					heightTol = 5.5,
-					windup = 0.22,
-					hitTime = 0.26,
-					duration = 0.52,
+					hitTime = 0.44,
+					duration = 0.78,
 					damage = 11,
-					knockback = 4,
-					lungeSpeed = 13,
+					knockback = 13,
+					lungeSpeed = 24,
 					cooldown = 0,
 					heavy = false,
 				},
 				{
-					id = "Combo3",
-					range = 8.8,
-					reach = 9.0,
-					halfAngleDeg = 72,
-					heightTol = 5.5,
-					windup = 0.32,
-					hitTime = 0.37,
-					duration = 0.84,
-					damage = 14,
-					knockback = 20, -- slight knockback on 3rd hit of 1-2-3 combo
-					lungeSpeed = 18,
-					cooldown = 0,
-					heavy = false,
-				},
-				{
-					id = "SpinSlash",
-					range = 9.8,
-					reach = 9.2,
-					halfAngleDeg = 180, -- full 360-degree 720-deg double-cyclone heavy spin
-					heightTol = 5.5,
-					windup = 0.55,
-					hitTime = 0.62,
-					hitTimes = { 0.62, 0.80, 0.98 },
-					hitDamages = { 7, 7, 10 }, -- 24 total multi-hit cyclone damage
-					duration = 1.56,
-					damage = 10,
-					knockback = 22, -- slight knockback + HeavyHit stagger anim on final tick
-					lungeSpeed = 20,
-					cooldown = 2.6,
-					heavy = true,
+					id = "SlimeJumpSlam",
+					range = 16.0,
+					reach = 10.5, -- wide 360-deg slam shockwave matching ground telegraph ring!
+					halfAngleDeg = 180,
+					heightTol = 7.0,
+					windup = 0.65, -- deep crouching charge + yellow ground telegraph ring
+					hitTime = 1.08, -- 0.43s parabolic air arc -> exact slam impact!
+					duration = 1.62,
+					damage = 19,
+					knockback = 26,
+					lungeSpeed = 0,
+					cooldown = 2.4,
+					heavy = true, -- trains Dodge [Q] out of ring or timed Parry [F] on impact!
+					jumpHeight = 14.0,
+					telegraphRadius = 10.5,
 				},
 			},
-			-- Randomized unpredictable attack patterns: sudden heavy, 1-2-3 combo, 1-2-3 into heavy, or 1-2 feint into heavy
 			patterns = {
-				{ id = "SuddenHeavy", steps = { "SpinSlash" }, maxRange = 9.8, weight = 32, usesHeavy = true },
-				{ id = "Combo123", steps = { "Combo1", "Combo2", "Combo3" }, maxRange = 7.8, weight = 36, usesHeavy = false },
-				{ id = "Combo123Heavy", steps = { "Combo1", "Combo2", "Combo3", "SpinSlash" }, maxRange = 7.8, weight = 22, usesHeavy = true },
-				{ id = "Combo12Heavy", steps = { "Combo1", "Combo2", "SpinSlash" }, maxRange = 7.8, weight = 14, usesHeavy = true },
+				{ id = "JumpSlam", steps = { "SlimeJumpSlam" }, maxRange = 16.0, weight = 52, usesHeavy = true },
+				{ id = "HopStrike", steps = { "SlimeHop" }, maxRange = 8.2, weight = 30, usesHeavy = false },
+				{ id = "HopIntoSlam", steps = { "SlimeHop", "SlimeJumpSlam" }, maxRange = 8.2, weight = 24, usesHeavy = true },
 			},
 		} :: EnemyDef,
 	},
@@ -156,7 +273,8 @@ local EnemyConfig = {
 
 -- Startup consistency assertions
 for id, def in EnemyConfig.Defs do
-	assert(def.maxHealth > 0 and def.walkSpeed > 0, "Invalid stats for enemy " .. id)
+	assert(def.maxHealth > 0 and def.walkSpeed > 0 and def.attackSpeedMult > 0, "Invalid stats for enemy " .. id)
+	assert(def.defense >= 0 and def.staggerDuration > 0, "Invalid def/stagger for enemy " .. id)
 	assert(#def.attacks > 0 and #def.patterns > 0, "Enemy must define attacks and patterns: " .. id)
 	local known: { [string]: boolean } = {}
 	for _, atk in def.attacks do

@@ -1068,7 +1068,9 @@ function QuestDialogueService.Start()
 				continue
 			end
 			local def = QuestDefs.Get(qid)
-			if def and def.targetEnemyId == enemyId then
+			local matchesEnemy = def ~= nil
+				and (def.targetEnemyId == enemyId or (def.targetEnemyId == "Thief" and enemyId == "ArmoredThief"))
+			if def and matchesEnemy then
 				entry.progress = math.min(def.requiredAmount, entry.progress + 1)
 				changed = true
 				if entry.progress >= def.requiredAmount then

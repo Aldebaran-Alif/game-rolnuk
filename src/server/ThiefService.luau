@@ -21,7 +21,7 @@ local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
 export type ThiefKillHandler = (
 	contributors: { Player },
 	enemyId: string,
-	weaponSpec: WeaponCatalog.WeaponSpec,
+	weaponSpec: WeaponCatalog.WeaponSpec?,
 	deathPos: Vector3
 ) -> ()
 
@@ -36,7 +36,8 @@ type EnemyState = "Idle" | "Alert" | "Chase" | "Attack" | "Recover" | "Hitstun" 
 
 type ThiefAgent = {
 	def: EnemyConfig.EnemyDef,
-	weaponSpec: WeaponCatalog.WeaponSpec,
+	weaponSpec: WeaponCatalog.WeaponSpec?,
+	animPrefix: string,
 	model: Model,
 	humanoid: Humanoid,
 	root: BasePart,
@@ -55,6 +56,9 @@ type ThiefAgent = {
 	attackStartedAt: number,
 	attackDir: Vector3,
 	lungeApplied: boolean,
+	jumpLaunched: boolean,
+	jumpStartPos: Vector3,
+	slamTargetPos: Vector3,
 	hitIndex: number,
 	recoverUntil: number,
 	hitstunUntil: number,
@@ -205,7 +209,80 @@ local function buildThiefModel(
 	belt.Parent = model
 	weldParts(torso, belt, CFrame.new(0, -0.78, 0))
 
-	-- Random Pilgrammed Thief weapon (Wooden Dagger, Old Sword, or Copper Sword) on animated Handle Motor6D
+	-- Armored Thief visual upgrades: iron plate cuirass, steel pauldrons, bracers, greaves, & crested iron bandit helm!
+	if def.archetype == "ArmoredThief" then
+		local ironMain = Color3.fromRGB(116, 124, 138)
+		local ironDark = Color3.fromRGB(68, 74, 86)
+		local brassTrim = Color3.fromRGB(204, 162, 72)
+
+		-- Replace soft hood silhouette with heavy Iron Bandit Helm + cheek guards + crimson crest
+		hood.Color = ironMain
+		hood.Material = Enum.Material.Metal
+		hood.Size = Vector3.new(1.52, 0.62, 1.54)
+		cowl.Color = ironDark
+		cowl.Material = Enum.Material.Metal
+
+		local helmCrest = makePart("HelmCrest", Vector3.new(0.24, 0.42, 1.38), brassTrim, Enum.Material.Metal, false)
+		helmCrest.Massless = true
+		helmCrest.Parent = model
+		weldParts(head, helmCrest, CFrame.new(0, 0.78, 0.04))
+
+		local helmVisor = makePart("HelmVisor", Vector3.new(1.50, 0.22, 0.38), ironDark, Enum.Material.Metal, false)
+		helmVisor.Massless = true
+		helmVisor.Parent = model
+		weldParts(head, helmVisor, CFrame.new(0, 0.24, -0.60))
+
+		local helmPlume = makePart("HelmPlume", Vector3.new(0.20, 0.48, 0.62), Color3.fromRGB(158, 34, 42), Enum.Material.Fabric, false)
+		helmPlume.Massless = true
+		helmPlume.Parent = model
+		weldParts(head, helmPlume, CFrame.new(0, 0.74, 0.74) * CFrame.Angles(math.rad(-26), 0, 0))
+
+		-- Steel Cuirass & Brass Buckle
+		local chestPlate = makePart("SteelCuirass", Vector3.new(2.14, 1.48, 1.18), ironMain, Enum.Material.Metal, false)
+		chestPlate.Massless = true
+		chestPlate.Parent = model
+		weldParts(torso, chestPlate, CFrame.new(0, 0.14, 0))
+
+		local chestTrim = makePart("CuirassTrim", Vector3.new(1.66, 0.22, 1.24), brassTrim, Enum.Material.Metal, false)
+		chestTrim.Massless = true
+		chestTrim.Parent = model
+		weldParts(torso, chestTrim, CFrame.new(0, 0.66, 0))
+
+		local buckle = makePart("BeltBuckle", Vector3.new(0.46, 0.38, 0.16), brassTrim, Enum.Material.Metal, false)
+		buckle.Massless = true
+		buckle.Parent = model
+		weldParts(torso, buckle, CFrame.new(0, -0.78, -0.54))
+
+		-- Shoulder Pauldrons & Forearm Bracers
+		for _, pair in { { rightArm, 1 }, { leftArm, -1 } } do
+			local armPart = pair[1] :: BasePart
+			local side = pair[2] :: number
+			local pauldron = makePart("SteelPauldron", Vector3.new(1.22, 0.68, 1.22), ironMain, Enum.Material.Metal, false)
+			pauldron.Massless = true
+			pauldron.Parent = model
+			weldParts(armPart, pauldron, CFrame.new(0.08 * side, 0.68, 0) * CFrame.Angles(0, 0, math.rad(-10 * side)))
+
+			local pRim = makePart("PauldronTrim", Vector3.new(1.26, 0.14, 1.26), brassTrim, Enum.Material.Metal, false)
+			pRim.Massless = true
+			pRim.Parent = model
+			weldParts(armPart, pRim, CFrame.new(0.08 * side, 0.36, 0))
+
+			local bracer = makePart("SteelBracer", Vector3.new(1.10, 0.66, 1.10), ironDark, Enum.Material.Metal, false)
+			bracer.Massless = true
+			bracer.Parent = model
+			weldParts(armPart, bracer, CFrame.new(0, -0.46, 0))
+		end
+
+		-- Steel Shin Greaves
+		for _, legPart in { rightLeg, leftLeg } do
+			local greave = makePart("SteelGreave", Vector3.new(1.10, 0.96, 1.12), ironDark, Enum.Material.Metal, false)
+			greave.Massless = true
+			greave.Parent = model
+			weldParts(legPart, greave, CFrame.new(0, -0.34, -0.02))
+		end
+	end
+
+	-- Pilgrammed Bandit weapon on animated Handle Motor6D
 	local built = MeleeWeaponModels.BuildInto(weaponSpec.id, model, rightArm.CFrame * CFrame.new(0, -1, 0))
 	createMotor("Handle", rightArm, built.handle, CFrame.new(0, -1, 0), CFrame.identity)
 
@@ -213,18 +290,128 @@ local function buildThiefModel(
 	hum.RigType = Enum.HumanoidRigType.R6
 	hum.MaxHealth = def.maxHealth
 	hum.Health = def.maxHealth
-	hum.WalkSpeed = weaponSpec.thiefWalkSpeed
+	hum.WalkSpeed = if def.archetype == "ArmoredThief" then def.walkSpeed else weaponSpec.thiefWalkSpeed
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	hum.Parent = model
 
 	model.PrimaryPart = hrp
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
+	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemyDefense", def.defense)
+	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("WeaponId", weaponSpec.id)
 	model:SetAttribute("WeaponName", weaponSpec.displayName)
-	model:SetAttribute("EnemyDisplayName", def.displayName .. " (" .. weaponSpec.shortLabel .. ")")
+	local nameSuffix = if def.defense > 0
+		then string.format(" (%s • DEF %d)", weaponSpec.shortLabel, def.defense)
+		else (" (" .. weaponSpec.shortLabel .. ")")
+	model:SetAttribute("EnemyDisplayName", def.displayName .. nameSuffix)
 	model:SetAttribute("EnemyState", "Idle")
 	model:SetAttribute("EnemyAnim", "Thief_Idle")
+	model:SetAttribute("EnemyAnimSpeed", 1)
+	model:SetAttribute("EnemyAnimLoop", true)
+	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
+	model:SetAttribute("EnemyTelegraph", "")
+	model:SetAttribute("EnemyTelegraphT", 0)
+
+	model.Parent = getEnemiesFolder()
+	pcall(function()
+		hrp:SetNetworkOwner(nil)
+	end)
+
+	return model, hum, hrp
+end
+
+-- Build a stylized Pilgrammed Prairie Slime rig (translucent emerald blocky cube + dark gelatinous core + expressive eyes!)
+local function buildSlimeModel(
+	def: EnemyConfig.EnemyDef,
+	spawnPos: Vector3,
+	yawDeg: number
+): (Model, Humanoid, BasePart)
+	local model = Instance.new("Model")
+	model.Name = def.displayName
+
+	local gelCol = Color3.fromRGB(86, 208, 82)
+	local coreCol = Color3.fromRGB(36, 118, 42)
+	local eyeCol = Color3.fromRGB(16, 20, 18)
+
+	local hrp = makePart("HumanoidRootPart", Vector3.new(3.2, 2.6, 3.2), gelCol, Enum.Material.SmoothPlastic, false)
+	hrp.Transparency = 1
+	hrp.Parent = model
+
+	-- Outer translucent slime cube driven by RootJoint Motor6D
+	local torso = makePart("Torso", Vector3.new(3.4, 2.7, 3.4), gelCol, Enum.Material.SmoothPlastic, true)
+	torso.Transparency = 0.28
+	torso.Reflectance = 0.14
+	torso.Parent = model
+
+	-- Invisible lightweight Head part anchored on top of slime for Overhead Nameplate + Neck Motor6D
+	local head = makePart("Head", Vector3.new(1.2, 0.8, 1.2), gelCol, Enum.Material.SmoothPlastic, false)
+	head.Transparency = 1
+	head.Massless = true
+	head.Parent = model
+
+	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	hrp.CFrame = baseCF
+	torso.CFrame = baseCF
+	head.CFrame = baseCF * CFrame.new(0, 1.5, 0)
+
+	createMotor("RootJoint", hrp, torso, R6_ROOT, R6_ROOT)
+	createMotor("Neck", torso, head, CFrame.new(0, 1.35, 0) * R6_ROOT, CFrame.new(0, -0.35, 0) * R6_ROOT)
+
+	-- Inner dense emerald slime nucleus + floating grass/pebble bits inside the jelly!
+	local core = makePart("SlimeCore", Vector3.new(2.0, 1.55, 2.0), coreCol, Enum.Material.SmoothPlastic, false)
+	core.Transparency = 0.12
+	core.Massless = true
+	core.Parent = model
+	weldParts(torso, core, CFrame.new(0, -0.15, 0.05))
+
+	local speckA = makePart("GrassSpeckA", Vector3.new(0.45, 0.24, 0.35), Color3.fromRGB(142, 232, 92), Enum.Material.Grass, false)
+	speckA.Massless = true
+	speckA.Parent = model
+	weldParts(torso, speckA, CFrame.new(0.85, 0.45, 0.65) * CFrame.Angles(0.3, 0.6, 0.2))
+
+	local speckB = makePart("PebbleSpeckB", Vector3.new(0.36, 0.32, 0.36), Color3.fromRGB(118, 122, 114), Enum.Material.Slate, false)
+	speckB.Massless = true
+	speckB.Parent = model
+	weldParts(torso, speckB, CFrame.new(-0.92, -0.42, -0.55) * CFrame.Angles(0.4, 0.2, 0.7))
+
+	-- Glossy Pilgrammed eyes + grumpy/mischievous mouth on the front face
+	for _, ex in { -0.56, 0.56 } do
+		local eye = makePart("SlimeEye", Vector3.new(0.38, 0.44, 0.16), eyeCol, Enum.Material.SmoothPlastic, false)
+		eye.Massless = true
+		eye.Parent = model
+		weldParts(torso, eye, CFrame.new(ex, 0.26, -1.68))
+
+		local shine = makePart("EyeShine", Vector3.new(0.12, 0.12, 0.06), Color3.new(1, 1, 1), Enum.Material.Neon, false)
+		shine.Massless = true
+		shine.Parent = model
+		weldParts(torso, shine, CFrame.new(ex - 0.08, 0.38, -1.76))
+	end
+
+	local mouth = makePart("SlimeMouth", Vector3.new(0.62, 0.14, 0.12), eyeCol, Enum.Material.SmoothPlastic, false)
+	mouth.Massless = true
+	mouth.Parent = model
+	weldParts(torso, mouth, CFrame.new(0, -0.28, -1.68))
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.HipHeight = 0.2
+	hum.MaxHealth = def.maxHealth
+	hum.Health = def.maxHealth
+	hum.WalkSpeed = def.walkSpeed
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.Parent = model
+
+	model.PrimaryPart = hrp
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model:SetAttribute("EnemyId", def.id)
+	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemyDefense", def.defense)
+	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyDisplayName", def.displayName)
+	model:SetAttribute("EnemyState", "Idle")
+	model:SetAttribute("EnemyAnim", "Slime_Idle")
 	model:SetAttribute("EnemyAnimSpeed", 1)
 	model:SetAttribute("EnemyAnimLoop", true)
 	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
@@ -373,6 +560,9 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 	agent.activeAttack = atk
 	agent.attackStartedAt = now
 	agent.lungeApplied = false
+	agent.jumpLaunched = false
+	agent.jumpStartPos = agent.root.Position
+	agent.slamTargetPos = agent.root.Position
 	agent.hitIndex = 0
 	if atk.heavy then
 		agent.heavyCooldownUntil = now + atk.duration + agent.def.heavyCooldown
@@ -383,21 +573,41 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 		if flatDir.Magnitude > 1e-4 then
 			agent.attackDir = flatDir.Unit
 		end
+		if atk.jumpHeight then
+			local clampDist = math.min(flatDir.Magnitude, atk.range)
+			local targetXZ = agent.root.Position + agent.attackDir * clampDist
+			local gy = PrairieTerrainBuilder.SampleWalkableGround(targetXZ.X, targetXZ.Z) or (targetRoot.Position.Y - 3.0)
+			agent.slamTargetPos = Vector3.new(targetXZ.X, gy + 1.5, targetXZ.Z)
+		end
 	else
 		agent.attackDir = agent.root.CFrame.LookVector
 	end
 	faceFlat(agent.root, agent.attackDir)
 
-	local spd = math.max(0.5, agent.weaponSpec.speedMult)
+	local wSpd = if agent.weaponSpec then agent.weaponSpec.speedMult else 1.0
+	local spd = math.max(0.5, wSpd * agent.def.attackSpeedMult)
 	setEnemyState(agent, "Attack")
+	if atk.telegraphRadius then
+		agent.model:SetAttribute("EnemyTelegraphPos", agent.slamTargetPos)
+		agent.model:SetAttribute("EnemyTelegraphRadius", atk.telegraphRadius)
+		agent.model:SetAttribute("EnemyTelegraphDur", atk.hitTime)
+	end
 	agent.model:SetAttribute("EnemyTelegraph", atk.id)
 	agent.model:SetAttribute("EnemyTelegraphT", workspace:GetServerTimeNow())
-	setEnemyAnim(agent.model, "Thief_" .. atk.id, spd, false)
+	setEnemyAnim(agent.model, agent.animPrefix .. atk.id, spd, false)
 	return true
 end
 
-local function scaleAttackByWeapon(atk: EnemyConfig.AttackDef, spec: WeaponCatalog.WeaponSpec): EnemyConfig.AttackDef
-	local spd = spec.speedMult
+local function scaleAttackByDef(
+	atk: EnemyConfig.AttackDef,
+	def: EnemyConfig.EnemyDef,
+	spec: WeaponCatalog.WeaponSpec?
+): EnemyConfig.AttackDef
+	local wSpd = if spec then spec.speedMult else 1.0
+	local spd = math.max(0.5, wSpd * def.attackSpeedMult)
+	local dmgMult = if spec then spec.damageMult else 1.0
+	local reachMult = if spec then spec.reachMult else 1.0
+	local kbMult = if spec then spec.knockbackMult else 1.0
 	local scaledTimes: { number }? = nil
 	if atk.hitTimes then
 		local t: { number } = table.create(#atk.hitTimes)
@@ -410,14 +620,14 @@ local function scaleAttackByWeapon(atk: EnemyConfig.AttackDef, spec: WeaponCatal
 	if atk.hitDamages then
 		local d: { number } = table.create(#atk.hitDamages)
 		for idx, val in atk.hitDamages do
-			d[idx] = math.max(1, math.floor(val * spec.damageMult + 0.5))
+			d[idx] = math.max(1, math.floor(val * dmgMult + 0.5))
 		end
 		scaledDmgs = d
 	end
 	return {
 		id = atk.id,
-		range = atk.range * math.max(0.85, spec.reachMult),
-		reach = atk.reach * spec.reachMult,
+		range = atk.range * math.max(0.85, reachMult),
+		reach = atk.reach * reachMult,
 		halfAngleDeg = atk.halfAngleDeg,
 		heightTol = atk.heightTol,
 		windup = atk.windup / spd,
@@ -425,11 +635,13 @@ local function scaleAttackByWeapon(atk: EnemyConfig.AttackDef, spec: WeaponCatal
 		hitTimes = scaledTimes,
 		hitDamages = scaledDmgs,
 		duration = atk.duration / spd,
-		damage = math.max(1, math.floor(atk.damage * spec.damageMult + 0.5)),
-		knockback = atk.knockback * spec.knockbackMult,
+		damage = math.max(1, math.floor(atk.damage * dmgMult + 0.5)),
+		knockback = atk.knockback * kbMult,
 		lungeSpeed = atk.lungeSpeed,
 		cooldown = atk.cooldown,
 		heavy = atk.heavy,
+		jumpHeight = atk.jumpHeight,
+		telegraphRadius = atk.telegraphRadius,
 	}
 end
 
@@ -456,13 +668,40 @@ local function isClearOfObstacles(pos: Vector3): boolean
 	return true
 end
 
-local function pickRandomMeadowPosition(): (Vector3, number)
+local function pickWeaponForEnemy(def: EnemyConfig.EnemyDef): WeaponCatalog.WeaponSpec?
+	if def.archetype == "Slime" then
+		return nil
+	end
+	if def.weaponPool and #def.weaponPool > 0 then
+		local total = 0
+		for _, wid in def.weaponPool do
+			local spec = WeaponCatalog.Get(wid)
+			if spec then
+				total += math.max(1, spec.dropWeight)
+			end
+		end
+		local roll = rng:NextNumber() * math.max(1, total)
+		for _, wid in def.weaponPool do
+			local spec = WeaponCatalog.Get(wid)
+			if spec then
+				roll -= math.max(1, spec.dropWeight)
+				if roll <= 0 then
+					return spec
+				end
+			end
+		end
+	end
+	return WeaponCatalog.PickRandomThiefWeapon(rng)
+end
+
+local function pickRandomMeadowPosition(minXOverride: number?): (Vector3, number)
 	local b = WorldZones.BanditSpawnBounds
+	local minX = if minXOverride then math.max(b.minX, minXOverride) else b.minX
 	local mirrorPos = WorldZones.Mirrors.bandit_overlook_mirror.interactPos
 	local watchtowerPos = Vector3.new(152, 12, -86)
 	local southCampPos = Vector3.new(198, 12, 166)
 	for _ = 1, 48 do
-		local x = rng:NextNumber(b.minX, b.maxX)
+		local x = rng:NextNumber(minX, b.maxX)
 		local z = rng:NextNumber(b.minZ, b.maxZ)
 		local gy = PrairieTerrainBuilder.SampleWalkableGround(x, z)
 		if gy and gy >= 3.5 and gy <= 16.5 then
@@ -484,8 +723,9 @@ local function pickRandomMeadowPosition(): (Vector3, number)
 			end
 		end
 	end
-	local fallbackY = PrairieTerrainBuilder.SampleWalkableGround(112, 4) or 4.0
-	return Vector3.new(112 + rng:NextNumber(-8, 8), fallbackY + 3.0, 4 + rng:NextNumber(-8, 8)), rng:NextNumber(0, 360)
+	local fallbackX = math.max(112, minX + 10)
+	local fallbackY = PrairieTerrainBuilder.SampleWalkableGround(fallbackX, 4) or 4.0
+	return Vector3.new(fallbackX + rng:NextNumber(-8, 8), fallbackY + 3.0, 4 + rng:NextNumber(-8, 8)), rng:NextNumber(0, 360)
 end
 
 local function buildTrainingDummy(pos: Vector3, index: number)
@@ -560,18 +800,25 @@ local function buildTrainingDummy(pos: Vector3, index: number)
 	end)
 end
 
-local function spawnThief(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: number)
-	local weaponSpec = WeaponCatalog.PickRandomThiefWeapon(rng)
-	local model, hum, root = buildThiefModel(def, weaponSpec, homePos, homeYaw)
+local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: number)
+	local weaponSpec = pickWeaponForEnemy(def)
+	local model: Model, hum: Humanoid, root: BasePart
+	if def.archetype == "Slime" then
+		model, hum, root = buildSlimeModel(def, homePos, homeYaw)
+	else
+		model, hum, root = buildThiefModel(def, weaponSpec :: WeaponCatalog.WeaponSpec, homePos, homeYaw)
+	end
 
 	local byId: { [string]: EnemyConfig.AttackDef } = {}
 	for _, atk in def.attacks do
-		byId[atk.id] = scaleAttackByWeapon(atk, weaponSpec)
+		byId[atk.id] = scaleAttackByDef(atk, def, weaponSpec)
 	end
 
+	local animPrefix = if def.archetype == "Slime" then "Slime_" else "Thief_"
 	local agent: ThiefAgent = {
 		def = def,
 		weaponSpec = weaponSpec,
+		animPrefix = animPrefix,
 		model = model,
 		humanoid = hum,
 		root = root,
@@ -590,6 +837,9 @@ local function spawnThief(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		attackStartedAt = 0,
 		attackDir = Vector3.new(0, 0, -1),
 		lungeApplied = false,
+		jumpLaunched = false,
+		jumpStartPos = homePos,
+		slamTargetPos = homePos,
 		hitIndex = 0,
 		recoverUntil = 0,
 		hitstunUntil = 0,
@@ -634,8 +884,9 @@ local function spawnThief(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 			if model.Parent then
 				model:Destroy()
 			end
-			local newPos, newYaw = pickRandomMeadowPosition()
-			spawnThief(def, newPos, newYaw)
+			local minX = if def.archetype == "ArmoredThief" then 118 elseif def.archetype == "Slime" then 96 else nil
+			local newPos, newYaw = pickRandomMeadowPosition(minX)
+			spawnEnemy(def, newPos, newYaw)
 		end)
 	end)
 
@@ -664,29 +915,29 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		end
 	end
 
-	-- Staggered state (triggered when player lands a timed Parry!): interrupts attacks & locks AI for punish window
+	-- Staggered state (triggered when player lands a timed Parry!): crisp balanced punish window
 	if agent.state == "Staggered" then
 		if now >= agent.staggerUntil then
 			hum.AutoRotate = true
-			agent.recoverUntil = now + 0.25
-			agent.comboCooldownUntil = now + 0.55
+			agent.recoverUntil = now + 0.16
+			agent.comboCooldownUntil = now + 0.30
 			setEnemyState(agent, "Recover")
-			setEnemyAnim(agent.model, "Thief_Idle", 1, true)
+			setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
 		end
 		return
 	end
 
-	-- Hitstun state (brief micro-stun on incoming hits: locks movement & cancels current attack for ~280-420ms, NOT full stagger!)
+	-- Hitstun state (brief micro-stun on Last Hit / Heavy Attack ONLY!)
 	if agent.state == "Hitstun" then
 		if now >= agent.hitstunUntil then
 			hum.AutoRotate = true
 			agent.nextMoveCmdAt = 0
 			if agent.target and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
 				setEnemyState(agent, "Chase")
-				setEnemyAnim(agent.model, "Thief_Run", 1, true)
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 			else
 				setEnemyState(agent, "Idle")
-				setEnemyAnim(agent.model, "Thief_Idle", 1, true)
+				setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
 			end
 		end
 		return
@@ -697,8 +948,8 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		local atk = agent.activeAttack
 		local elapsed = now - agent.attackStartedAt
 
-		-- Track target during first 60% of windup, then lock aim so sideways/roll dodging works fairly!
-		if elapsed < atk.windup * 0.6 and targetRoot then
+		-- Track target during first 55% of windup, then lock aim (and slam landing ring!) so dodging works fairly
+		if elapsed < atk.windup * 0.55 and targetRoot and not atk.jumpHeight then
 			local diff = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
 			if diff.Magnitude > 1e-4 then
 				agent.attackDir = diff.Unit
@@ -706,15 +957,27 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		end
 		faceFlat(root, agent.attackDir)
 
-		-- Brief lunge forward right as the strike begins
-		if not agent.lungeApplied and elapsed >= math.max(0, atk.windup - 0.04) then
+		-- Parabolic air jump arc for Prairie Slime Jump Slam (windup -> hitTime!)
+		if atk.jumpHeight and elapsed >= atk.windup and elapsed <= atk.hitTime then
+			if not agent.jumpLaunched then
+				agent.jumpLaunched = true
+				agent.jumpStartPos = root.Position
+			end
+			local airSpan = math.max(0.08, atk.hitTime - atk.windup)
+			local u = math.clamp((elapsed - atk.windup) / airSpan, 0, 1)
+			local flatPos = agent.jumpStartPos:Lerp(agent.slamTargetPos, u)
+			local arcY = 4 * atk.jumpHeight * u * (1 - u)
+			local targetPos = Vector3.new(flatPos.X, flatPos.Y + arcY, flatPos.Z)
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = CFrame.lookAt(targetPos, targetPos + agent.attackDir)
+		elseif not agent.lungeApplied and elapsed >= math.max(0, atk.windup - 0.04) then
 			agent.lungeApplied = true
 			if atk.lungeSpeed > 0 then
 				root.AssemblyLinearVelocity = agent.attackDir * atk.lungeSpeed + Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
 			end
 		end
 
-		-- Authoritative server hitbox query (supports single strike or multi-hit cyclone spin ticks)
+		-- Authoritative server hitbox query (supports single strike, Slime Jump Slam AoE, or multi-hit spin ticks)
 		local hitTimes = atk.hitTimes
 		local hitDamages = atk.hitDamages
 		local totalHits = if hitTimes then #hitTimes else 1
@@ -727,6 +990,11 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			agent.hitIndex = nextIdx
 			if nextIdx == 1 then
 				agent.model:SetAttribute("EnemyTelegraph", "")
+				if atk.jumpHeight then
+					root.CFrame = CFrame.lookAt(agent.slamTargetPos, agent.slamTargetPos + agent.attackDir)
+					root.AssemblyLinearVelocity = Vector3.zero
+					combatFeedback:FireAllClients("SlimeSlam", agent.model, nil, math.floor((atk.telegraphRadius or atk.reach) * 10 + 0.5))
+				end
 			end
 			local isFinalTick = (nextIdx == totalHits)
 			local tickDmg = if hitDamages and hitDamages[nextIdx] then hitDamages[nextIdx] else atk.damage
@@ -776,11 +1044,11 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			agent.activeAttack = nil
 			hum.AutoRotate = true
 			releaseToken(agent)
-			local postRecover = if atk.heavy then 0.42 else 0.30
+			local postRecover = if atk.heavy then 0.30 else 0.20
 			agent.recoverUntil = now + postRecover
-			agent.comboCooldownUntil = now + postRecover + rng:NextNumber(0.35, 0.75)
+			agent.comboCooldownUntil = now + postRecover + rng:NextNumber(0.22, 0.48)
 			setEnemyState(agent, "Recover")
-			setEnemyAnim(agent.model, "Thief_Idle", 1, true)
+			setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
 		end
 		return
 	end
@@ -795,10 +1063,10 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		if now >= agent.recoverUntil then
 			if agent.target then
 				setEnemyState(agent, "Chase")
-				setEnemyAnim(agent.model, "Thief_Run", 1, true)
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 			else
 				setEnemyState(agent, "Return")
-				setEnemyAnim(agent.model, "Thief_Run", 0.9, true)
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 0.9, true)
 			end
 		end
 		return
@@ -808,13 +1076,13 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		if targetRoot then
 			faceFlat(root, targetRoot.Position - root.Position)
 		end
-		if now - agent.stateEnteredAt >= 0.35 then
+		if now - agent.stateEnteredAt >= 0.24 then
 			if agent.target then
 				setEnemyState(agent, "Chase")
-				setEnemyAnim(agent.model, "Thief_Run", 1, true)
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 			else
 				setEnemyState(agent, "Idle")
-				setEnemyAnim(agent.model, "Thief_Idle", 1, true)
+				setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
 			end
 		end
 		return
@@ -828,7 +1096,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			table.clear(agent.contributors)
 			faceFlat(root, CFrame.Angles(0, math.rad(agent.homeYaw), 0).LookVector)
 			setEnemyState(agent, "Idle")
-			setEnemyAnim(agent.model, "Thief_Idle", 1, true)
+			setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
 			return
 		end
 		if now >= agent.nextMoveCmdAt then
@@ -840,7 +1108,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		if nearP and nearD <= agent.def.aggroRange * 0.75 then
 			agent.target = nearP
 			setEnemyState(agent, "Chase")
-			setEnemyAnim(agent.model, "Thief_Run", 1, true)
+			setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 		end
 		return
 	end
@@ -850,7 +1118,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		if nearP then
 			agent.target = nearP
 			setEnemyState(agent, "Alert")
-			setEnemyAnim(agent.model, "Thief_Idle", 1.15, true)
+			setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1.15, true)
 			return
 		end
 		-- Gentle random patrol across Great Prairie hills (elevation-aware, never walks into Safe Zone or water!)
@@ -878,7 +1146,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			releaseToken(agent)
 			agent.target = nil
 			setEnemyState(agent, "Return")
-			setEnemyAnim(agent.model, "Thief_Run", 0.9, true)
+			setEnemyAnim(agent.model, agent.animPrefix .. "Run", 0.9, true)
 			return
 		end
 
@@ -937,8 +1205,8 @@ function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos
 
 			agent.staggerUntil = now + math.max(0.5, duration)
 			setEnemyState(agent, "Staggered")
-			-- Played at 0.5x speed per Hit Reactions Stagger and Hit-Stop.md (reads as heavy dazed stagger)
-			setEnemyAnim(agent.model, "Thief_Stagger", 0.5, true)
+			-- Played at 0.55x speed for crisp dazed stagger feedback
+			setEnemyAnim(agent.model, agent.animPrefix .. "Stagger", 0.55, true)
 			combatFeedback:FireAllClients("Stagger", agent.model, nil, math.floor(duration * 10 + 0.5))
 			return
 		end
@@ -987,7 +1255,7 @@ local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boole
 	agent.hitstunUntil = math.max(agent.hitstunUntil, now + dur)
 
 	setEnemyState(agent, "Hitstun")
-	setEnemyAnim(agent.model, "Thief_HitFlinch", 0.95, false)
+	setEnemyAnim(agent.model, agent.animPrefix .. "HitFlinch", 1.0, false)
 end
 
 function ThiefService.Start()
@@ -1007,7 +1275,7 @@ function ThiefService.Start()
 			agent.contributors[attacker] = (agent.contributors[attacker] or 0) + amount
 		end
 		if allowHitstun == false then
-			-- Fast light hits (e.g. Wooden Dagger M1 step 1/2) wake & aggro idle/returning Thief without interrupting attacks
+			-- Normal M1 step 1/2 hits wake & aggro idle/returning enemy without interrupting active attacks!
 			if attacker and not agent.target then
 				local char = attacker.Character
 				local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
@@ -1015,7 +1283,7 @@ function ThiefService.Start()
 					agent.target = attacker
 					if agent.state == "Idle" or agent.state == "Return" then
 						setEnemyState(agent, "Chase")
-						setEnemyAnim(agent.model, "Thief_Run", 1, true)
+						setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 					end
 				end
 			end
@@ -1043,11 +1311,27 @@ function ThiefService.Start()
 		buildTrainingDummy(pos, idx)
 	end
 
+	-- Spawn balanced Prairie ecosystem: Regular Thieves, Armored Thieves, & Prairie Slimes!
+	local pop = EnemyConfig.PrairiePopulation
 	local thiefDef = EnemyConfig.Defs.Thief
 	if thiefDef then
-		for _ = 1, WorldZones.BanditSpawnBounds.maxActiveThieves do
-			local pos, yaw = pickRandomMeadowPosition()
-			spawnThief(thiefDef, pos, yaw)
+		for _ = 1, pop.Thief do
+			local pos, yaw = pickRandomMeadowPosition(nil)
+			spawnEnemy(thiefDef, pos, yaw)
+		end
+	end
+	local armoredDef = EnemyConfig.Defs.ArmoredThief
+	if armoredDef then
+		for _ = 1, pop.ArmoredThief do
+			local pos, yaw = pickRandomMeadowPosition(118)
+			spawnEnemy(armoredDef, pos, yaw)
+		end
+	end
+	local slimeDef = EnemyConfig.Defs.PrairieSlime
+	if slimeDef then
+		for _ = 1, pop.PrairieSlime do
+			local pos, yaw = pickRandomMeadowPosition(96)
+			spawnEnemy(slimeDef, pos, yaw)
 		end
 	end
 

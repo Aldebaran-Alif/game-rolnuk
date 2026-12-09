@@ -55,8 +55,8 @@ WeaponCatalog.Defs = {
 		knockbackMult = 1.0,
 		dropWeight = 36,
 		dropChance = 0.28,
-		thiefWalkSpeed = 14.0,
-		hitstunOnLight = true,
+		thiefWalkSpeed = 14.5,
+		hitstunOnLight = false,
 	},
 	WoodenDagger = {
 		id = "WoodenDagger",
@@ -101,8 +101,8 @@ WeaponCatalog.Defs = {
 		knockbackMult = 1.25,
 		dropWeight = 26,
 		dropChance = 0.26,
-		thiefWalkSpeed = 13.0,
-		hitstunOnLight = true,
+		thiefWalkSpeed = 13.5,
+		hitstunOnLight = false,
 	},
 	MagicBranch = {
 		id = "MagicBranch",
@@ -125,7 +125,7 @@ WeaponCatalog.Defs = {
 		dropWeight = 0,
 		dropChance = 0,
 		thiefWalkSpeed = 14.0,
-		hitstunOnLight = true,
+		hitstunOnLight = false,
 	},
 	HealthPotion = {
 		id = "HealthPotion",

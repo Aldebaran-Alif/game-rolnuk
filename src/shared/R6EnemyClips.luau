@@ -182,27 +182,25 @@ local function createThiefIdle(): KeyframeSequence
 	end)
 end
 
--- ================================================================ 2. Thief_Run (32f looped, agile chase carrying blade level)
+-- ================================================================ 2. Thief_Run (28f looped, steady agile chase carrying blade level)
 local function createThiefRun(): KeyframeSequence
-	local PERIOD = 32
+	local PERIOD = 28
+	local LEAN = -11
 	return buildBaked("Thief_Run", true, Enum.AnimationPriority.Movement, PERIOD, function(f: number): FramePose
 		local theta = TWO_PI * (f / PERIOD)
 		local thetaWrist = TWO_PI * ((f - 3) / PERIOD)
 		local s = math.sin(theta)
 		local sw = math.sin(thetaWrist)
-		local bob = -0.18 + 0.14 * math.cos(2 * theta)
-		local pitch = -20 + 2 * math.cos(2 * theta)
-		local yaw = 14 * s
-		local roll = math.sin(math.rad(pitch)) * yaw * 0.7
+		local bob = -0.09 + 0.08 * math.cos(2 * theta)
 		return {
-			Torso = { pitch, yaw, roll, 0, bob, -0.08 },
-			Head = { 16, -yaw * 0.7, -roll * 0.5 },
-			["Right Arm"] = { -16 - pitch + 14 * s, 8, 20 + 4 * s },
-			["Left Arm"] = { 46 * s - pitch, 0, -14 },
-			["Right Leg"] = { 48 * s - pitch, -yaw * 0.4, 3 },
-			["Left Leg"] = { -48 * s - pitch, -yaw * 0.4, -3 },
+			Torso = { LEAN, 0, 0, 0, bob, -0.05 },
+			Head = { 9.5, 0, 0 },
+			["Right Arm"] = { -14 - LEAN + 10 * s, 8, 20 + 3 * s },
+			["Left Arm"] = { 48 * s - LEAN, 0, -10 },
+			["Right Leg"] = { 48 * s - LEAN, 0, 2.5 },
+			["Left Leg"] = { -48 * s - LEAN, 0, -2.5 },
 			-- Level forward-trailing blade angle while running (clear of floor)
-			Handle = { -12 + 8 * sw, 18 + 6 * sw, -4 },
+			Handle = { -12 + 7 * sw, 18 + 5 * sw, -4 },
 		}
 	end)
 end
@@ -539,6 +537,105 @@ local function createThiefHitFlinch(): KeyframeSequence
 	end)
 end
 
+-- ================================================================ 9. Slime Animations (60 FPS bouncy Pilgrammed Prairie Slime)
+local function createSlimeIdle(): KeyframeSequence
+	local PERIOD = 72
+	return buildBaked("Slime_Idle", true, Enum.AnimationPriority.Idle, PERIOD, function(f: number): FramePose
+		local w = math.sin(TWO_PI * (f / PERIOD))
+		local w2 = math.sin(TWO_PI * ((f - 6) / PERIOD))
+		return {
+			Torso = { -2.5 * w, 0, 2.0 * w2, 0, -0.14 * w, 0 },
+			Head = { 2.0 * w, 0, 0, 0, -0.08 * w, 0 },
+		}
+	end)
+end
+
+local function createSlimeRun(): KeyframeSequence
+	local PERIOD = 28
+	return buildBaked("Slime_Run", true, Enum.AnimationPriority.Movement, PERIOD, function(f: number): FramePose
+		local u = f / PERIOD
+		local hop = math.max(0, math.sin(math.pi * u))
+		local squash = if u < 0.18 then -0.35 * math.sin(math.pi * (u / 0.18)) else 0
+		local py = 1.05 * (hop ^ 0.85) + squash
+		local pitch = -14 * math.sin(TWO_PI * u)
+		return {
+			Torso = { pitch, 0, 0, 0, py, -0.12 * hop },
+			Head = { -pitch * 0.4, 0, 0, 0, py * 0.12, 0 },
+		}
+	end)
+end
+
+-- Slime_SlimeHop (47f = 0.783s, windup 0.34s = f20, hit 0.44s = f26)
+local function createSlimeHop(): KeyframeSequence
+	local TOTAL = 47
+	local xs = { 0, 12, 20, 26, 33, 47 }
+	local es: { EaseName } = { "quad_out", "sine_inout", "cubic_in", "cubic_out", "sine_inout" }
+	local tPitch = { 0, 14, 18, -22, -8, 0 }
+	local tPy = { 0, -0.52, -0.62, 0.95, -0.30, 0 }
+	local tPz = { 0, 0.35, 0.42, -0.75, -0.20, 0 }
+	return buildBaked("Slime_SlimeHop", false, Enum.AnimationPriority.Action, TOTAL, function(f: number): FramePose
+		local pitch = evalEased(xs, tPitch, es, f)
+		return {
+			Torso = { pitch, 0, 0, 0, evalEased(xs, tPy, es, f), evalEased(xs, tPz, es, f) },
+			Head = { -pitch * 0.35, 0, 0 },
+		}
+	end)
+end
+
+-- Slime_SlimeJumpSlam (97f = 1.617s, windup 0.65s = f39, hit/slam 1.08s = f65)
+-- Deep crouching coil -> soaring apex tilt -> devastating flat slam impact -> elastic jelly rebound!
+local function createSlimeJumpSlam(): KeyframeSequence
+	local TOTAL = 97
+	local xs = { 0, 14, 39, 52, 62, 65, 72, 82, 97 }
+	local es: { EaseName } = {
+		"quad_out",
+		"sine_inout", -- taut crouch windup synced with yellow ground telegraph!
+		"quad_out",   -- launch up
+		"sine_inout", -- apex lean forward
+		"cubic_in",   -- plummet!
+		"quad_out",   -- flat splat impact!
+		"cubic_out",  -- bouncy elastic rebound
+		"sine_inout", -- settle
+	}
+	local tPitch = { 0, 12, 20, -24, -36, 10, -8, 4, 0 }
+	local tPy = { 0, -0.68, -0.82, 0.55, 0.20, -0.92, 0.24, -0.18, 0 }
+	local tPz = { 0, 0.22, 0.30, -0.25, -0.35, -0.10, 0.05, 0, 0 }
+	return buildBaked("Slime_SlimeJumpSlam", false, Enum.AnimationPriority.Action, TOTAL, function(f: number): FramePose
+		local pitch = evalEased(xs, tPitch, es, f)
+		return {
+			Torso = { pitch, 0, 0, 0, evalEased(xs, tPy, es, f), evalEased(xs, tPz, es, f) },
+			Head = { -pitch * 0.3, 0, 0 },
+		}
+	end)
+end
+
+local function createSlimeStagger(): KeyframeSequence
+	local PERIOD = 48
+	return buildBaked("Slime_Stagger", true, Enum.AnimationPriority.Action3, PERIOD, function(f: number): FramePose
+		local theta = TWO_PI * (f / PERIOD)
+		local wobble = math.sin(theta)
+		return {
+			Torso = { 16 + 5 * math.cos(2 * theta), 14 * wobble, 18 * wobble, 0, -0.62 + 0.06 * math.cos(2 * theta), 0.18 },
+			Head = { -14, -12 * wobble, -12 * wobble },
+		}
+	end)
+end
+
+local function createSlimeHitFlinch(): KeyframeSequence
+	local TOTAL = 16
+	local xs = { 0, 3, 8, 16 }
+	local es: { EaseName } = { "quad_out", "cubic_out", "sine_inout" }
+	local tPitch = { 0, 22, 10, 0 }
+	local tPy = { 0, -0.42, -0.16, 0 }
+	local tPz = { 0, 0.32, 0.12, 0 }
+	return buildBaked("Slime_HitFlinch", false, Enum.AnimationPriority.Action2, TOTAL, function(f: number): FramePose
+		return {
+			Torso = { evalEased(xs, tPitch, es, f), 0, 0, 0, evalEased(xs, tPy, es, f), evalEased(xs, tPz, es, f) },
+			Head = { -evalEased(xs, tPitch, es, f) * 0.5, 0, 0 },
+		}
+	end)
+end
+
 export type EnemyClipName =
 	"Thief_Idle"
 	| "Thief_Run"
@@ -548,6 +645,12 @@ export type EnemyClipName =
 	| "Thief_SpinSlash"
 	| "Thief_Stagger"
 	| "Thief_HitFlinch"
+	| "Slime_Idle"
+	| "Slime_Run"
+	| "Slime_SlimeHop"
+	| "Slime_SlimeJumpSlam"
+	| "Slime_Stagger"
+	| "Slime_HitFlinch"
 
 local R6EnemyClips = {}
 local cache: { [EnemyClipName]: KeyframeSequence } = {}
@@ -583,8 +686,20 @@ function R6EnemyClips.Get(name: EnemyClipName): KeyframeSequence
 		ks = createSpinSlash()
 	elseif name == "Thief_Stagger" then
 		ks = createThiefStagger()
-	else
+	elseif name == "Thief_HitFlinch" then
 		ks = createThiefHitFlinch()
+	elseif name == "Slime_Idle" then
+		ks = createSlimeIdle()
+	elseif name == "Slime_Run" then
+		ks = createSlimeRun()
+	elseif name == "Slime_SlimeHop" then
+		ks = createSlimeHop()
+	elseif name == "Slime_SlimeJumpSlam" then
+		ks = createSlimeJumpSlam()
+	elseif name == "Slime_Stagger" then
+		ks = createSlimeStagger()
+	else
+		ks = createSlimeHitFlinch()
 	end
 	ks.Parent = getFolder()
 	cache[name] = ks
@@ -600,6 +715,12 @@ function R6EnemyClips.PreloadAll()
 	R6EnemyClips.Get("Thief_SpinSlash")
 	R6EnemyClips.Get("Thief_Stagger")
 	R6EnemyClips.Get("Thief_HitFlinch")
+	R6EnemyClips.Get("Slime_Idle")
+	R6EnemyClips.Get("Slime_Run")
+	R6EnemyClips.Get("Slime_SlimeHop")
+	R6EnemyClips.Get("Slime_SlimeJumpSlam")
+	R6EnemyClips.Get("Slime_Stagger")
+	R6EnemyClips.Get("Slime_HitFlinch")
 end
 
 return R6EnemyClips

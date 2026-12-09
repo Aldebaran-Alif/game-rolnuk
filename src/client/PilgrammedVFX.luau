@@ -2077,4 +2077,177 @@ function PilgrammedVFX.AttachEatingApple(character: Model, useLeftHand: boolean,
 	}
 end
 
+-- ================================================================ Enemy Ground Telegraph Ring (Dodge Q / Parry F Cue)
+function PilgrammedVFX.PlayGroundTelegraphRing(
+	pos: Vector3,
+	radius: number,
+	duration: number,
+	accentColor: Color3?
+): () -> ()
+	local q = getQualityAt(pos, true)
+	if q <= 0 then
+		return function() end
+	end
+
+	-- Snap cleanly onto terrain/floor surface
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local filter: { Instance } = { getContainer() }
+	local enemiesF = workspace:FindFirstChild("Enemies")
+	if enemiesF then
+		table.insert(filter, enemiesF)
+	end
+	rp.FilterDescendantsInstances = filter
+	local hit = workspace:Raycast(pos + Vector3.new(0, 8, 0), Vector3.new(0, -28, 0), rp)
+	local groundPos = if hit then (hit.Position + Vector3.new(0, 0.08, 0)) else (pos + Vector3.new(0, 0.08, 0))
+
+	local col = accentColor or Color3.fromRGB(255, 218, 64)
+	local diam = math.max(3, radius * 2)
+	local dur = math.max(0.25, duration)
+
+	local folder = Instance.new("Model")
+	folder.Name = "GroundTelegraph"
+	folder.Parent = getContainer()
+
+	local outer = makeVfxPart("OuterRing", Vector3.new(diam, 0.06, diam), col, Enum.Material.SmoothPlastic, 1)
+	outer.CFrame = CFrame.new(groundPos)
+	outer.Parent = folder
+	local outerDecal = Instance.new("Decal")
+	outerDecal.Face = Enum.NormalId.Top
+	outerDecal.Texture = TEX.ShockwaveRing
+	outerDecal.Color3 = col
+	outerDecal.Transparency = 0.20
+	outerDecal.Parent = outer
+
+	local inner = makeVfxPart("InnerFill", Vector3.new(diam * 0.2, 0.06, diam * 0.2), col, Enum.Material.SmoothPlastic, 1)
+	inner.CFrame = CFrame.new(groundPos + Vector3.new(0, 0.03, 0))
+	inner.Parent = folder
+	local innerDecal = Instance.new("Decal")
+	innerDecal.Face = Enum.NormalId.Top
+	innerDecal.Texture = TEX.ShockwaveRing
+	innerDecal.Color3 = Color3.fromRGB(255, 244, 162)
+	innerDecal.Transparency = 0.35
+	innerDecal.Parent = inner
+
+	return addTask(dur, folder, function(_dt: number, t: number)
+		local grow = 0.16 + 0.84 * t
+		local dNow = diam * grow
+		inner.Size = Vector3.new(dNow, 0.06, dNow)
+		inner.CFrame = CFrame.new(groundPos + Vector3.new(0, 0.03, 0)) * CFrame.Angles(0, t * 1.4, 0)
+		outer.CFrame = CFrame.new(groundPos) * CFrame.Angles(0, -t * 0.8, 0)
+		if t > 0.80 then
+			local pulse = (t - 0.80) / 0.20
+			outerDecal.Color3 = col:Lerp(Color3.fromRGB(255, 255, 232), pulse * 0.8)
+			outerDecal.Transparency = 0.08
+			innerDecal.Transparency = 0.12
+		else
+			outerDecal.Transparency = 0.22 - 0.10 * t
+			innerDecal.Transparency = 0.42 - 0.22 * t
+		end
+		return nil
+	end)
+end
+
+-- ================================================================ Prairie Slime Jump-Slam Impact Splash VFX
+function PilgrammedVFX.PlaySlimeSlamImpact(pos: Vector3, radius: number)
+	local q = getQualityAt(pos, true)
+	if q <= 0 then
+		return
+	end
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local filter: { Instance } = { getContainer() }
+	local enemiesF = workspace:FindFirstChild("Enemies")
+	if enemiesF then
+		table.insert(filter, enemiesF)
+	end
+	rp.FilterDescendantsInstances = filter
+	local hit = workspace:Raycast(pos + Vector3.new(0, 6, 0), Vector3.new(0, -24, 0), rp)
+	local groundPos = if hit then (hit.Position + Vector3.new(0, 0.08, 0)) else (pos + Vector3.new(0, 0.08, 0))
+
+	local slimeBright = Color3.fromRGB(118, 238, 102)
+	local slimeDeep = Color3.fromRGB(56, 168, 62)
+	local diam = math.max(4, radius * 2)
+
+	local folder = Instance.new("Model")
+	folder.Name = "SlimeSlamImpact"
+	folder.Parent = getContainer()
+
+	-- Expanding shockwave ring
+	local ring = makeVfxPart("SlimeRing", Vector3.new(diam * 0.35, 0.06, diam * 0.35), slimeBright, Enum.Material.SmoothPlastic, 1)
+	ring.CFrame = CFrame.new(groundPos)
+	ring.Parent = folder
+	local ringDecal = Instance.new("Decal")
+	ringDecal.Face = Enum.NormalId.Top
+	ringDecal.Texture = TEX.ShockwaveRing
+	ringDecal.Color3 = slimeBright
+	ringDecal.Transparency = 0.08
+	ringDecal.Parent = ring
+
+	-- Ground impact crack/splat mark
+	local splat = makeVfxPart("SlimeSplat", Vector3.new(diam * 0.72, 0.05, diam * 0.72), slimeDeep, Enum.Material.SmoothPlastic, 1)
+	splat.CFrame = CFrame.new(groundPos + Vector3.new(0, 0.02, 0)) * CFrame.Angles(0, math.random() * TWO_PI, 0)
+	splat.Parent = folder
+	local splatDecal = Instance.new("Decal")
+	splatDecal.Face = Enum.NormalId.Top
+	splatDecal.Texture = TEX.GroundCrack
+	splatDecal.Color3 = slimeDeep
+	splatDecal.Transparency = 0.22
+	splatDecal.Parent = splat
+
+	-- Splash droplet emitters
+	local emitterPart = makeVfxPart("SlimeEmitter", Vector3.new(1, 0.4, 1), slimeBright, Enum.Material.SmoothPlastic, 1)
+	emitterPart.CFrame = CFrame.new(groundPos + Vector3.new(0, 0.5, 0))
+	emitterPart.Parent = folder
+
+	local puffs = Instance.new("ParticleEmitter")
+	puffs.Texture = TEX.CloudPuff
+	puffs.Color = ColorSequence.new(slimeBright, slimeDeep)
+	puffs.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.3),
+		NumberSequenceKeypoint.new(0.45, 2.6),
+		NumberSequenceKeypoint.new(1, 0.5),
+	})
+	puffs.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.12),
+		NumberSequenceKeypoint.new(0.7, 0.45),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	puffs.Lifetime = NumberRange.new(0.32, 0.58)
+	puffs.Speed = NumberRange.new(14, 28)
+	puffs.SpreadAngle = Vector2.new(82, 82)
+	puffs.Acceleration = Vector3.new(0, -42, 0)
+	puffs.Drag = 2.4
+	puffs.Rate = 0
+	puffs.Parent = emitterPart
+	puffs:Emit(math.max(8, math.floor(18 * q)))
+
+	local flecks = Instance.new("ParticleEmitter")
+	flecks.Texture = TEX.SparkFleck
+	flecks.Color = ColorSequence.new(Color3.fromRGB(190, 255, 148), slimeBright)
+	flecks.LightEmission = 0.55
+	flecks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(1, 0.15),
+	})
+	flecks.Transparency = NumberSequence.new(0.05, 1)
+	flecks.Lifetime = NumberRange.new(0.25, 0.52)
+	flecks.Speed = NumberRange.new(18, 34)
+	flecks.SpreadAngle = Vector2.new(75, 75)
+	flecks.Acceleration = Vector3.new(0, -48, 0)
+	flecks.Rate = 0
+	flecks.Parent = emitterPart
+	flecks:Emit(math.max(6, math.floor(14 * q)))
+
+	addTask(0.75, folder, function(_dt: number, t: number)
+		local eased = 1 - (1 - t) ^ 3
+		local curD = diam * (0.35 + 0.85 * eased)
+		ring.Size = Vector3.new(curD, 0.06, curD)
+		ringDecal.Transparency = 0.08 + 0.92 * (t ^ 1.3)
+		splatDecal.Transparency = 0.22 + 0.78 * (t ^ 1.8)
+		return nil
+	end)
+end
+
 return PilgrammedVFX

@@ -76,10 +76,10 @@ function ProgressionService.Start()
 	end
 	started = true
 
-	-- Hook Thief deaths -> Gold + EXP + Bloodthirst heal + Weapon/Gear Drop + Quest observers
-	ThiefService.RegisterKillHandler(function(contributors: { Player }, enemyId: string, weaponSpec: WeaponCatalog.WeaponSpec, _pos: Vector3)
-		local tierGold = if weaponSpec.id == "CopperSword" then 6 elseif weaponSpec.id == "OldSword" then 2 else 0
-		local tierExp = if weaponSpec.id == "CopperSword" then 7 elseif weaponSpec.id == "OldSword" then 2 else 0
+	-- Hook Prairie enemy deaths -> Gold + EXP + Bloodthirst heal + Material/Weapon/Gear Drops + Quest observers
+	ThiefService.RegisterKillHandler(function(contributors: { Player }, enemyId: string, weaponSpec: WeaponCatalog.WeaponSpec?, _pos: Vector3)
+		local tierGold = if weaponSpec and weaponSpec.id == "CopperSword" then 6 elseif weaponSpec and weaponSpec.id == "OldSword" then 2 else 0
+		local tierExp = if weaponSpec and weaponSpec.id == "CopperSword" then 7 elseif weaponSpec and weaponSpec.id == "OldSword" then 2 else 0
 
 		for _, plr in contributors do
 			if not (plr.Parent and PlayerDataService.CanMutate(plr)) then
@@ -102,31 +102,76 @@ function ProgressionService.Start()
 
 			local gold = rng:NextInteger(14, 22) + tierGold
 			local exp = rng:NextInteger(20, 28) + tierExp
-
-			-- Roll drop chance for the exact weapon that Thief was wielding!
 			local droppedName: string? = nil
 			local salvageBonus = 0
-			if rng:NextNumber() <= weaponSpec.dropChance then
-				local granted, slotIdx = CombatService.GrantWeapon(plr, weaponSpec.id)
-				if granted then
-					droppedName = weaponSpec.displayName
-					rewardNotify:FireClient(plr, "WeaponDrop", {
-						weaponId = weaponSpec.id,
-						weaponName = weaponSpec.displayName,
-						rarity = weaponSpec.rarity,
-						slotIndex = slotIdx,
-					})
-				else
-					salvageBonus = 14
-				end
-			end
 
-			-- Rare 14% Bandit Bandana helmet drop
-			if rng:NextNumber() <= 0.14 then
-				if StatEquipmentService.GrantGear(plr, "bandit_bandana") then
+			if enemyId == "PrairieSlime" then
+				gold = rng:NextInteger(18, 28)
+				exp = rng:NextInteger(28, 38)
+				-- High chance to drop 1-2x Slime Gel material!
+				if rng:NextNumber() <= 0.85 then
+					local gelQty = rng:NextInteger(1, 2)
+					slot.materials.slime_gel = (slot.materials.slime_gel or 0) + gelQty
+					plr:SetAttribute("Mat_SlimeGel", slot.materials.slime_gel)
+					droppedName = string.format("%dx Slime Gel", gelQty)
 					rewardNotify:FireClient(plr, "Quest", {
-						text = "RARE GEAR DROP: Bandit Bandana! Equip at the Cabinet!",
+						text = string.format("+%d Slime Gel (Material) collected!", gelQty),
 					})
+				end
+			elseif enemyId == "ArmoredThief" then
+				gold = rng:NextInteger(26, 38) + tierGold
+				exp = rng:NextInteger(38, 50) + tierExp
+				if weaponSpec and rng:NextNumber() <= weaponSpec.dropChance then
+					local granted, slotIdx = CombatService.GrantWeapon(plr, weaponSpec.id)
+					if granted then
+						droppedName = weaponSpec.displayName
+						rewardNotify:FireClient(plr, "WeaponDrop", {
+							weaponId = weaponSpec.id,
+							weaponName = weaponSpec.displayName,
+							rarity = weaponSpec.rarity,
+							slotIndex = slotIdx,
+						})
+					else
+						salvageBonus = 18
+					end
+				end
+				-- Rare armor drops from Armored Thief (Iron Helm 16%, Squire Plate 10%)
+				local gearRoll = rng:NextNumber()
+				if gearRoll <= 0.16 then
+					if StatEquipmentService.GrantGear(plr, "iron_helm") then
+						rewardNotify:FireClient(plr, "Quest", {
+							text = "RARE ARMOR DROP: Iron Helm! Equip at the Cabinet!",
+						})
+					end
+				elseif gearRoll <= 0.26 then
+					if StatEquipmentService.GrantGear(plr, "knight_plate") then
+						rewardNotify:FireClient(plr, "Quest", {
+							text = "RARE ARMOR DROP: Squire Plate! Equip at the Cabinet!",
+						})
+					end
+				end
+			else
+				-- Regular Thief loot
+				if weaponSpec and rng:NextNumber() <= weaponSpec.dropChance then
+					local granted, slotIdx = CombatService.GrantWeapon(plr, weaponSpec.id)
+					if granted then
+						droppedName = weaponSpec.displayName
+						rewardNotify:FireClient(plr, "WeaponDrop", {
+							weaponId = weaponSpec.id,
+							weaponName = weaponSpec.displayName,
+							rarity = weaponSpec.rarity,
+							slotIndex = slotIdx,
+						})
+					else
+						salvageBonus = 14
+					end
+				end
+				if rng:NextNumber() <= 0.14 then
+					if StatEquipmentService.GrantGear(plr, "bandit_bandana") then
+						rewardNotify:FireClient(plr, "Quest", {
+							text = "RARE GEAR DROP: Bandit Bandana! Equip at the Cabinet!",
+						})
+					end
 				end
 			end
 

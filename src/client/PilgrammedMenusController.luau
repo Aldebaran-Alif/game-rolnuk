@@ -535,39 +535,38 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 			resetSkillsBtn.Visible = false
 			footerLbl.Text = "Equip gear at the Cabinet inside the Inn (1F)! Chop Prairie trees for Wood & Apples (Press G to eat Apple)."
 
-			-- Materials Pouch Row: Sell chopped Wood / Apples for Gold or eat an Apple!
-			local mats = (slotState.materials :: { wood: number?, apple: number? }?) or {}
+			-- Materials Pouch Row: Sell Wood, Apples, or Prairie Slime Gel for Gold!
+			local mats = (slotState.materials :: { wood: number?, apple: number?, slime_gel: number? }?) or {}
 			local woodCount = math.floor(mats.wood or 0)
 			local appleCount = math.floor(mats.apple or 0)
+			local gelCount = math.floor(mats.slime_gel or 0)
 			local matCard = makeBox(bodyScroll, "MaterialsSellBar", Color3.fromRGB(26, 22, 18), Color3.fromRGB(218, 174, 102), 1.4)
 			matCard.LayoutOrder = 0
-			matCard.Size = UDim2.new(1, -6, 0, 56)
+			matCard.Size = UDim2.new(1, -6, 0, 74)
 			matCard.ZIndex = 4
 
 			local matLbl = Instance.new("TextLabel")
-			matLbl.Position = UDim2.fromOffset(10, 6)
-			matLbl.Size = UDim2.new(1, -290, 0, 44)
+			matLbl.Position = UDim2.fromOffset(10, 4)
+			matLbl.Size = UDim2.new(1, -20, 0, 22)
 			matLbl.BackgroundTransparency = 1
 			matLbl.FontFace = FONT_BOLD
 			matLbl.TextSize = 13
-			matLbl.TextWrapped = true
 			matLbl.TextXAlignment = Enum.TextXAlignment.Left
 			matLbl.TextColor3 = Color3.fromRGB(246, 226, 178)
-			matLbl.Text = string.format("Foraged Pouch:\nWood: %d   |   Apples: %d", woodCount, appleCount)
+			matLbl.Text = string.format("Materials Pouch:  Wood: %d   |   Apples: %d   |   Slime Gel: %d", woodCount, appleCount, gelCount)
 			matLbl.ZIndex = 5
 			matLbl.Parent = matCard
 
 			local sellWoodBtn = InkTheme.CreateWobblyLabeledButton(
 				matCard,
 				"SellWoodBtn",
-				UDim2.fromOffset(132, 34),
+				UDim2.new(0.32, -8, 0, 34),
 				if woodCount > 0 then Color3.fromRGB(132, 86, 42) else InkTheme.COLORS.InkCharcoal,
 				if woodCount > 0 then string.format("Sell Wood (+%dG)", woodCount * 5) else "Sell Wood (5G)",
 				12,
 				6
 			)
-			sellWoodBtn.AnchorPoint = Vector2.new(1, 0.5)
-			sellWoodBtn.Position = UDim2.new(1, -150, 0.5, 0)
+			sellWoodBtn.Position = UDim2.new(0, 10, 0, 32)
 			sellWoodBtn.Activated:Connect(function()
 				shopAction:FireServer("SellMaterial", "wood")
 			end)
@@ -575,16 +574,29 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 			local sellAppleBtn = InkTheme.CreateWobblyLabeledButton(
 				matCard,
 				"SellAppleBtn",
-				UDim2.fromOffset(132, 34),
+				UDim2.new(0.32, -8, 0, 34),
 				if appleCount > 0 then InkTheme.COLORS.DangerRed else InkTheme.COLORS.InkCharcoal,
 				if appleCount > 0 then string.format("Sell Apples (+%dG)", appleCount * 4) else "Sell Apples (4G)",
 				12,
 				6
 			)
-			sellAppleBtn.AnchorPoint = Vector2.new(1, 0.5)
-			sellAppleBtn.Position = UDim2.new(1, -10, 0.5, 0)
+			sellAppleBtn.Position = UDim2.new(0.34, 4, 0, 32)
 			sellAppleBtn.Activated:Connect(function()
 				shopAction:FireServer("SellMaterial", "apple")
+			end)
+
+			local sellGelBtn = InkTheme.CreateWobblyLabeledButton(
+				matCard,
+				"SellGelBtn",
+				UDim2.new(0.32, -8, 0, 34),
+				if gelCount > 0 then Color3.fromRGB(54, 148, 62) else InkTheme.COLORS.InkCharcoal,
+				if gelCount > 0 then string.format("Sell Gel (+%dG)", gelCount * 8) else "Sell Gel (8G)",
+				12,
+				6
+			)
+			sellGelBtn.Position = UDim2.new(0.68, -2, 0, 32)
+			sellGelBtn.Activated:Connect(function()
+				shopAction:FireServer("SellMaterial", "slime_gel")
 			end)
 
 			local ownedGear = (slotState.ownedGear :: { [string]: boolean }?) or {}

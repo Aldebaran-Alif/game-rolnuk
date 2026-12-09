@@ -650,7 +650,7 @@ local function stepProjectiles(dt: number, now: number)
 				if hitEnemy then
 					local flatDir = extractFlatDir(proj.dir, Vector3.new(0, 0, -1))
 					local dmg, cKind = rollCritDamage(proj.owner, proj.damage * stats.magicDamageMult)
-					DamageService.ApplyDamage(hitEnemy, dmg, proj.ownerChar, flatDir, proj.knockback, false, cKind)
+					DamageService.ApplyDamage(hitEnemy, dmg, proj.ownerChar, flatDir, proj.knockback, false, cKind, false)
 					projectileFX:FireAllClients("End", proj.id, hitPos, "Hit")
 					remove = true
 				end
@@ -1218,7 +1218,8 @@ function CombatService.Start()
 			local reach = stepDef.reach * weaponSpec.reachMult
 			local kb = stepDef.knockback * weaponSpec.knockbackMult
 			local isLastHit = (stepDef.step == #CombatConfig.ComboSteps)
-			local allowHitstun = (weaponSpec.hitstunOnLight == true) or isLastHit
+			-- Brief hitstun ONLY on combo finisher (Last Hit) and Heavy Attack (R), never on M1 step 1/2!
+			local allowHitstun = isLastHit
 
 			state.attackToken += 1
 			local token = state.attackToken
@@ -1269,7 +1270,7 @@ function CombatService.Start()
 			local dmg = math.max(1, math.floor(airDef.damage * weaponSpec.damageMult + 0.5))
 			local reach = airDef.reach * weaponSpec.reachMult
 			local kb = airDef.knockback * weaponSpec.knockbackMult
-			local allowHitstun = (weaponSpec.hitstunOnLight == true)
+			local allowHitstun = false
 
 			state.attackToken += 1
 			local token = state.attackToken

@@ -33,8 +33,10 @@ type TrackedEnemy = {
 	model: Model,
 	humanoid: Humanoid,
 	root: BasePart,
+	archetype: string,
 	tracks: { [string]: any },
 	activeTrack: any?,
+	activeTelegraphCancel: (() -> ())?,
 	conns: { RBXScriptConnection },
 }
 
@@ -318,6 +320,10 @@ local function cleanupEnemy(model: Model)
 	if not st then
 		return
 	end
+	if st.activeTelegraphCancel then
+		st.activeTelegraphCancel()
+		st.activeTelegraphCancel = nil
+	end
 	for _, tr in st.tracks do
 		tr:Stop(0)
 	end
@@ -379,16 +385,29 @@ local function trackEnemy(model: Instance)
 		return
 	end
 
-	local tracks: { [string]: any } = {
-		Thief_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
-		Thief_Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Run")),
-		Thief_Combo1 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo1")),
-		Thief_Combo2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
-		Thief_Combo3 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),
-		Thief_SpinSlash = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_SpinSlash")),
-		Thief_Stagger = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Stagger")),
-		Thief_HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
-	}
+	local archetype = (model:GetAttribute("EnemyArchetype") :: string?) or "Thief"
+	local tracks: { [string]: any }
+	if archetype == "Slime" then
+		tracks = {
+			Slime_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Idle")),
+			Slime_Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Run")),
+			Slime_SlimeHop = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_SlimeHop")),
+			Slime_SlimeJumpSlam = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_SlimeJumpSlam")),
+			Slime_Stagger = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Stagger")),
+			Slime_HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_HitFlinch")),
+		}
+	else
+		tracks = {
+			Thief_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
+			Thief_Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Run")),
+			Thief_Combo1 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo1")),
+			Thief_Combo2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
+			Thief_Combo3 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),
+			Thief_SpinSlash = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_SpinSlash")),
+			Thief_Stagger = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Stagger")),
+			Thief_HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
+		}
+	end
 
 	-- Drive Thief Old Sword Trail ribbon cleanly from TrailOn/TrailOff KeyframeMarkers
 	local function setEnemyTrail(enabled: boolean)
@@ -398,32 +417,36 @@ local function trackEnemy(model: Instance)
 			tr.Enabled = enabled
 		end
 	end
-	local activeTrailOwner: any? = nil
-	for _, swingTr in { tracks.Thief_Combo1, tracks.Thief_Combo2, tracks.Thief_Combo3, tracks.Thief_SpinSlash } do
-		swingTr:GetMarkerReachedSignal("TrailOn"):Connect(function()
-			activeTrailOwner = swingTr
-			setEnemyTrail(true)
-		end)
-		swingTr:GetMarkerReachedSignal("TrailOff"):Connect(function()
-			if activeTrailOwner == swingTr then
-				activeTrailOwner = nil
-				setEnemyTrail(false)
-			end
-		end)
-		swingTr.Stopped:Connect(function()
-			if activeTrailOwner == swingTr then
-				activeTrailOwner = nil
-				setEnemyTrail(false)
-			end
-		end)
+	if archetype ~= "Slime" then
+		local activeTrailOwner: any? = nil
+		for _, swingTr in { tracks.Thief_Combo1, tracks.Thief_Combo2, tracks.Thief_Combo3, tracks.Thief_SpinSlash } do
+			swingTr:GetMarkerReachedSignal("TrailOn"):Connect(function()
+				activeTrailOwner = swingTr
+				setEnemyTrail(true)
+			end)
+			swingTr:GetMarkerReachedSignal("TrailOff"):Connect(function()
+				if activeTrailOwner == swingTr then
+					activeTrailOwner = nil
+					setEnemyTrail(false)
+				end
+			end)
+			swingTr.Stopped:Connect(function()
+				if activeTrailOwner == swingTr then
+					activeTrailOwner = nil
+					setEnemyTrail(false)
+				end
+			end)
+		end
 	end
 
 	local st: TrackedEnemy = {
 		model = model,
 		humanoid = hum,
 		root = root,
+		archetype = archetype,
 		tracks = tracks,
 		activeTrack = nil,
+		activeTelegraphCancel = nil,
 		conns = {},
 	}
 	trackedEnemies[model] = st
@@ -435,13 +458,17 @@ local function trackEnemy(model: Instance)
 		applyEnemyAnim(st)
 	end))
 
-	-- Aggro "!" alert indicator
+	-- Aggro "!" alert indicator & telegraph cancellation on Stagger/Hitstun/Dead
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyState"):Connect(function()
 		local stateName = model:GetAttribute("EnemyState")
 		if stateName == "Alert" then
 			spawnPopup(head, "!", Color3.fromRGB(255, 224, 72), 26, 1.8, 0.55)
-		elseif stateName == "Dead" then
-			if st.activeTrack then
+		elseif stateName == "Staggered" or stateName == "Hitstun" or stateName == "Dead" then
+			if st.activeTelegraphCancel then
+				st.activeTelegraphCancel()
+				st.activeTelegraphCancel = nil
+			end
+			if stateName == "Dead" and st.activeTrack then
 				st.activeTrack:Stop(0.1)
 				st.activeTrack = nil
 			end
@@ -454,7 +481,7 @@ local function trackEnemy(model: Instance)
 		if stName == "Staggered" or stName == "Dead" or hum.Health <= 0 then
 			return
 		end
-		local flinch = st.tracks.Thief_HitFlinch
+		local flinch = if archetype == "Slime" then st.tracks.Slime_HitFlinch else st.tracks.Thief_HitFlinch
 		if flinch then
 			flinch.Looped = false
 			flinch:Stop(0)
@@ -462,10 +489,33 @@ local function trackEnemy(model: Instance)
 		end
 	end))
 
-	-- Old Sword windup telegraph glint + 360-degree spinning slash VFX on SpinSlash release
+	-- Enemy attack telegraph VFX: Sword glints + SpinSlash wind gust + Prairie Slime Ground Telegraph Ring!
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyTelegraphT"):Connect(function()
+		if st.activeTelegraphCancel then
+			st.activeTelegraphCancel()
+			st.activeTelegraphCancel = nil
+		end
 		local atkId = model:GetAttribute("EnemyTelegraph")
 		if atkId == "" or atkId == nil then
+			return
+		end
+		if atkId == "SlimeJumpSlam" then
+			local torso = model:FindFirstChild("Torso")
+			if torso and torso:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(torso, true)
+			end
+			PilgrammedVFX.PlayHeavyChargeRing(root, false)
+			local tPos = model:GetAttribute("EnemyTelegraphPos")
+			local tRad = (model:GetAttribute("EnemyTelegraphRadius") :: number?) or 10.5
+			local tDur = (model:GetAttribute("EnemyTelegraphDur") :: number?) or 1.05
+			local ringPos = if typeof(tPos) == "Vector3" then tPos else root.Position
+			st.activeTelegraphCancel = PilgrammedVFX.PlayGroundTelegraphRing(ringPos, tRad, tDur, Color3.fromRGB(255, 222, 68))
+			return
+		elseif atkId == "SlimeHop" then
+			local torso = model:FindFirstChild("Torso")
+			if torso and torso:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(torso, false)
+			end
 			return
 		end
 		local blade = model:FindFirstChild("SwordBlade") or model:FindFirstChild("DaggerBlade")
@@ -482,7 +532,7 @@ local function trackEnemy(model: Instance)
 					and model:GetAttribute("EnemyState") == "Attack"
 					and model:GetAttribute("EnemyTelegraphT") == startT
 				then
-					PilgrammedVFX.PlaySpinWindGust(root, 0.62, false)
+					PilgrammedVFX.PlaySpinWindGust(root, 0.62 / math.max(0.5, spd), false)
 				end
 			end)
 		end
@@ -541,6 +591,14 @@ function EnemyClient.Start()
 			spawnPopup(root, "PARRY!", Color3.fromRGB(255, 228, 92), 25, 3.0, 0.85)
 			if isLocal then
 				triggerHeavyCameraShake(0.45, 0.16)
+			end
+		elseif kind == "SlimeSlam" then
+			local rad = if typeof(amount) == "number" then math.max(5, amount / 10) else 10.5
+			PilgrammedVFX.PlaySlimeSlamImpact(root.Position, rad)
+			local myChar = LocalPlayer.Character
+			local myHrp = if myChar then myChar:FindFirstChild("HumanoidRootPart") else nil
+			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - root.Position).Magnitude <= 26 then
+				triggerHeavyCameraShake(0.32, 0.16)
 			end
 		elseif kind == "Stagger" then
 			local headInst = targetModel:FindFirstChild("Head")

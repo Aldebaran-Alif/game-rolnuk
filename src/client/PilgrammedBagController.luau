@@ -209,6 +209,33 @@ local function renderBagVectorIcon(card: Instance, itemId: string, tint: Color3,
 		local lc = Instance.new("UICorner")
 		lc.CornerRadius = UDim.new(0, 6)
 		lc.Parent = log
+	elseif itemId == "slime_gel" then
+		local blob = Instance.new("Frame")
+		blob.AnchorPoint = Vector2.new(0.5, 0.5)
+		blob.Position = UDim2.fromScale(0.5, 0.56)
+		blob.Size = UDim2.fromOffset(34, 28)
+		blob.BackgroundColor3 = tint
+		blob.BackgroundTransparency = alpha
+		blob.BorderSizePixel = 0
+		blob.Active = false
+		blob.ZIndex = 7
+		blob.Parent = holder
+		local bc = Instance.new("UICorner")
+		bc.CornerRadius = UDim.new(0, 8)
+		bc.Parent = blob
+		local core = Instance.new("Frame")
+		core.AnchorPoint = Vector2.new(0.5, 0.5)
+		core.Position = UDim2.fromScale(0.5, 0.52)
+		core.Size = UDim2.fromOffset(16, 14)
+		core.BackgroundColor3 = Color3.fromRGB(46, 134, 52)
+		core.BackgroundTransparency = alpha
+		core.BorderSizePixel = 0
+		core.Active = false
+		core.ZIndex = 8
+		core.Parent = blob
+		local cc = Instance.new("UICorner")
+		cc.CornerRadius = UDim.new(0, 5)
+		cc.Parent = core
 	elseif itemId == "health_potion" then
 		local flask = Instance.new("Frame")
 		flask.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1118,13 +1145,17 @@ function PilgrammedBagController.Start(
 		local items: { BagItemEntry } = {}
 		local wood = (LocalPlayer:GetAttribute("Mat_Wood") :: number?) or 0
 		local apples = (LocalPlayer:GetAttribute("Mat_Apple") :: number?) or 0
-		local mats = slotState.materials :: { wood: number?, apple: number? }?
+		local slimeGel = (LocalPlayer:GetAttribute("Mat_SlimeGel") :: number?) or 0
+		local mats = slotState.materials :: { wood: number?, apple: number?, slime_gel: number? }?
 		if mats then
 			if typeof(mats.wood) == "number" then
 				wood = mats.wood
 			end
 			if typeof(mats.apple) == "number" then
 				apples = mats.apple
+			end
+			if typeof(mats.slime_gel) == "number" then
+				slimeGel = mats.slime_gel
 			end
 		end
 		local potions = getSlotNumber("potions", "Potions", 0)
@@ -1157,6 +1188,17 @@ function PilgrammedBagController.Start(
 				iconTint = Color3.fromRGB(142, 92, 52),
 				description = "Sturdy timber harvested from The Prairie trees.",
 				subNote = string.format("Sell value: 5G per log at Blacksmith\nChop trees outside town to gather more  •  Owned: x%d", math.floor(wood)),
+			})
+			table.insert(items, {
+				id = "slime_gel",
+				name = "Slime Gel",
+				count = math.floor(slimeGel),
+				tier = 2,
+				color = Color3.fromRGB(132, 238, 118),
+				iconChar = "◆",
+				iconTint = Color3.fromRGB(86, 208, 82),
+				description = "Bouncy emerald jelly dropped by Prairie Slimes.",
+				subNote = string.format("Sell value: 8G each at Blacksmith\nDefeat Prairie Slimes in The Prairie  •  Owned: x%d", math.floor(slimeGel)),
 			})
 			table.insert(items, {
 				id = "health_potion",
@@ -1879,6 +1921,7 @@ function PilgrammedBagController.Start(
 
 	LocalPlayer:GetAttributeChangedSignal("Mat_Wood"):Connect(refreshIfOpen)
 	LocalPlayer:GetAttributeChangedSignal("Mat_Apple"):Connect(refreshIfOpen)
+	LocalPlayer:GetAttributeChangedSignal("Mat_SlimeGel"):Connect(refreshIfOpen)
 	LocalPlayer:GetAttributeChangedSignal("Potions"):Connect(refreshIfOpen)
 	LocalPlayer:GetAttributeChangedSignal(CombatConfig.AttrEquippedWeapon):Connect(function()
 		if activeView == "WeaponBackpack" then

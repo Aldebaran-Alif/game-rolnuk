@@ -127,10 +127,14 @@ function DamageService.ApplyDamage(
 			end
 		end
 
-		-- Stagger the attacking enemy so the player gets a juicy punish window
+		-- Stagger the attacking enemy so the player gets a crisp, balanced punish window
 		if sourceModel and sourceModel.Parent then
+			local customDur = sourceModel:GetAttribute("EnemyStaggerDuration")
+			local staggerDur = if typeof(customDur) == "number" and customDur > 0.3
+				then customDur
+				else CombatConfig.ParryStaggerDuration
 			for _, fn in staggerHandlers do
-				fn(sourceModel, CombatConfig.ParryStaggerDuration, root.Position)
+				fn(sourceModel, staggerDur, root.Position)
 			end
 		end
 
@@ -173,8 +177,12 @@ function DamageService.ApplyDamage(
 		end
 	else
 		local enemyState = targetModel:GetAttribute("EnemyState")
+		local enemyDef = (targetModel:GetAttribute("EnemyDefense") :: number?) or 0
 		if enemyState == "Staggered" then
-			finalAmount *= CombatConfig.StaggerDamageMult
+			-- pilgrammed-combat: Staggered enemies lose 80% Defense & take 1.25x punish damage!
+			finalAmount = math.max(1, (finalAmount * CombatConfig.StaggerDamageMult) - enemyDef * 0.2)
+		elseif enemyDef > 0 then
+			finalAmount = math.max(1, finalAmount - enemyDef)
 		end
 	end
 

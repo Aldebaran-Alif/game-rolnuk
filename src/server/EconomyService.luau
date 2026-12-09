@@ -24,6 +24,7 @@ local MAX_GOLD = 9_000_000_000_000
 local MATERIAL_SELL_PRICES: { [string]: number } = {
 	wood = 5,
 	apple = 4,
+	slime_gel = 8,
 }
 local APPLE_HEAL_AMOUNT = 20
 local APPLE_COOLDOWN_SEC = 2.5
@@ -189,9 +190,12 @@ function EconomyService.Start()
 			if not unitPrice then
 				return
 			end
-			local qty = if offerId == "wood" then slot.materials.wood else slot.materials.apple
+			local qty = if offerId == "wood"
+				then slot.materials.wood
+				elseif offerId == "apple" then slot.materials.apple
+				else slot.materials.slime_gel
 			if qty <= 0 then
-				rewardNotify:FireClient(player, "Quest", { text = "No " .. offerId .. " to sell! Chop trees outside the village." })
+				rewardNotify:FireClient(player, "Quest", { text = "No " .. offerId .. " to sell!" })
 				return
 			end
 			local payout = qty * unitPrice
@@ -201,15 +205,18 @@ function EconomyService.Start()
 			if offerId == "wood" then
 				slot.materials.wood = 0
 				player:SetAttribute("Mat_Wood", 0)
-			else
+			elseif offerId == "apple" then
 				slot.materials.apple = 0
 				player:SetAttribute("Mat_Apple", 0)
+			else
+				slot.materials.slime_gel = 0
+				player:SetAttribute("Mat_SlimeGel", 0)
 			end
 			slot.gold += payout
 			player:SetAttribute("Gold", slot.gold)
 			PlayerDataService.MarkDirty(player)
 			PlayerDataService.PushProfileState(player)
-			local label = if offerId == "wood" then "Wood" else "Apples"
+			local label = if offerId == "wood" then "Wood" elseif offerId == "apple" then "Apples" else "Slime Gel"
 			rewardNotify:FireClient(player, "Quest", { text = string.format("Sold %d %s for +%d G!", qty, label, payout) })
 			return
 		end

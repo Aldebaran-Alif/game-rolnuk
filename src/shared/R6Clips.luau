@@ -206,99 +206,76 @@ local function createIdleClip(): KeyframeSequence
 	end)
 end
 
--- ================================================================ 2. R6_Walk (38 frames = 0.633s looped, Movement)
--- Expressive Pilgrammed walk: crisp rhythmic opposite leg/arm stride, lively double-beat hip bounce,
--- natural shoulder counter-twist, and clear silhouette separation.
+-- ================================================================ 2. R6_Walk (36 frames = 0.600s looped, Movement)
+-- Classic Pilgrammed crisp walk: rock-steady upright torso (zero left-right jelly sway or roll),
+-- subtle clean vertical stride bounce, and balanced opposite arm/leg swing.
 local function createWalkClip(): KeyframeSequence
-	local PERIOD = 38
-	local LEAN = -6.0
-	local xs = { 0, 5, 10, 14, 19, 24, 29, 33 }
+	local PERIOD = 36
+	local xs = { 0, 4.5, 9, 13.5, 18, 22.5, 27, 31.5 }
 
-	local torsoY = { -0.08, -0.10, 0.03, 0.06, -0.08, -0.10, 0.03, 0.06 }
-	local torsoPitch = { -6.0, -7.2, -5.2, -4.8, -6.0, -7.2, -5.2, -4.8 }
-	local torsoYaw = { -8.0, -5.0, 0.5, 5.5, 8.0, 5.0, -0.5, -5.5 }
+	local torsoY = { -0.05, -0.07, 0.02, 0.04, -0.05, -0.07, 0.02, 0.04 }
 
-	local rLegX = { 33, 25, -4, -27, -32, -24, 7, 29 }
-	local lLegX = { -32, -24, 7, 29, 33, 25, -4, -27 }
+	local rLegX = { 34, 26, -4, -28, -33, -25, 7, 29 }
+	local lLegX = { -33, -25, 7, 29, 34, 26, -4, -28 }
 
-	local rArmWorldX = { -30, -23, 5, 28, 32, 24, -4, -26 }
-	local lArmWorldX = { 32, 24, -4, -26, -30, -23, 5, 28 }
-
-	local headPitch = { 5.2, 6.2, 4.4, 3.8, 5.2, 6.2, 4.4, 3.8 }
+	local rArmWorldX = { -30, -23, 4, 27, 31, 24, -4, -26 }
+	local lArmWorldX = { 31, 24, -4, -26, -30, -23, 4, 27 }
 
 	return buildBakedSequence("R6_Walk", true, Enum.AnimationPriority.Movement, PERIOD, 1, function(f: number): FramePose
 		local py = evalPeriodicScalar(xs, torsoY, PERIOD, f)
-		local pitch = evalPeriodicScalar(xs, torsoPitch, PERIOD, f)
-		local yaw = evalPeriodicScalar(xs, torsoYaw, PERIOD, f)
-		local roll = math.sin(math.rad(pitch)) * yaw * 0.65 - yaw * 0.16
 
 		local rlx = evalPeriodicScalar(xs, rLegX, PERIOD, f)
 		local llx = evalPeriodicScalar(xs, lLegX, PERIOD, f)
 
-		-- Arms trail legs by 1.4 frames for crisp organic follow-through
-		local armF = (f - 1.4) % PERIOD
-		local rax = evalPeriodicScalar(xs, rArmWorldX, PERIOD, armF) - pitch
-		local lax = evalPeriodicScalar(xs, lArmWorldX, PERIOD, armF) - pitch
-
-		local headF = (f - 1.5) % PERIOD
-		local hx = evalPeriodicScalar(xs, headPitch, PERIOD, headF) - (pitch - LEAN) * 0.35
-		local hy = -yaw * 0.78
+		-- Arms trail legs subtly by 1.0 frame for crisp organic rhythm with zero lateral torso wobble
+		local armF = (f - 1.0) % PERIOD
+		local rax = evalPeriodicScalar(xs, rArmWorldX, PERIOD, armF)
+		local lax = evalPeriodicScalar(xs, lArmWorldX, PERIOD, armF)
 
 		return {
-			Torso = { pitch, yaw, roll, 0, py, -0.02 },
-			Head = { hx, hy, -roll * 0.55 },
-			["Right Arm"] = { rax, -yaw * 0.25, 9.5 + math.abs(yaw) * 0.25 },
-			["Left Arm"] = { lax, -yaw * 0.25, -9.5 - math.abs(yaw) * 0.25 },
-			["Right Leg"] = { rlx - pitch, -yaw * 0.45, 2.5 - roll * 0.45 },
-			["Left Leg"] = { llx - pitch, -yaw * 0.45, -2.5 - roll * 0.45 },
+			Torso = { 0, 0, 0, 0, py, 0 },
+			Head = { 0, 0, 0 },
+			["Right Arm"] = { rax, 0, 7.5 },
+			["Left Arm"] = { lax, 0, -7.5 },
+			["Right Leg"] = { rlx, 0, 1.5 },
+			["Left Leg"] = { llx, 0, -1.5 },
 		}
 	end)
 end
 
 -- ================================================================ 3. R6_Run (26 frames = 0.433s looped, Movement)
--- Energetic Pilgrammed Sprint (video-matched): decisive athletic forward lean (-18.5 deg),
--- wide driving stride (+58/-54 deg), snappy torso twist (+/-15 deg), lively vertical hip bounce & pumping arms.
+-- Classic Pilgrammed sprint (video-matched): rock-steady slight forward lean (-10.5 deg),
+-- ZERO left-right yaw/roll wobble, crisp rhythmic bounce, and wide driving arm/leg pump!
 local function createRunClip(): KeyframeSequence
 	local PERIOD = 26
-	local LEAN = -18.5
+	local LEAN = -10.5
 	local xs = { 0, 3.5, 7, 10, 13, 16.5, 20, 23 }
 
-	local torsoY = { -0.14, -0.17, 0.04, 0.10, -0.14, -0.17, 0.04, 0.10 }
-	local torsoPitch = { -18.5, -20.8, -17.2, -16.2, -18.5, -20.8, -17.2, -16.2 }
-	local torsoYaw = { -15.0, -10.0, 1.0, 10.5, 15.0, 10.0, -1.0, -10.5 }
+	local torsoY = { -0.09, -0.11, 0.03, 0.06, -0.09, -0.11, 0.03, 0.06 }
 
-	local rLegX = { 58, 46, -6, -46, -54, -42, 12, 50 }
-	local lLegX = { -54, -42, 12, 50, 58, 46, -6, -46 }
+	local rLegX = { 52, 42, -5, -42, -50, -39, 10, 45 }
+	local lLegX = { -50, -39, 10, 45, 52, 42, -5, -42 }
 
-	local rArmWorldX = { -56, -44, 8, 48, 60, 48, -6, -46 }
-	local lArmWorldX = { 60, 48, -6, -46, -56, -44, 8, 48 }
-
-	local headPitch = { 14.5, 16.5, 13.0, 12.0, 14.5, 16.5, 13.0, 12.0 }
+	local rArmWorldX = { -50, -40, 6, 42, 52, 42, -6, -42 }
+	local lArmWorldX = { 52, 42, -6, -42, -50, -40, 6, 42 }
 
 	return buildBakedSequence("R6_Run", true, Enum.AnimationPriority.Movement, PERIOD, 1, function(f: number): FramePose
 		local py = evalPeriodicScalar(xs, torsoY, PERIOD, f)
-		local pitch = evalPeriodicScalar(xs, torsoPitch, PERIOD, f)
-		local yaw = evalPeriodicScalar(xs, torsoYaw, PERIOD, f)
-		local roll = math.sin(math.rad(pitch)) * yaw * 0.72 - yaw * 0.14
 
 		local rlx = evalPeriodicScalar(xs, rLegX, PERIOD, f)
 		local llx = evalPeriodicScalar(xs, lLegX, PERIOD, f)
 
-		local armF = (f - 1.1) % PERIOD
-		local rax = evalPeriodicScalar(xs, rArmWorldX, PERIOD, armF) - pitch
-		local lax = evalPeriodicScalar(xs, lArmWorldX, PERIOD, armF) - pitch
-
-		local headF = (f - 1.2) % PERIOD
-		local hx = evalPeriodicScalar(xs, headPitch, PERIOD, headF) - (pitch - LEAN) * 0.38
-		local hy = -yaw * 0.80
+		local armF = (f - 1.0) % PERIOD
+		local rax = evalPeriodicScalar(xs, rArmWorldX, PERIOD, armF) - LEAN
+		local lax = evalPeriodicScalar(xs, lArmWorldX, PERIOD, armF) - LEAN
 
 		return {
-			Torso = { pitch, yaw, roll, 0, py, -0.10 },
-			Head = { hx, hy, -roll * 0.50 },
-			["Right Arm"] = { rax, -yaw * 0.35, 12.5 + math.max(0, rax) * 0.08 },
-			["Left Arm"] = { lax, -yaw * 0.35, -12.5 - math.max(0, lax) * 0.08 },
-			["Right Leg"] = { rlx - pitch, -yaw * 0.42, 3.0 - roll * 0.40 },
-			["Left Leg"] = { llx - pitch, -yaw * 0.42, -3.0 - roll * 0.40 },
+			Torso = { LEAN, 0, 0, 0, py, -0.05 },
+			Head = { 9.0, 0, 0 },
+			["Right Arm"] = { rax, 0, 9.0 },
+			["Left Arm"] = { lax, 0, -9.0 },
+			["Right Leg"] = { rlx - LEAN, 0, 2.0 },
+			["Left Leg"] = { llx - LEAN, 0, -2.0 },
 		}
 	end)
 end
