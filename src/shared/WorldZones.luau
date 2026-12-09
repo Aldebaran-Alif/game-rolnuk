@@ -71,7 +71,7 @@ WorldZones.Zones = {
 		displayName = "Dead Man's Grotto",
 		subtitle = "You gotta start somewhere.",
 		cf = CFrame.new(-276, 28, 2),
-		halfSize = Vector3.new(82, 24, 56),
+		halfSize = Vector3.new(82, 24, 62),
 		priority = 35,
 		margin = 4,
 		safeZone = true,
@@ -564,8 +564,8 @@ WorldZones.DefaultZone = {
 	accentColor = Color3.fromRGB(246, 248, 240),
 } :: ZoneDef
 
--- First-time spawn inside Room 1 (Awakening Alcove, floor Y = 20.0) of Echoing Grotto facing doorway (+X)
-WorldZones.CaveSpawnCFrame = CFrame.new(-336, 23.6, -32) * CFrame.Angles(0, math.rad(-90), 0)
+-- First-time spawn inside Room 1 (Awakening Alcove, floor Y = 24.0) of Dead Man's Grotto facing doorway (+X)
+WorldZones.CaveSpawnCFrame = CFrame.new(-336, 27.2, -47) * CFrame.Angles(0, math.rad(-90), 0)
 -- Standard Village respawn once tutorial is finished/skipped (Village Lower Square floor Y = 4.0)
 WorldZones.DefaultSpawnCFrame = CFrame.new(-6, 7.6, 2) * CFrame.Angles(0, math.rad(-90), 0)
 -- Waypoint at Havenbrook Village West Gate (floor Y = 4.0)

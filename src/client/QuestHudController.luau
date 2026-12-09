@@ -10,11 +10,13 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
+local ElderTonCutsceneController = require(script.Parent:WaitForChild("ElderTonCutsceneController"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 
 local LocalPlayer = Players.LocalPlayer
@@ -45,6 +47,7 @@ function QuestHudController.Start()
 	local dialogueAction = Net.WaitForDialogueActionEvent()
 	local questSync = Net.WaitForQuestSyncEvent()
 	local playerGui = LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
+	ElderTonCutsceneController.Start()
 
 	local old = playerGui:FindFirstChild("PilgrammedQuestGui")
 	if old then
@@ -203,12 +206,148 @@ function QuestHudController.Start()
 	bodyBtn.TextXAlignment = Enum.TextXAlignment.Center
 	bodyBtn.TextYAlignment = Enum.TextYAlignment.Center
 	bodyBtn.TextWrapped = true
+	bodyBtn.RichText = true
 	bodyBtn.TextColor3 = InkTheme.COLORS.InkWhite
 	bodyBtn.Text = ""
 	bodyBtn.AutoButtonColor = false
 	bodyBtn.ZIndex = 15
 	bodyBtn.Parent = dlgBanner
 	InkTheme.AddInkTextStroke(bodyBtn, 2.0)
+
+	-- Interactive Key-Practice Pill (sits unobtrusively on top-right of dialogue banner during O'Myers combat lessons!)
+	local practicePill, practiceFill, practiceRim = InkTheme.CreateWobblyFrame(
+		dlgBanner,
+		"PracticeBadge",
+		UDim2.fromOffset(254, 34),
+		Color3.fromRGB(22, 18, 28),
+		0.12,
+		Color3.fromRGB(255, 224, 102),
+		16,
+		0.36
+	)
+	practicePill.AnchorPoint = Vector2.new(1, 0)
+	practicePill.Position = UDim2.new(1, -18, 0, -18)
+	practicePill.Visible = false
+
+	local practiceLbl = Instance.new("TextLabel")
+	practiceLbl.Size = UDim2.fromScale(1, 1)
+	practiceLbl.BackgroundTransparency = 1
+	practiceLbl.FontFace = PILGRAMMED_FONT
+	practiceLbl.TextSize = 14
+	practiceLbl.TextColor3 = Color3.fromRGB(255, 234, 142)
+	practiceLbl.Text = "Try pressing [F]!"
+	practiceLbl.ZIndex = 18
+	practiceLbl.Parent = practicePill
+	InkTheme.AddInkTextStroke(practiceLbl, 1.6)
+
+	-- Iconic Pilgrammed Center-Screen "Quest Start — First Impressions" Dramatic Ink Banner (00:42 of tutor_myers.mp4!)
+	local qBanner = Instance.new("Frame")
+	qBanner.Name = "QuestStartBanner"
+	qBanner.AnchorPoint = Vector2.new(0.5, 0)
+	qBanner.Position = UDim2.new(0.5, 0, 0.16, 0)
+	qBanner.Size = UDim2.fromOffset(520, 104)
+	qBanner.BackgroundTransparency = 1
+	qBanner.Visible = false
+	qBanner.ZIndex = 20
+	qBanner.Parent = gui
+
+	InkTheme.CreateDialogueBanner(qBanner, 20, 0.20)
+
+	local qBannerHeader = Instance.new("TextLabel")
+	qBannerHeader.Position = UDim2.fromOffset(0, 10)
+	qBannerHeader.Size = UDim2.new(1, 0, 0, 24)
+	qBannerHeader.BackgroundTransparency = 1
+	qBannerHeader.FontFace = PILGRAMMED_ITALIC
+	qBannerHeader.TextSize = 18
+	qBannerHeader.TextColor3 = Color3.fromRGB(255, 224, 106)
+	qBannerHeader.Text = "Quest Start"
+	qBannerHeader.ZIndex = 23
+	qBannerHeader.Parent = qBanner
+	InkTheme.AddInkTextStroke(qBannerHeader, 2.0)
+
+	local qBannerTitle = Instance.new("TextLabel")
+	qBannerTitle.Position = UDim2.fromOffset(0, 32)
+	qBannerTitle.Size = UDim2.new(1, 0, 0, 40)
+	qBannerTitle.BackgroundTransparency = 1
+	qBannerTitle.FontFace = PILGRAMMED_FONT
+	qBannerTitle.TextSize = 34
+	qBannerTitle.TextColor3 = InkTheme.COLORS.InkWhite
+	qBannerTitle.Text = "First Impressions"
+	qBannerTitle.ZIndex = 23
+	qBannerTitle.Parent = qBanner
+	InkTheme.AddInkTextStroke(qBannerTitle, 2.6)
+
+	local qBannerSub = Instance.new("TextLabel")
+	qBannerSub.Position = UDim2.fromOffset(18, 72)
+	qBannerSub.Size = UDim2.new(1, -36, 0, 22)
+	qBannerSub.BackgroundTransparency = 1
+	qBannerSub.FontFace = PILGRAMMED_SERIF
+	qBannerSub.TextSize = 14
+	qBannerSub.TextColor3 = Color3.fromRGB(224, 218, 208)
+	qBannerSub.Text = ""
+	qBannerSub.ZIndex = 23
+	qBannerSub.Parent = qBanner
+	InkTheme.AddInkTextStroke(qBannerSub, 1.5)
+
+	local bannerToken = 0
+	local function showQuestStartBanner(headerText: string, titleText: string, subText: string)
+		bannerToken += 1
+		local myTok = bannerToken
+		qBannerHeader.Text = headerText
+		qBannerTitle.Text = titleText
+		qBannerSub.Text = subText
+		qBanner.Visible = true
+		local reduced = GuiService.ReducedMotionEnabled or (LocalPlayer:GetAttribute("SettingReducedMotion") == true)
+		if not reduced then
+			qBanner.Position = UDim2.new(0.5, 0, 0.13, 0)
+			TweenService:Create(qBanner, TweenInfo.new(0.40, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0.5, 0, 0.16, 0),
+			}):Play()
+		else
+			qBanner.Position = UDim2.new(0.5, 0, 0.16, 0)
+		end
+		task.delay(3.5, function()
+			if bannerToken ~= myTok then
+				return
+			end
+			if not reduced then
+				TweenService:Create(qBanner, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.new(0.5, 0, 0.12, 0),
+				}):Play()
+				task.delay(0.36, function()
+					if bannerToken == myTok then
+						qBanner.Visible = false
+					end
+				end)
+			else
+				qBanner.Visible = false
+			end
+		end)
+	end
+
+	local activePracticeKey: string? = nil
+	local practiceDone = false
+
+	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
+		if not (dlgFrame.Visible and activePracticeKey and not practiceDone) then
+			return
+		end
+		local matched = false
+		if activePracticeKey == "F" and input.KeyCode == Enum.KeyCode.F then
+			matched = true
+		elseif activePracticeKey == "Q" and input.KeyCode == Enum.KeyCode.Q then
+			matched = true
+		elseif activePracticeKey == "R" and (input.KeyCode == Enum.KeyCode.R or input.UserInputType == Enum.UserInputType.MouseButton1) then
+			matched = true
+		end
+		if matched then
+			practiceDone = true
+			practiceFill.ImageColor3 = Color3.fromRGB(28, 72, 42)
+			practiceRim.ImageColor3 = Color3.fromRGB(132, 244, 152)
+			practiceLbl.TextColor3 = Color3.fromRGB(174, 255, 184)
+			practiceLbl.Text = "✓ Practiced [" .. activePracticeKey .. "]!"
+		end
+	end)
 
 	local choicesBox = Instance.new("Frame")
 	choicesBox.Position = UDim2.fromOffset(0, 156)
@@ -253,7 +392,27 @@ function QuestHudController.Start()
 		currentToken = screenData.sessionToken or 0
 		speakerLbl.Text = tostring(screenData.speaker or "NPC")
 		local fullText = tostring(screenData.text or "")
+		bodyBtn.RichText = (screenData.richText == true)
 		bodyBtn.Text = fullText
+
+		-- Drive Elder-ton live R6 demo animation & fireside cutscene camera if specified!
+		ElderTonCutsceneController.ApplyDialogueScreen(screenData)
+
+		-- Update optional interactive Key-Practice pill (never blocks Next/mobile!)
+		local pKey = screenData.practiceKey
+		if typeof(pKey) == "string" and pKey ~= "" then
+			activePracticeKey = pKey
+			practiceDone = false
+			practiceFill.ImageColor3 = Color3.fromRGB(22, 18, 28)
+			practiceRim.ImageColor3 = Color3.fromRGB(255, 224, 102)
+			practiceLbl.TextColor3 = Color3.fromRGB(255, 234, 142)
+			practiceLbl.Text = tostring(screenData.practiceHint or ("Try pressing [" .. pKey .. "]!"))
+			practicePill.Visible = true
+		else
+			activePracticeKey = nil
+			practiceDone = false
+			practicePill.Visible = false
+		end
 
 		for _, ch in choicesBox:GetChildren() do
 			if ch:IsA("TextButton") then
@@ -313,7 +472,9 @@ function QuestHudController.Start()
 			bodyBtn.MaxVisibleGraphemes = 0
 			revealChoices(false)
 			task.spawn(function()
-				local total = utf8.len(fullText) or #fullText
+				-- Strip RichText tags so MaxVisibleGraphemes finishes right on the last visible character!
+				local plainText = if bodyBtn.RichText then string.gsub(fullText, "<[^>]+>", "") else fullText
+				local total = utf8.len(plainText) or #plainText
 				for n = 1, total do
 					if typeToken ~= myTok or not dlgFrame.Visible then
 						return
@@ -577,13 +738,32 @@ function QuestHudController.Start()
 		end
 	end
 
+	local skipNextCloseReset = false
 	questSync.OnClientEvent:Connect(function(kind: unknown, payload: unknown)
 		if kind == "DialogueScreen" and typeof(payload) == "table" then
+			skipNextCloseReset = false
 			showDialogue(payload :: { [string]: any })
+		elseif kind == "CutsceneFinish" and typeof(payload) == "table" then
+			local data = payload :: { [string]: any }
+			skipNextCloseReset = true
+			ElderTonCutsceneController.EndCutscene(data.demoAnim == "Wave")
+			if typeof(data.bannerTitle) == "string" and data.bannerTitle ~= "" then
+				showQuestStartBanner(
+					tostring(data.bannerHeader or "Quest Start"),
+					data.bannerTitle,
+					tostring(data.bannerSub or "")
+				)
+			end
 		elseif kind == "DialogueClose" then
 			dlgFrame.Visible = false
+			practicePill.Visible = false
+			activePracticeKey = nil
 			LocalPlayer:SetAttribute("MenuModalOpen", false)
 			typeToken += 1
+			if not skipNextCloseReset then
+				ElderTonCutsceneController.EndCutscene(false)
+			end
+			skipNextCloseReset = false
 		elseif kind == "Tracker" and typeof(payload) == "table" then
 			applyTracker(payload :: TrackerState)
 		end

@@ -247,121 +247,233 @@ local function buildMultiRoomStarterCave(worldRoot: Folder)
 	cave.Name = "EchoingGrottoCave"
 	cave.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	-- Vertical offset (+10 studs vs flat map) so the cave sits high inside the Western Cliff Massif!
+	-- Vertical offset (+10 studs vs flat map) for Room 5 & 6 compatibility, plus world-Y helper for Rooms 1-4
 	local YO = 10.0
 	local function box(name: string, x1: number, x2: number, y1: number, y2: number, z1: number, z2: number, col: Color3, mat: Enum.Material, collide: boolean?): Part
 		local size = Vector3.new(math.abs(x2 - x1), math.abs(y2 - y1), math.abs(z2 - z1))
 		local center = Vector3.new((x1 + x2) * 0.5, (y1 + y2) * 0.5 + YO, (z1 + z2) * 0.5)
 		return makePart(cave, name, size, CFrame.new(center), col, mat, collide)
 	end
+	local function wbox(name: string, x1: number, x2: number, y1: number, y2: number, z1: number, z2: number, col: Color3, mat: Enum.Material, collide: boolean?): Part
+		local size = Vector3.new(math.abs(x2 - x1), math.abs(y2 - y1), math.abs(z2 - z1))
+		local center = Vector3.new((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5)
+		return makePart(cave, name, size, CFrame.new(center), col, mat, collide)
+	end
 
-	-- Room 1: Cozy Awakening Alcove (floor Y = 20)
-	box("R1_Floor", -350, -326, 6, 10, -42, -22, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
-	box("R1_Ceiling", -350, -326, 22, 26, -42, -22, CAVE_SAND_DARK, Enum.Material.Sandstone)
-	box("R1_WallWest", -350, -348, 10, 22, -42, -22, CAVE_SAND, Enum.Material.Sandstone)
-	box("R1_WallNorth", -350, -326, 10, 22, -42, -40, CAVE_SAND, Enum.Material.Sandstone)
-	box("R1_WallSouth", -350, -326, 10, 22, -24, -22, CAVE_SAND, Enum.Material.Sandstone)
-	box("R1_DoorN", -328, -326, 10, 22, -42, -36, CAVE_SAND, Enum.Material.Sandstone)
-	box("R1_DoorS", -328, -326, 10, 22, -28, -22, CAVE_SAND, Enum.Material.Sandstone)
-	box("R1_DoorTop", -328, -326, 20, 22, -36, -28, CAVE_SAND, Enum.Material.Sandstone)
+	-- =========================================================================
+	-- ROOM 1: Cozy Awakening Alcove (World Floor Y = 24.0, Ceiling Y = 36.0)
+	-- =========================================================================
+	wbox("R1_Floor", -348, -326, 20, 24, -57, -37, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R1_Ceiling", -348, -326, 36, 40, -57, -37, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R1_WallWest", -348, -346, 24, 36, -57, -37, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R1_WallNorth", -348, -326, 24, 36, -57, -55, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R1_WallSouth", -348, -326, 24, 36, -39, -37, CAVE_SAND, Enum.Material.Sandstone)
+	-- Wide 10-stud doorway facing +X (Z = -52 .. -42, Y = 24 .. 34)
+	wbox("R1_DoorN", -328, -326, 24, 36, -57, -52, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R1_DoorS", -328, -326, 24, 36, -42, -37, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R1_DoorTop", -328, -326, 34, 36, -52, -42, CAVE_SAND, Enum.Material.Sandstone)
 
-	makePart(cave, "R1_TableTop", Vector3.new(4.6, 0.4, 2.8), CFrame.new(-342, 12.6 + YO, -34), TIMBER_DARK, Enum.Material.Wood)
+	makePart(cave, "R1_TableTop", Vector3.new(4.6, 0.4, 2.8), CFrame.new(-342, 26.6, -49), TIMBER_DARK, Enum.Material.Wood)
 	for _, tx in { -344, -340 } do
-		for _, tz in { -35.1, -32.9 } do
-			makePart(cave, "R1_TableLeg", Vector3.new(0.4, 2.4, 0.4), CFrame.new(tx, 11.2 + YO, tz), TIMBER_DARK, Enum.Material.Wood)
+		for _, tz in { -50.1, -47.9 } do
+			makePart(cave, "R1_TableLeg", Vector3.new(0.4, 2.4, 0.4), CFrame.new(tx, 25.2, tz), TIMBER_DARK, Enum.Material.Wood)
 		end
 	end
-	makePart(cave, "R1_Bowl", Vector3.new(1.1, 0.45, 1.1), CFrame.new(-341.2, 13.0 + YO, -34.2), Color3.fromRGB(218, 208, 194), Enum.Material.SmoothPlastic, false)
-	makePart(cave, "R1_Cup", Vector3.new(0.55, 0.65, 0.55), CFrame.new(-343.0, 13.1 + YO, -33.7), Color3.fromRGB(142, 92, 54), Enum.Material.Wood, false)
-	makePart(cave, "R1_ChairSeat", Vector3.new(1.8, 0.35, 1.8), CFrame.new(-342, 11.5 + YO, -31.2), TIMBER_MID, Enum.Material.Wood)
-	makePart(cave, "R1_ChairBack", Vector3.new(1.8, 2.2, 0.35), CFrame.new(-342, 12.6 + YO, -30.4), TIMBER_MID, Enum.Material.Wood)
+	makePart(cave, "R1_Bowl", Vector3.new(1.1, 0.45, 1.1), CFrame.new(-341.2, 27.0, -49.2), Color3.fromRGB(218, 208, 194), Enum.Material.SmoothPlastic, false)
+	makePart(cave, "R1_Cup", Vector3.new(0.55, 0.65, 0.55), CFrame.new(-343.0, 27.1, -48.7), Color3.fromRGB(142, 92, 54), Enum.Material.Wood, false)
+	makePart(cave, "R1_ChairSeat", Vector3.new(1.8, 0.35, 1.8), CFrame.new(-342, 25.5, -46.2), TIMBER_MID, Enum.Material.Wood)
+	makePart(cave, "R1_ChairBack", Vector3.new(1.8, 2.2, 0.35), CFrame.new(-342, 26.6, -45.4), TIMBER_MID, Enum.Material.Wood)
 	for _, cx in { -342.7, -341.3 } do
-		for _, cz in { -31.9, -30.5 } do
-			makePart(cave, "R1_ChairLeg", Vector3.new(0.28, 1.4, 0.28), CFrame.new(cx, 10.7 + YO, cz), TIMBER_DARK, Enum.Material.Wood)
+		for _, cz in { -46.9, -45.5 } do
+			makePart(cave, "R1_ChairLeg", Vector3.new(0.28, 1.4, 0.28), CFrame.new(cx, 24.7, cz), TIMBER_DARK, Enum.Material.Wood)
 		end
 	end
-	makePart(cave, "R1_FloorPlankA", Vector3.new(4.2, 0.16, 1.2), CFrame.new(-334, 10.08 + YO, -31) * CFrame.Angles(0, math.rad(14), 0), TIMBER_DARK, Enum.Material.WoodPlanks, false)
-	makePart(cave, "R1_FloorPlankB", Vector3.new(3.6, 0.16, 1.1), CFrame.new(-330.5, 10.08 + YO, -35.5) * CFrame.Angles(0, math.rad(-22), 0), TIMBER_MID, Enum.Material.WoodPlanks, false)
-	addWallTorch(cave, Vector3.new(-338, 15.2 + YO, -39.5), 25, 1.45)
+	makePart(cave, "R1_FloorPlankA", Vector3.new(4.2, 0.16, 1.2), CFrame.new(-334, 24.08, -45.5) * CFrame.Angles(0, math.rad(14), 0), TIMBER_DARK, Enum.Material.WoodPlanks, false)
+	makePart(cave, "R1_FloorPlankB", Vector3.new(3.6, 0.16, 1.1), CFrame.new(-330.5, 24.08, -50.2) * CFrame.Angles(0, math.rad(-22), 0), TIMBER_MID, Enum.Material.WoodPlanks, false)
+	addWallTorch(cave, Vector3.new(-337, 29.4, -54.5), 25, 1.45)
 
-	-- Room 2A: Sprint Sign Hall
-	box("R2A_Floor", -328, -304, 6, 10, -39, -25, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
-	box("R2A_Ceiling", -328, -304, 22, 26, -39, -25, CAVE_SAND_DARK, Enum.Material.Sandstone)
-	box("R2A_WallN", -328, -304, 10, 22, -39, -37, CAVE_SAND, Enum.Material.Sandstone)
-	box("R2A_WallE", -306, -304, 10, 22, -39, -25, CAVE_SAND, Enum.Material.Sandstone)
-	box("R2A_WallS", -328, -316, 10, 22, -27, -25, CAVE_SAND, Enum.Material.Sandstone)
-	addCaveTutorialSign(cave, "Sign_Sprint", Vector3.new(0.35, 3.6, 6.8), CFrame.new(-306.2, 15.2 + YO, -32), Enum.NormalId.Left, "Press 'CTRL' to\ntoggle sprinting.")
-	addWallTorch(cave, Vector3.new(-306.8, 15.4 + YO, -36.0), 28, 1.15)
+	-- =========================================================================
+	-- SEGMENT 2A: East Sprint Hall with Subtle Step-Down (Y = 24.0 -> 22.0)
+	-- =========================================================================
+	wbox("R2A_FloorUpper", -326, -312, 18, 24.0, -54, -40, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2A_Step1", -313, -310, 22.0, 23.0, -52, -42, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2A_FloorLower", -312, -298, 18, 22.0, -54, -40, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2A_Ceiling", -326, -298, 34, 38, -54, -40, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R2A_WallN", -326, -298, 22, 34, -54, -52, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2A_WallE", -300, -298, 22, 34, -54, -40, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2A_WallS", -326, -310, 22, 34, -42, -40, CAVE_SAND, Enum.Material.Sandstone)
+	addCaveTutorialSign(cave, "Sign_Sprint", Vector3.new(0.35, 3.6, 6.8), CFrame.new(-300.2, 27.2, -47), Enum.NormalId.Left, "Press 'CTRL' to\ntoggle sprinting.")
+	addWallTorch(cave, Vector3.new(-300.8, 27.4, -50.8), 26, 1.15)
 
-	-- Room 2B: Roll Sign Hall
-	box("R2B_Floor", -318, -304, 6, 10, -27, -4, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
-	box("R2B_Ceiling", -318, -304, 22, 26, -27, -4, CAVE_SAND_DARK, Enum.Material.Sandstone)
-	box("R2B_WallW", -318, -316, 10, 22, -27, -4, CAVE_SAND, Enum.Material.Sandstone)
-	box("R2B_WallE", -306, -304, 10, 22, -27, -16, CAVE_SAND, Enum.Material.Sandstone)
-	box("R2B_WallS", -318, -304, 10, 22, -6, -4, CAVE_SAND, Enum.Material.Sandstone)
-	addCaveTutorialSign(cave, "Sign_Roll", Vector3.new(6.8, 3.6, 0.35), CFrame.new(-311, 15.2 + YO, -6.2), Enum.NormalId.Front, "Press 'Q' to roll\nforward and go a\nlittle faster.")
-	makePart(cave, "R2B_Crate", Vector3.new(2.2, 2.2, 2.2), CFrame.new(-314.4, 11.1 + YO, -7.8), TIMBER_MID, Enum.Material.WoodPlanks)
-	addWallTorch(cave, Vector3.new(-307.2, 15.2 + YO, -6.8), 28, 1.15)
+	-- =========================================================================
+	-- SEGMENT 2B: South Undulating Hall (Y = 22.0 -> 23.0 ridge -> 20.5 drop)
+	-- =========================================================================
+	wbox("R2B_FloorN", -312, -298, 18, 22.0, -40, -30, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2B_StepUp", -310, -300, 22.0, 22.5, -33.5, -32.0, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2B_Ridge", -310, -300, 22.0, 23.0, -32.0, -28.0, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2B_StepDown1", -310, -300, 20.5, 22.2, -28.0, -26.5, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2B_StepDown2", -310, -300, 20.5, 21.3, -26.5, -25.0, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2B_FloorS", -312, -298, 16, 20.5, -30, -18, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2B_Ceiling", -312, -298, 33, 37, -40, -18, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R2B_WallE", -300, -298, 20.5, 34, -40, -18, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2B_WallS", -312, -298, 20.5, 33, -20, -18, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2B_WallW", -312, -310, 20.5, 34, -40, -30, CAVE_SAND, Enum.Material.Sandstone)
+	addCaveTutorialSign(cave, "Sign_Roll", Vector3.new(6.8, 3.6, 0.35), CFrame.new(-305, 25.8, -20.2), Enum.NormalId.Front, "Press 'Q' to roll\nforward and go a\nlittle faster.")
+	makePart(cave, "R2B_Crate", Vector3.new(2.2, 2.2, 2.2), CFrame.new(-308.5, 21.6, -21.5), TIMBER_MID, Enum.Material.WoodPlanks)
+	addWallTorch(cave, Vector3.new(-301.0, 26.0, -20.8), 26, 1.15)
 
-	-- Room 2C + 2D: Long Sprint Hall + Low Roll-Under Gap
-	box("R2C_Floor", -306, -274, 6, 10, -18, -4, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
-	box("R2C_Ceiling", -306, -274, 22, 26, -18, -4, CAVE_SAND_DARK, Enum.Material.Sandstone)
-	box("R2C_WallN", -306, -274, 10, 22, -18, -16, CAVE_SAND, Enum.Material.Sandstone)
-	box("R2C_WallE", -276, -274, 10, 22, -18, 6, CAVE_SAND, Enum.Material.Sandstone)
-	box("R2C_WallS", -306, -286, 10, 22, -6, -4, CAVE_SAND, Enum.Material.Sandstone)
-	addCaveTutorialSign(cave, "Sign_SprintFree", Vector3.new(0.35, 3.6, 6.8), CFrame.new(-276.2, 15.2 + YO, -11), Enum.NormalId.Left, "You'll want to be\nsprinting all the\ntime. It's free!")
-	addWallTorch(cave, Vector3.new(-292, 15.2 + YO, -15.5), 28, 1.1)
+	-- =========================================================================
+	-- SEGMENT 2C: Twisting West Hall (Y = 20.5 -> 19.0)
+	-- =========================================================================
+	wbox("R2C_FloorE", -326, -310, 16, 20.5, -32, -18, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2C_Step", -328, -325, 19.0, 19.75, -30, -20, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2C_FloorW", -342, -326, 15, 19.0, -32, -18, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2C_Ceiling", -342, -310, 32, 36, -32, -18, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R2C_WallN", -342, -310, 19, 32, -32, -30, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2C_WallW", -342, -340, 19, 32, -32, -18, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2C_WallS", -330, -310, 19, 32, -20, -18, CAVE_SAND, Enum.Material.Sandstone)
+	makePart(cave, "R2C_Plank", Vector3.new(3.8, 0.16, 1.2), CFrame.new(-322, 20.58, -25) * CFrame.Angles(0, math.rad(-18), 0), TIMBER_DARK, Enum.Material.WoodPlanks, false)
+	addWallTorch(cave, Vector3.new(-326, 25.2, -29.5), 26, 1.1)
 
-	box("R2D_Floor", -288, -274, 6, 10, -6, 6, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
-	box("R2D_Ceiling", -288, -274, 22, 26, -6, 6, CAVE_SAND_DARK, Enum.Material.Sandstone)
-	box("R2D_WallW", -288, -286, 10, 22, -6, 6, CAVE_SAND, Enum.Material.Sandstone)
-	local lowBeam = box("R2D_LowBeam", -286, -276, 15.35, 22, -3.5, 1.5, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	-- =========================================================================
+	-- SEGMENT 2D: S-Bend South + Long East Sprint Hall (Y = 19.0 -> 20.2 -> 19.0)
+	-- =========================================================================
+	wbox("R2DS_Floor", -342, -328, 15, 19.0, -18, 4, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2DS_StepN", -340, -330, 19.0, 19.6, -12.5, -11.0, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2DS_Rise", -340, -330, 19.0, 20.2, -11.0, -6.5, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2DS_StepS", -340, -330, 19.0, 19.6, -6.5, -5.0, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2DS_Ceiling", -342, -328, 31, 35, -18, 4, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R2DS_WallW", -342, -340, 19, 31, -18, 4, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2DS_WallS", -342, -328, 19, 31, 2, 4, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2DS_WallE", -330, -328, 19, 31, -18, -7, CAVE_SAND, Enum.Material.Sandstone)
+	addWallTorch(cave, Vector3.new(-339.2, 24.4, 1.2), 26, 1.1)
+
+	wbox("R2DE_Floor", -330, -286, 15, 19.0, -9, 4, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2DE_Ceiling", -330, -286, 31, 35, -9, 4, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R2DE_WallN", -330, -286, 19, 31, -9, -7, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2DE_WallE", -288, -286, 19, 31, -9, 4, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2DE_WallS", -330, -298, 19, 31, 2, 4, CAVE_SAND, Enum.Material.Sandstone)
+	addCaveTutorialSign(cave, "Sign_SprintFree", Vector3.new(0.35, 3.6, 6.8), CFrame.new(-288.2, 24.2, -2.5), Enum.NormalId.Left, "You'll want to be\nsprinting all the\ntime. It's free!")
+	addWallTorch(cave, Vector3.new(-310, 24.4, -6.5), 26, 1.1)
+	addWallTorch(cave, Vector3.new(-288.8, 24.4, -6.0), 26, 1.1)
+
+	-- =========================================================================
+	-- SEGMENT 2E: Low Roll-Under Gap Tunnel (Y = 19.0 -> 18.5)
+	-- =========================================================================
+	wbox("R2E_Floor", -300, -286, 14.5, 18.5, 4, 14, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R2E_Ceiling", -300, -286, 31, 35, 4, 14, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R2E_WallW", -300, -298, 18.5, 31, 4, 14, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R2E_WallE", -288, -286, 18.5, 31, 4, 14, CAVE_SAND, Enum.Material.Sandstone)
+	local lowBeam = wbox("R2E_LowBeam", -298, -288, 23.85, 31, 5.5, 10.0, CAVE_SAND_DARK, Enum.Material.Sandstone)
 	lowBeam:SetAttribute("NoParkour", true)
-	addCaveTutorialSign(cave, "Sign_RollGap", Vector3.new(6.0, 2.6, 0.35), CFrame.new(-281, 17.5 + YO, -3.7), Enum.NormalId.Front, "Press 'Q' to roll\nunder this gap.")
-	addWallTorch(cave, Vector3.new(-285.5, 14.2 + YO, -4.2), 26, 1.1)
+	addCaveTutorialSign(cave, "Sign_RollGap", Vector3.new(6.0, 2.6, 0.35), CFrame.new(-293, 26.2, 5.3), Enum.NormalId.Front, "Press 'Q' to roll\nunder this gap.")
+	addWallTorch(cave, Vector3.new(-297.5, 22.8, 4.8), 24, 1.05)
 
-	-- Room 3: Cool Blue-Grey Stone Chasm Air-Dive Chamber
-	box("R3_Ceiling", -300, -262, 28, 32, 4, 42, CAVE_CHASM_DARK, Enum.Material.Rock)
-	box("R3_WallW", -300, -298, 0, 28, 4, 42, CAVE_CHASM, Enum.Material.Rock)
-	box("R3_WallS", -300, -262, 0, 28, 40, 42, CAVE_CHASM, Enum.Material.Rock)
-	box("R3_WallN_W", -300, -286, 10, 28, 4, 6, CAVE_CHASM, Enum.Material.Rock)
-	box("R3_WallN_E", -276, -262, 10, 28, 4, 6, CAVE_CHASM, Enum.Material.Rock)
-	box("R3_WallN_Top", -286, -276, 22, 28, 4, 6, CAVE_CHASM, Enum.Material.Rock)
-	box("R3_WallE_N", -264, -262, 0, 28, 4, 30, CAVE_CHASM, Enum.Material.Rock)
-	box("R3_WallE_S", -264, -262, 0, 28, 38, 42, CAVE_CHASM, Enum.Material.Rock)
-	box("R3_WallE_Top", -264, -262, 21, 28, 30, 38, CAVE_CHASM, Enum.Material.Rock)
-	box("R3_LedgeNorth", -298, -264, 0, 10, 4, 15, CAVE_CHASM, Enum.Material.Slate)
-	box("R3_JumpBlock", -284, -278, 10, 11.2, 12.2, 15.0, CAVE_CHASM_DARK, Enum.Material.Rock)
-	box("R3_PitFloor", -298, -264, -2, 2, 15, 29, CAVE_CHASM_DARK, Enum.Material.Rock)
-	makeWedge(cave, "R3_RecoveryRamp", Vector3.new(6.0, 8.0, 13.5), CFrame.new(-294.5, 6.0 + YO, 21.75), CAVE_CHASM, Enum.Material.Slate)
-	box("R3_LedgeSouth", -298, -264, 0, 10, 29, 40, CAVE_CHASM, Enum.Material.Slate)
-	addCaveTutorialSign(cave, "Sign_DiveGap", Vector3.new(0.35, 3.6, 6.8), CFrame.new(-264.3, 15.2 + YO, 11.4), Enum.NormalId.Left, "Press 'Q' in\nmid-air to dive\nacross the gap.")
-	addWallTorch(cave, Vector3.new(-274, 14.5 + YO, 14.2), 34, 1.25)
-	addWallTorch(cave, Vector3.new(-274, 14.5 + YO, 30.0), 34, 1.25)
-	local chasmLight = makePart(cave, "ChasmLight", Vector3.new(6, 0.6, 6), CFrame.new(-281, 27.6 + YO, 22), Color3.fromRGB(132, 178, 214), Enum.Material.Neon, false)
-	chasmLight.Transparency = 0.25
+	-- =========================================================================
+	-- ROOM 3: Cool Blue-Slate 30-Stud Air-Dive Chasm (Double Jump falls short!)
+	-- North Launch Ledge Z = 12..20, CLEAR AIR GAP Z = 20..50 (30 studs!), South Ledge Z = 50..57.5
+	-- =========================================================================
+	wbox("R3_Ceiling", -312, -274, 38, 42, 12, 59.5, CAVE_CHASM_DARK, Enum.Material.Rock)
+	wbox("R3_WallW", -312, -310, 8, 38, 12, 59.5, CAVE_CHASM, Enum.Material.Rock)
+	wbox("R3_WallS", -312, -274, 8, 38, 57.5, 59.5, CAVE_CHASM, Enum.Material.Rock)
+	-- North Wall with clean 10-stud doorway from 2E (X = -298..-288, Y = 18.5..31)
+	wbox("R3_WallN_W", -312, -298, 18.5, 38, 12, 14, CAVE_CHASM, Enum.Material.Rock)
+	wbox("R3_WallN_E", -288, -274, 18.5, 38, 12, 14, CAVE_CHASM, Enum.Material.Rock)
+	wbox("R3_WallN_Top", -298, -288, 31, 38, 12, 14, CAVE_CHASM, Enum.Material.Rock)
+	-- East Wall with clean South exit doorway into 3B-East (Z = 50..57.5, Y = 18.5..29.5)
+	wbox("R3_WallE_N", -276, -274, 8, 38, 12, 50, CAVE_CHASM, Enum.Material.Rock)
+	wbox("R3_WallE_Top", -276, -274, 29.5, 38, 50, 59.5, CAVE_CHASM, Enum.Material.Rock)
+
+	wbox("R3_LedgeNorth", -310, -276, 8, 18.5, 12, 20.0, CAVE_CHASM, Enum.Material.Slate)
+	local jumpPed = wbox("R3_JumpBlock", -296.5, -289.5, 18.5, 19.7, 17.0, 20.0, CAVE_CHASM_DARK, Enum.Material.Rock)
+	jumpPed:SetAttribute("NoParkour", true)
+	wbox("R3_PitFloor", -310, -276, 5, 8.0, 20.0, 50.0, CAVE_CHASM_DARK, Enum.Material.Rock)
+	-- Decorative sunken slate pillar deep below the gap (adds dramatic chasm depth without aiding jump)
+	local spire = wbox("R3_AbyssSpire", -286, -281, 8.0, 12.2, 33, 38, CAVE_CHASM, Enum.Material.Rock)
+	spire:SetAttribute("NoParkour", true)
+	-- West-wall Recovery Ramp (sloping UP from Pit Z = +44 back to North Launch Ledge Z = +20 so falling players retry!)
+	makeWedge(
+		cave,
+		"R3_RecoveryRamp",
+		Vector3.new(6.0, 10.5, 24.0),
+		CFrame.new(-307.0, 13.25, 32.0) * CFrame.Angles(0, math.rad(180), 0),
+		CAVE_CHASM,
+		Enum.Material.Slate
+	)
+	wbox("R3_LedgeSouth", -310, -276, 8, 18.5, 50.0, 57.5, CAVE_CHASM, Enum.Material.Slate)
+	addCaveTutorialSign(cave, "Sign_DiveGap", Vector3.new(0.35, 3.8, 7.2), CFrame.new(-276.4, 23.8, 17.5), Enum.NormalId.Left, "Press 'Q' in\nmid-air to dive\nacross the gap.")
+	addWallTorch(cave, Vector3.new(-284, 23.0, 19.2), 38, 1.55)
+	addWallTorch(cave, Vector3.new(-302, 23.0, 19.2), 36, 1.45)
+	addWallTorch(cave, Vector3.new(-284, 23.0, 50.8), 38, 1.55)
+	addWallTorch(cave, Vector3.new(-302, 23.0, 50.8), 36, 1.45)
+	local chasmLight = makePart(cave, "ChasmLight", Vector3.new(7, 0.6, 12), CFrame.new(-293, 37.4, 35), Color3.fromRGB(148, 196, 234), Enum.Material.Neon, false)
+	chasmLight.Transparency = 0.2
 	local cpl = Instance.new("PointLight")
-	cpl.Color = Color3.fromRGB(128, 174, 212)
-	cpl.Brightness = 0.95
-	cpl.Range = 36
+	cpl.Color = Color3.fromRGB(148, 196, 234)
+	cpl.Brightness = 1.8
+	cpl.Range = 60
 	cpl.Shadows = false
 	cpl.Parent = chasmLight
+	-- Mid-cavern & abyssal cool slate fill lights so North launch pedestal, 30-stud gap, recovery ramp & far South ledge stay crystal clear!
+	for idx, lpos in {
+		Vector3.new(-293, 24.5, 22.0),
+		Vector3.new(-293, 15.0, 35.0),
+		Vector3.new(-293, 24.5, 48.0),
+	} do
+		local node = makePart(cave, "ChasmFillLight" .. tostring(idx), Vector3.new(1, 1, 1), CFrame.new(lpos), Color3.fromRGB(142, 192, 232), Enum.Material.SmoothPlastic, false)
+		node.Transparency = 1
+		local pl = Instance.new("PointLight")
+		pl.Color = Color3.fromRGB(142, 192, 232)
+		pl.Brightness = 1.65
+		pl.Range = 46
+		pl.Shadows = false
+		pl.Parent = node
+	end
 
-	-- Room 4: Ledge Wall-Climb Chamber
-	box("R4_LowFloor", -264, -248, 6, 10, 28, 42, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
-	local climbLedge = box("R4_ClimbLedge", -248, -234, 6, 19, 28, 42, CAVE_SAND, Enum.Material.Sandstone)
+	-- =========================================================================
+	-- SEGMENT 3B: Descending Twisting Hall Into Tall Climb Shaft (Y = 18.5 -> 15.5 -> 12.0)
+	-- =========================================================================
+	wbox("R3BE_FloorW", -276, -264, 14, 18.5, 48, 59.5, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R3BE_Step", -265, -262, 15.5, 17.0, 50, 57.5, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R3BE_FloorE", -264, -250, 12, 15.5, 48, 59.5, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R3BE_Ceiling", -276, -250, 29.5, 33.5, 48, 59.5, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R3BE_WallN", -276, -262, 15.5, 29.5, 48, 50, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R3BE_WallS", -276, -250, 15.5, 29.5, 57.5, 59.5, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R3BE_WallE", -252, -250, 15.5, 29.5, 48, 59.5, CAVE_SAND, Enum.Material.Sandstone)
+	addWallTorch(cave, Vector3.new(-252.8, 21.0, 56.5), 26, 1.15)
+
+	wbox("R3BN_FloorS", -264, -250, 11, 15.5, 44, 50, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R3BN_Step", -262, -252, 12.0, 13.75, 42, 44.5, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R3BN_FloorN", -264, -250, 8, 12.0, 38, 42.5, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R3BN_Ceiling", -264, -250, 29.5, 33.5, 38, 48, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R3BN_WallW", -264, -262, 12, 29.5, 40, 48, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R3BN_WallE", -252, -250, 12, 29.5, 40, 48, CAVE_SAND, Enum.Material.Sandstone)
+
+	-- =========================================================================
+	-- ROOM 4: Tall 17-Stud Vertical Wall-Climb Ledge Chamber (Y = 12.0 -> Y = 29.0!)
+	-- Double Jump reaches ~14.5 studs max, so players MUST Wall-Climb + Ledge Mantle!
+	-- =========================================================================
+	wbox("R4_LowFloor", -264, -248, 8, 12.0, 26, 40, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	local climbLedge = wbox("R4_ClimbLedge", -248, -234, 8, 29.0, 26, 40, CAVE_SAND, Enum.Material.Sandstone)
 	climbLedge:SetAttribute("NoParkour", false)
-	box("R4_Ceiling", -264, -232, 31, 35, 26, 42, CAVE_SAND_DARK, Enum.Material.Sandstone)
-	box("R4_WallS", -264, -232, 10, 31, 40, 42, CAVE_SAND, Enum.Material.Sandstone)
-	box("R4_WallE", -234, -232, 10, 31, 26, 42, CAVE_SAND, Enum.Material.Sandstone)
-	box("R4_WallN_W", -262, -248, 10, 31, 26, 28, CAVE_SAND, Enum.Material.Sandstone)
-	box("R4_ConnFloor", -248, -234, 15, 19, 20, 28, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
-	box("R4_ConnCeil", -248, -234, 31, 35, 20, 28, CAVE_SAND_DARK, Enum.Material.Sandstone)
-	box("R4_ConnWallW", -250, -248, 19, 31, 20, 28, CAVE_SAND, Enum.Material.Sandstone)
-	box("R4_ConnWallE", -236, -234, 19, 31, 20, 28, CAVE_SAND, Enum.Material.Sandstone)
-	addCaveTutorialSign(cave, "Sign_Climb", Vector3.new(0.35, 3.6, 6.2), CFrame.new(-248.2, 14.8 + YO, 31.8), Enum.NormalId.Left, "Jump & hold 'W'\nnear a ledge to\nclimb up!")
-	addWallTorch(cave, Vector3.new(-248.6, 15.0 + YO, 38.2), 30, 1.15)
-	addWallTorch(cave, Vector3.new(-236.5, 24.0 + YO, 24.0), 28, 1.1)
+	-- Subtle sandstone rim highlighting the high climbable lip at Y = 29.0 (non-collidable so WallClimb flows!)
+	wbox("R4_ClimbLipHighlight", -248.18, -247.8, 28.4, 29.0, 28.2, 37.8, CAVE_SAND_FLOOR, Enum.Material.Sandstone, false)
+	wbox("R4_Ceiling", -264, -232, 41, 45, 26, 40, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R4_WallW", -264, -262, 12, 41, 26, 40, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R4_WallN_W", -264, -248, 12, 41, 26, 28, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R4_WallS_E", -252, -232, 12, 41, 38, 40, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R4_WallS_Top", -264, -252, 29.5, 41, 38, 40, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R4_WallE", -234, -232, 12, 41, 26, 40, CAVE_SAND, Enum.Material.Sandstone)
+	-- Upper Connector Hall at Y = 29.0 seamlessly joining Room 5 (Campfire Chamber doorway X = -248..-236, Z = 20..22)
+	wbox("R4_ConnFloor", -248, -234, 25, 29.0, 20, 26, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
+	wbox("R4_ConnCeil", -248, -234, 41, 45, 20, 26, CAVE_SAND_DARK, Enum.Material.Sandstone)
+	wbox("R4_ConnWallW", -250, -248, 29, 41, 20, 26, CAVE_SAND, Enum.Material.Sandstone)
+	wbox("R4_ConnWallE", -236, -234, 29, 41, 20, 26, CAVE_SAND, Enum.Material.Sandstone)
+	addCaveTutorialSign(cave, "Sign_Climb", Vector3.new(0.35, 3.8, 6.6), CFrame.new(-248.2, 17.5, 32.0), Enum.NormalId.Left, "Press the jump\nbutton & hold 'W'\non a ledge to\nclimb up.")
+	addWallTorch(cave, Vector3.new(-261.2, 18.2, 33.0), 30, 1.15)
+	addWallTorch(cave, Vector3.new(-248.6, 20.0, 36.8), 32, 1.2)
+	addWallTorch(cave, Vector3.new(-248.6, 32.5, 29.2), 28, 1.15)
+	addWallTorch(cave, Vector3.new(-236.5, 34.0, 23.0), 28, 1.1)
 
 	-- Room 5: Elder-ton's Campfire Chamber (floor Y = 29.0)
 	box("R5_Floor", -262, -222, 15, 19, -16, 22, CAVE_SAND_FLOOR, Enum.Material.Sandstone)
@@ -444,12 +556,12 @@ local function buildMultiRoomStarterCave(worldRoot: Folder)
 	makePart(cave, "CliffCaveBrow", Vector3.new(8, 4.5, 22), CFrame.new(-192, 45.5, 3), CLIFF_ROCK, Enum.Material.Slate)
 	makePart(cave, "CliffCaveBrowSnow", Vector3.new(9.5, 1.5, 23.5), CFrame.new(-192, 48.1, 3), COLD_SNOW, Enum.Material.Snow)
 	-- Multi-tiered snowy alpine mountain cap over the Dead Man's Grotto massif
-	makePart(cave, "CliffSnowMain", Vector3.new(166, 3.0, 128), CFrame.new(-274, 49.5, 0), COLD_SNOW, Enum.Material.Snow)
+	makePart(cave, "CliffSnowMain", Vector3.new(166, 3.0, 132), CFrame.new(-274, 49.5, 1), COLD_SNOW, Enum.Material.Snow)
 	makePart(cave, "CliffPeakTop", Vector3.new(92, 12, 74), CFrame.new(-294, 56.5, -8), CLIFF_ROCK, Enum.Material.Slate)
 	makePart(cave, "CliffPeakSnow", Vector3.new(94, 2.0, 76), CFrame.new(-294, 63.0, -8), COLD_SNOW, Enum.Material.Snow)
 	makePart(cave, "CliffOuterN", Vector3.new(164, 50, 6), CFrame.new(-274, 24, -62), CLIFF_ROCK, Enum.Material.Slate)
-	makePart(cave, "CliffOuterS", Vector3.new(164, 50, 6), CFrame.new(-274, 24, 62), CLIFF_ROCK, Enum.Material.Slate)
-	makePart(cave, "CliffOuterW", Vector3.new(6, 50, 128), CFrame.new(-356, 24, 0), CLIFF_ROCK, Enum.Material.Slate)
+	makePart(cave, "CliffOuterS", Vector3.new(164, 50, 6), CFrame.new(-274, 24, 63.5), CLIFF_ROCK, Enum.Material.Slate)
+	makePart(cave, "CliffOuterW", Vector3.new(6, 50, 132), CFrame.new(-356, 24, 1), CLIFF_ROCK, Enum.Material.Slate)
 
 	cave.Parent = caveFolder
 end

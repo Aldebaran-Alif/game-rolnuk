@@ -6,6 +6,7 @@
 --     Gives starter quest "Bandit Trouble" (5 Thieves -> +150G, +90 EXP) & repeatable "Meadow Bounty".
 -- All progress persists inside PlayerDataService active save slot.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -72,7 +73,38 @@ local function getNpcFolder(): Folder
 	return nf
 end
 
--- Build Elder-ton: stylized R6 Skeleton Mentor with cool Pain-from-Naruto spiky orange hair & dark cloak!
+-- Build Elder-ton: Classic Roblox Skeleton (exposed ribcage, spine, pelvis, skull grin)
+-- crowned with vibrant Orange Spiky Hair ("rambut oren jigrak"), rigged with live R6 Motor6D joints
+-- + hidden Demo Sword for live O'Myers fireside combat demonstrations!
+local function weldTo(parentLimb: BasePart, child: BasePart, relCF: CFrame)
+	child.Anchored = false
+	child.Massless = true
+	child.CanCollide = false
+	child.CFrame = parentLimb.CFrame * relCF
+	child.Parent = parentLimb.Parent
+	local wc = Instance.new("WeldConstraint")
+	wc.Part0 = parentLimb
+	wc.Part1 = child
+	wc.Parent = child
+end
+
+local function makeMotor(
+	name: string,
+	part0: BasePart,
+	part1: BasePart,
+	c0: CFrame,
+	c1: CFrame
+): Motor6D
+	local m = Instance.new("Motor6D")
+	m.Name = name
+	m.Part0 = part0
+	m.Part1 = part1
+	m.C0 = c0
+	m.C1 = c1
+	m.Parent = part0
+	return m
+end
+
 local function buildElderTonModel(): (Model, BasePart, ProximityPrompt)
 	local npcFolder = getNpcFolder()
 	local old = npcFolder:FindFirstChild("ElderTon")
@@ -87,108 +119,159 @@ local function buildElderTonModel(): (Model, BasePart, ProximityPrompt)
 	model.Name = "ElderTon"
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local boneCol = Color3.fromRGB(194, 188, 176)
-	local boneDark = Color3.fromRGB(146, 138, 126)
-	local cloakCol = Color3.fromRGB(26, 24, 34)
-	local cloakTrim = Color3.fromRGB(168, 42, 48) -- Akatsuki-inspired dark crimson accent
-	local hairOrange = Color3.fromRGB(232, 118, 42)
-	local hairBright = Color3.fromRGB(246, 146, 66)
+	local boneIvory = Color3.fromRGB(228, 222, 208)
+	local boneMid = Color3.fromRGB(196, 188, 174)
+	local boneDark = Color3.fromRGB(154, 146, 134)
+	local socketCol = Color3.fromRGB(18, 16, 22)
+	local hairOrange = Color3.fromRGB(238, 114, 28)
+	local hairBright = Color3.fromRGB(255, 152, 52)
+	local hairDeep = Color3.fromRGB(198, 78, 18)
 
-	local hrp = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), cloakCol, Enum.Material.SmoothPlastic, false)
+	local hrp = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), boneMid, Enum.Material.SmoothPlastic, false)
 	hrp.Transparency = 1
 	hrp.CFrame = baseCF
 	hrp.Parent = model
 
-	-- Skeletal torso inside high-collar dark cloak
-	local torso = makePart("Torso", Vector3.new(1.9, 2.0, 1.0), cloakCol, Enum.Material.Fabric, true)
-	torso.CFrame = baseCF
-	torso.Parent = model
-
-	-- Visible skeletal ribcage chest bars
-	for ry = -0.35, 0.45, 0.36 do
-		local rib = makePart("Rib", Vector3.new(1.35, 0.16, 1.06), boneCol, Enum.Material.SmoothPlastic, false)
-		rib.CFrame = baseCF * CFrame.new(0, ry, -0.02)
-		rib.Parent = model
+	-- Invisible structural R6 limb hubs connected via real Motor6Ds so the client drives smooth 60fps poses!
+	local function makeBoneHub(name: string, size: Vector3, cf: CFrame): Part
+		local p = makePart(name, size, boneIvory, Enum.Material.SmoothPlastic, false)
+		p.Anchored = false
+		p.Massless = true
+		p.Transparency = 1
+		p.CFrame = cf
+		p.Parent = model
+		return p
 	end
-	local collar = makePart("HighCollar", Vector3.new(2.15, 0.72, 1.24), cloakCol, Enum.Material.Fabric, false)
-	collar.CFrame = baseCF * CFrame.new(0, 0.85, 0.08)
-	collar.Parent = model
-	local collarTrim = makePart("CollarTrim", Vector3.new(2.20, 0.14, 1.28), cloakTrim, Enum.Material.SmoothPlastic, false)
-	collarTrim.CFrame = baseCF * CFrame.new(0, 1.18, 0.08)
-	collarTrim.Parent = model
 
-	-- Skull head with hollow dark eye sockets + bright piercing purple-white eyes + grin
-	local head = makePart("Head", Vector3.new(1.22, 1.22, 1.22), boneCol, Enum.Material.SmoothPlastic, true)
-	head.CFrame = baseCF * CFrame.new(0, 1.62, 0)
-	head.Parent = model
+	local torso = makeBoneHub("Torso", Vector3.new(2.0, 2.0, 1.0), baseCF)
+	local head = makeBoneHub("Head", Vector3.new(1.24, 1.24, 1.24), baseCF * CFrame.new(0, 1.62, 0))
+	local rArm = makeBoneHub("Right Arm", Vector3.new(0.75, 1.85, 0.75), baseCF * CFrame.new(1.32, 0, 0))
+	local lArm = makeBoneHub("Left Arm", Vector3.new(0.75, 1.85, 0.75), baseCF * CFrame.new(-1.32, 0, 0))
+	local rLeg = makeBoneHub("Right Leg", Vector3.new(0.72, 1.85, 0.72), baseCF * CFrame.new(0.54, -1.9, 0))
+	local lLeg = makeBoneHub("Left Leg", Vector3.new(0.72, 1.85, 0.72), baseCF * CFrame.new(-0.54, -1.9, 0))
 
-	for _, ex in { -0.24, 0.24 } do
-		local socket = makePart("EyeSocket", Vector3.new(0.28, 0.26, 0.08), Color3.fromRGB(16, 14, 22), Enum.Material.SmoothPlastic, false)
-		socket.CFrame = head.CFrame * CFrame.new(ex, 0.08, -0.60)
-		socket.Parent = model
-		local pupil = makePart("EyeGlow", Vector3.new(0.11, 0.11, 0.06), Color3.fromRGB(198, 174, 255), Enum.Material.Neon, false)
-		pupil.CFrame = head.CFrame * CFrame.new(ex, 0.08, -0.63)
-		pupil.Parent = model
+	-- Real R6 Motor6D rig (standard pivot positions so poses match R6 movement/combat!)
+	makeMotor("RootJoint", hrp, torso, CFrame.new(0, 0, 0), CFrame.new(0, 0, 0))
+	makeMotor("Neck", torso, head, CFrame.new(0, 1.0, 0), CFrame.new(0, -0.62, 0))
+	makeMotor("Right Shoulder", torso, rArm, CFrame.new(1.18, 0.72, 0), CFrame.new(0, 0.72, 0))
+	makeMotor("Left Shoulder", torso, lArm, CFrame.new(-1.18, 0.72, 0), CFrame.new(0, 0.72, 0))
+	makeMotor("Right Hip", torso, rLeg, CFrame.new(0.54, -0.94, 0), CFrame.new(0, 0.88, 0))
+	makeMotor("Left Hip", torso, lLeg, CFrame.new(-0.54, -0.94, 0), CFrame.new(0, 0.88, 0))
+
+	-- CLASSIC ROBLOX SKELETON TORSO (Exposed hollow ribcage, spine, clavicle & pelvis — NO cloak!)
+	weldTo(torso, makePart("SpineShaft", Vector3.new(0.38, 1.86, 0.36), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0, 0.14))
+	for _, vy in { -0.58, -0.26, 0.06, 0.38, 0.68 } do
+		weldTo(torso, makePart("Vertebra", Vector3.new(0.48, 0.16, 0.44), boneDark, Enum.Material.SmoothPlastic, false), CFrame.new(0, vy, 0.16))
 	end
-	local nose = makePart("NoseCavity", Vector3.new(0.12, 0.16, 0.06), Color3.fromRGB(32, 28, 36), Enum.Material.SmoothPlastic, false)
-	nose.CFrame = head.CFrame * CFrame.new(0, -0.14, -0.60)
-	nose.Parent = model
-	local jaw = makePart("JawGrin", Vector3.new(0.68, 0.14, 0.08), Color3.fromRGB(36, 32, 40), Enum.Material.SmoothPlastic, false)
-	jaw.CFrame = head.CFrame * CFrame.new(0, -0.38, -0.59)
-	jaw.Parent = model
+	-- Collarbone & Sternum
+	weldTo(torso, makePart("Clavicle", Vector3.new(1.78, 0.24, 0.34), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.80, -0.02))
+	weldTo(torso, makePart("Sternum", Vector3.new(0.34, 1.02, 0.20), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.24, -0.44))
+	-- 4 pairs of classic hollow curved ribs (front, sides & back bars with crisp visible gaps between ribs!)
+	local ribYs = { 0.56, 0.30, 0.04, -0.22 }
+	local ribWidths = { 1.62, 1.56, 1.44, 1.24 }
+	for idx, ry in ribYs do
+		local rw = ribWidths[idx]
+		local halfW = rw * 0.5
+		-- Front rib bar (split left/right slightly around sternum for authentic skeleton silhouette)
+		weldTo(torso, makePart("RibFrontL" .. tostring(idx), Vector3.new(halfW - 0.12, 0.15, 0.18), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(-(halfW * 0.5 + 0.06), ry, -0.42))
+		weldTo(torso, makePart("RibFrontR" .. tostring(idx), Vector3.new(halfW - 0.12, 0.15, 0.18), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(halfW * 0.5 + 0.06, ry, -0.42))
+		-- Side wrap-around ribs
+		weldTo(torso, makePart("RibSideL" .. tostring(idx), Vector3.new(0.18, 0.15, 0.72), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(-halfW, ry, -0.08))
+		weldTo(torso, makePart("RibSideR" .. tostring(idx), Vector3.new(0.18, 0.15, 0.72), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(halfW, ry, -0.08))
+		-- Back ribs connecting into spine
+		weldTo(torso, makePart("RibBack" .. tostring(idx), Vector3.new(rw, 0.14, 0.18), boneDark, Enum.Material.SmoothPlastic, false), CFrame.new(0, ry, 0.28))
+	end
+	-- Skeletal Pelvis / Hip Bowl
+	weldTo(torso, makePart("PelvisMain", Vector3.new(1.54, 0.36, 0.62), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.82, -0.02))
+	weldTo(torso, makePart("PelvisCenter", Vector3.new(0.58, 0.44, 0.66), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.92, -0.02))
+	weldTo(torso, makePart("PelvisNotchL", Vector3.new(0.32, 0.20, 0.68), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(-0.46, -0.86, -0.02))
+	weldTo(torso, makePart("PelvisNotchR", Vector3.new(0.32, 0.20, 0.68), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(0.46, -0.86, -0.02))
 
-	-- Cool spiky Pain-from-Naruto-style spiky hair crown (layered angled spikes radiating cleanly!)
-	local hairBase = makePart("HairCrown", Vector3.new(1.36, 0.36, 1.34), hairOrange, Enum.Material.SmoothPlastic, false)
-	hairBase.CFrame = head.CFrame * CFrame.new(0, 0.56, 0.04)
-	hairBase.Parent = model
+	-- CLASSIC ROBLOX SKULL HEAD + VIBRANT ORANGE SPIKY HAIR ("rambut oren jigrak")
+	weldTo(head, makePart("SkullCranium", Vector3.new(1.22, 0.94, 1.20), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.12, 0))
+	weldTo(head, makePart("SkullJaw", Vector3.new(0.92, 0.40, 0.96), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.44, -0.08))
+	weldTo(head, makePart("SkullCheekL", Vector3.new(0.22, 0.24, 0.30), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(-0.56, -0.18, -0.34))
+	weldTo(head, makePart("SkullCheekR", Vector3.new(0.22, 0.24, 0.30), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0.56, -0.18, -0.34))
+	-- Classic hollow black eye sockets + subtle warm amber pinpoint glint
+	for _, ex in { -0.26, 0.26 } do
+		weldTo(head, makePart("EyeSocket", Vector3.new(0.32, 0.30, 0.12), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(ex, 0.10, -0.57))
+		weldTo(head, makePart("EyeGlint", Vector3.new(0.09, 0.09, 0.06), Color3.fromRGB(255, 224, 168), Enum.Material.Neon, false), CFrame.new(ex, 0.12, -0.62))
+	end
+	-- Classic skeleton nose cavity & vertical-slotted bony teeth grin
+	weldTo(head, makePart("NoseCavity", Vector3.new(0.16, 0.20, 0.10), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.14, -0.58))
+	weldTo(head, makePart("JawGrinBack", Vector3.new(0.74, 0.18, 0.08), socketCol, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.44, -0.54))
+	for _, tx in { -0.24, -0.08, 0.08, 0.24 } do
+		weldTo(head, makePart("Tooth", Vector3.new(0.08, 0.20, 0.10), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(tx, -0.44, -0.55))
+	end
 
-	local spikes: { { size: Vector3, cf: CFrame, bright: boolean } } = {
-		{ size = Vector3.new(0.32, 1.05, 0.42), cf = CFrame.new(0, 0.96, -0.05) * CFrame.Angles(math.rad(-14), 0, 0), bright = true },
-		{ size = Vector3.new(0.30, 0.96, 0.40), cf = CFrame.new(-0.46, 0.88, -0.10) * CFrame.Angles(math.rad(-12), math.rad(18), math.rad(28)), bright = false },
-		{ size = Vector3.new(0.30, 0.96, 0.40), cf = CFrame.new(0.46, 0.88, -0.10) * CFrame.Angles(math.rad(-12), math.rad(-18), math.rad(-28)), bright = false },
-		{ size = Vector3.new(0.28, 0.90, 0.38), cf = CFrame.new(-0.62, 0.64, 0.24) * CFrame.Angles(math.rad(16), math.rad(35), math.rad(46)), bright = true },
-		{ size = Vector3.new(0.28, 0.90, 0.38), cf = CFrame.new(0.62, 0.64, 0.24) * CFrame.Angles(math.rad(16), math.rad(-35), math.rad(-46)), bright = true },
-		{ size = Vector3.new(0.32, 0.94, 0.42), cf = CFrame.new(0, 0.86, 0.44) * CFrame.Angles(math.rad(36), 0, 0), bright = false },
-		{ size = Vector3.new(0.26, 0.78, 0.34), cf = CFrame.new(-0.32, 0.72, 0.50) * CFrame.Angles(math.rad(42), math.rad(22), math.rad(18)), bright = true },
-		{ size = Vector3.new(0.26, 0.78, 0.34), cf = CFrame.new(0.32, 0.72, 0.50) * CFrame.Angles(math.rad(42), math.rad(-22), math.rad(-18)), bright = true },
-		-- Side-front anime bangs framing the skull
-		{ size = Vector3.new(0.22, 0.64, 0.26), cf = CFrame.new(-0.56, 0.26, -0.44) * CFrame.Angles(math.rad(-18), math.rad(16), math.rad(14)), bright = false },
-		{ size = Vector3.new(0.22, 0.64, 0.26), cf = CFrame.new(0.56, 0.26, -0.44) * CFrame.Angles(math.rad(-18), math.rad(-16), math.rad(-14)), bright = false },
+	-- Bold Orange Spiky Hair ("rambut oren jigrak") welded straight to Head so spikes bounce on nods & swings!
+	weldTo(head, makePart("HairCrownBase", Vector3.new(1.38, 0.34, 1.34), hairDeep, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.56, 0.04))
+	local spikes: { { size: Vector3, cf: CFrame, col: Color3 } } = {
+		-- Tall center & front-upturned jigrak spikes
+		{ size = Vector3.new(0.36, 1.18, 0.46), cf = CFrame.new(0, 1.04, -0.10) * CFrame.Angles(math.rad(-18), 0, 0), col = hairBright },
+		{ size = Vector3.new(0.30, 1.04, 0.42), cf = CFrame.new(-0.34, 0.98, -0.26) * CFrame.Angles(math.rad(-26), math.rad(16), math.rad(20)), col = hairOrange },
+		{ size = Vector3.new(0.30, 1.04, 0.42), cf = CFrame.new(0.34, 0.98, -0.26) * CFrame.Angles(math.rad(-26), math.rad(-16), math.rad(-20)), col = hairOrange },
+		-- Side spiky flare
+		{ size = Vector3.new(0.32, 1.02, 0.42), cf = CFrame.new(-0.56, 0.88, 0.02) * CFrame.Angles(math.rad(-6), math.rad(24), math.rad(36)), col = hairBright },
+		{ size = Vector3.new(0.32, 1.02, 0.42), cf = CFrame.new(0.56, 0.88, 0.02) * CFrame.Angles(math.rad(-6), math.rad(-24), math.rad(-36)), col = hairBright },
+		{ size = Vector3.new(0.30, 0.94, 0.40), cf = CFrame.new(-0.68, 0.64, 0.28) * CFrame.Angles(math.rad(18), math.rad(38), math.rad(52)), col = hairOrange },
+		{ size = Vector3.new(0.30, 0.94, 0.40), cf = CFrame.new(0.68, 0.64, 0.28) * CFrame.Angles(math.rad(18), math.rad(-38), math.rad(-52)), col = hairOrange },
+		-- Back wild spiky silhouette
+		{ size = Vector3.new(0.36, 1.06, 0.46), cf = CFrame.new(0, 0.92, 0.44) * CFrame.Angles(math.rad(38), 0, 0), col = hairOrange },
+		{ size = Vector3.new(0.28, 0.88, 0.38), cf = CFrame.new(-0.38, 0.78, 0.54) * CFrame.Angles(math.rad(46), math.rad(24), math.rad(22)), col = hairBright },
+		{ size = Vector3.new(0.28, 0.88, 0.38), cf = CFrame.new(0.38, 0.78, 0.54) * CFrame.Angles(math.rad(46), math.rad(-24), math.rad(-22)), col = hairBright },
+		-- Front temple bangs framing the skull
+		{ size = Vector3.new(0.24, 0.66, 0.28), cf = CFrame.new(-0.58, 0.30, -0.42) * CFrame.Angles(math.rad(-22), math.rad(18), math.rad(16)), col = hairDeep },
+		{ size = Vector3.new(0.24, 0.66, 0.28), cf = CFrame.new(0.58, 0.30, -0.42) * CFrame.Angles(math.rad(-22), math.rad(-18), math.rad(-16)), col = hairDeep },
 	}
 	for i, sp in spikes do
-		local w = makeWedge("HairSpike" .. tostring(i), sp.size, if sp.bright then hairBright else hairOrange, Enum.Material.SmoothPlastic)
-		w.CFrame = head.CFrame * sp.cf
-		w.Parent = model
+		local w = makeWedge("HairSpike" .. tostring(i), sp.size, sp.col, Enum.Material.SmoothPlastic)
+		weldTo(head, w, sp.cf)
 	end
 
-	-- Skeletal bone arms resting gently toward knees + crossed legs sitting by the campfire!
-	local rArm = makePart("Right Arm", Vector3.new(0.84, 1.8, 0.84), cloakCol, Enum.Material.Fabric, false)
-	rArm.CFrame = baseCF * CFrame.new(1.36, -0.18, -0.35) * CFrame.Angles(math.rad(28), 0, math.rad(-10))
-	rArm.Parent = model
-	local rHand = makePart("RightBoneHand", Vector3.new(0.56, 0.44, 0.56), boneCol, Enum.Material.SmoothPlastic, false)
-	rHand.CFrame = rArm.CFrame * CFrame.new(0, -0.98, 0)
-	rHand.Parent = model
+	-- CLASSIC SKELETAL ARMS (Slender bone shafts + knuckle joints!)
+	local function buildBoneArm(hub: BasePart, prefix: string)
+		weldTo(hub, makePart(prefix .. "ShoulderBall", Vector3.new(0.46, 0.44, 0.46), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.68, 0))
+		weldTo(hub, makePart(prefix .. "Humerus", Vector3.new(0.28, 0.74, 0.28), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.30, 0))
+		weldTo(hub, makePart(prefix .. "Elbow", Vector3.new(0.38, 0.32, 0.38), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.06, 0))
+		weldTo(hub, makePart(prefix .. "Forearm", Vector3.new(0.26, 0.72, 0.32), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.42, 0))
+		weldTo(hub, makePart(prefix .. "Hand", Vector3.new(0.44, 0.32, 0.44), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.84, 0))
+	end
+	buildBoneArm(rArm, "R_")
+	buildBoneArm(lArm, "L_")
 
-	local lArm = makePart("Left Arm", Vector3.new(0.84, 1.8, 0.84), cloakCol, Enum.Material.Fabric, false)
-	lArm.CFrame = baseCF * CFrame.new(-1.36, -0.18, -0.35) * CFrame.Angles(math.rad(28), 0, math.rad(10))
-	lArm.Parent = model
-	local lHand = makePart("LeftBoneHand", Vector3.new(0.56, 0.44, 0.56), boneCol, Enum.Material.SmoothPlastic, false)
-	lHand.CFrame = lArm.CFrame * CFrame.new(0, -0.98, 0)
-	lHand.Parent = model
+	-- CLASSIC SKELETAL LEGS (Femur, kneecap, tibia & bony foot!)
+	local function buildBoneLeg(hub: BasePart, prefix: string)
+		weldTo(hub, makePart(prefix .. "HipBall", Vector3.new(0.46, 0.42, 0.46), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.68, 0))
+		weldTo(hub, makePart(prefix .. "Femur", Vector3.new(0.32, 0.78, 0.32), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, 0.28, 0))
+		weldTo(hub, makePart(prefix .. "Knee", Vector3.new(0.42, 0.34, 0.42), boneDark, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.10, -0.03))
+		weldTo(hub, makePart(prefix .. "Tibia", Vector3.new(0.28, 0.76, 0.28), boneIvory, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.48, 0))
+		weldTo(hub, makePart(prefix .. "Foot", Vector3.new(0.46, 0.24, 0.68), boneMid, Enum.Material.SmoothPlastic, false), CFrame.new(0, -0.86, -0.14))
+	end
+	buildBoneLeg(rLeg, "R_")
+	buildBoneLeg(lLeg, "L_")
 
-	local rLeg = makePart("Right Leg", Vector3.new(0.68, 1.85, 0.68), boneDark, Enum.Material.SmoothPlastic, true)
-	rLeg.CFrame = baseCF * CFrame.new(0.58, -1.45, -0.78) * CFrame.Angles(math.rad(82), math.rad(-26), 0)
-	rLeg.Parent = model
-	local lLeg = makePart("Left Leg", Vector3.new(0.68, 1.85, 0.68), boneDark, Enum.Material.SmoothPlastic, true)
-	lLeg.CFrame = baseCF * CFrame.new(-0.58, -1.45, -0.78) * CFrame.Angles(math.rad(82), math.rad(26), 0)
-	lLeg.Parent = model
+	-- Toggleable Demo Sword welded to Right Hand (invisible until M1 / Heavy Attack demo!)
+	local swordParts: { { name: string, size: Vector3, col: Color3, mat: Enum.Material, cf: CFrame } } = {
+		{ name = "DemoSword_Grip", size = Vector3.new(0.22, 0.22, 0.95), col = Color3.fromRGB(72, 46, 28), mat = Enum.Material.Leather, cf = CFrame.new(0, -0.88, -0.15) },
+		{ name = "DemoSword_Pommel", size = Vector3.new(0.32, 0.32, 0.26), col = Color3.fromRGB(204, 166, 72), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.88, 0.38) },
+		{ name = "DemoSword_Guard", size = Vector3.new(1.18, 0.24, 0.26), col = Color3.fromRGB(142, 134, 126), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.88, -0.66) },
+		{ name = "DemoSword_Blade", size = Vector3.new(0.38, 0.12, 3.75), col = Color3.fromRGB(234, 240, 248), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.88, -2.62) },
+		{ name = "DemoSword_Tip", size = Vector3.new(0.24, 0.10, 0.62), col = Color3.fromRGB(246, 250, 255), mat = Enum.Material.Metal, cf = CFrame.new(0, -0.88, -4.74) },
+	}
+	for _, sp in swordParts do
+		local p = makePart(sp.name, sp.size, sp.col, sp.mat, false)
+		p.Transparency = 1
+		p:SetAttribute("IsElderTonSword", true)
+		weldTo(rArm, p, sp.cf)
+	end
 
-	-- Overhead Nameplate
+	-- Overhead Nameplate (floating neatly above orange spiky hair!)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "TutorNpcPlate"
 	bb.Adornee = head
 	bb.Size = UDim2.fromOffset(180, 56)
-	bb.StudsOffset = Vector3.new(0, 2.9, 0)
+	bb.StudsOffset = Vector3.new(0, 3.2, 0)
 	bb.MaxDistance = 85
 	bb.Parent = head
 
@@ -226,12 +309,13 @@ local function buildElderTonModel(): (Model, BasePart, ProximityPrompt)
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 13
+	prompt.MaxActivationDistance = 14
 	prompt.RequiresLineOfSight = false
-	prompt.Parent = torso
+	prompt.Parent = hrp
 
 	model.PrimaryPart = hrp
 	model.Parent = npcFolder
+	CollectionService:AddTag(model, "AnimatedElderTon")
 	return model, hrp, prompt
 end
 
@@ -461,24 +545,157 @@ local function pushQuestSnapshot(player: Player, slot: PlayerDataService.SaveSlo
 	questSync:FireClient(player, "Tracker", buildTrackerSnapshot(slot))
 end
 
-local function buildElderTonDialogue(slot: PlayerDataService.SaveSlotData, token: number)
-	local spk = WorldZones.TutorNpc.displayName .. " — " .. WorldZones.TutorNpc.roleTitle
-	if slot.tutorialState == "Pending" then
+local function buildElderTonLessonScreen(stepKey: string, token: number, isFirstTime: boolean): { [string]: any }
+	local spk = WorldZones.TutorNpc.displayName
+	if stepKey == "intro" then
 		return {
 			sessionToken = token,
 			speaker = spk,
-			text = "Ah, adventurer, you've arrived! Come warm up by the fire. Want a quick combat tutorial once you head out to Havenbrook Village, or skip straight ahead?",
+			richText = true,
+			cutsceneMode = "intro",
+			demoAnim = "Idle",
+			text = "Ah, adventurer, you've arrived! Come, sit down by the fire, let us begin.",
 			choices = {
-				{ id = "tutor:start", label = "Yes, teach me the basics! (Tutorial)" },
-				{ id = "tutor:skip", label = "Skip Tutorial (Open Cave Exit)" },
+				{ id = "tutor:step:story", label = "..." },
+				{ id = "tutor:skip", label = "I would like to skip the tutorial." },
 			},
 		}
+	elseif stepKey == "story" then
+		return {
+			sessionToken = token,
+			speaker = spk,
+			richText = true,
+			cutsceneMode = "sit_fade",
+			demoAnim = "Idle",
+			text = "...And that's the story of how I became swordsman of the year. But enough about me. It's about time I taught you how to defend yourself out in the wild.",
+			choices = {
+				{ id = "tutor:step:block", label = "..." },
+				{ id = "tutor:skip", label = "Skip Tutorial" },
+			},
+		}
+	elseif stepKey == "block" then
+		return {
+			sessionToken = token,
+			speaker = spk,
+			richText = true,
+			cutsceneMode = "active",
+			demoAnim = "Block",
+			practiceKey = "F",
+			practiceHint = "Try holding [F] to practice Block!",
+			text = "Hold <font color='#FFE066'>[F]</font> to <font color='#FFE066'>Block</font>. Blocking drastically reduces incoming damage from most attacks!",
+			choices = {
+				{ id = "tutor:step:blockbreak", label = "..." },
+				{ id = "tutor:skip", label = "Skip Tutorial" },
+			},
+		}
+	elseif stepKey == "blockbreak" then
+		return {
+			sessionToken = token,
+			speaker = spk,
+			richText = true,
+			cutsceneMode = "active",
+			demoAnim = "BlockBreak",
+			text = "Careful though! Blocking too many heavy blows will <font color='#FF5E5E'>Block Break</font> your guard — leaving you dizzy and wide open!",
+			choices = {
+				{ id = "tutor:step:parry", label = "..." },
+			},
+		}
+	elseif stepKey == "parry" then
+		return {
+			sessionToken = token,
+			speaker = spk,
+			richText = true,
+			cutsceneMode = "active",
+			demoAnim = "Parry",
+			practiceKey = "F",
+			practiceHint = "Tap [F] to practice Parry timing!",
+			text = "Tap <font color='#FFE066'>[F]</font> right before an attack lands to <font color='#FFE066'>Parry</font>! A clean parry negates ALL damage and staggers your foe!",
+			choices = {
+				{ id = "tutor:step:roll", label = "..." },
+			},
+		}
+	elseif stepKey == "roll" then
+		return {
+			sessionToken = token,
+			speaker = spk,
+			richText = true,
+			cutsceneMode = "active",
+			demoAnim = "Roll",
+			practiceKey = "Q",
+			practiceHint = "Press [Q] to practice Roll / Dive!",
+			text = "Press <font color='#FFE066'>[Q]</font> to <font color='#FFE066'>Roll</font> past unparryable red attacks — or press <font color='#FFE066'>[Q]</font> in mid-air to <font color='#FFE066'>Dive</font> across gaps!",
+			choices = {
+				{ id = "tutor:step:combat", label = "..." },
+			},
+		}
+	elseif stepKey == "combat" then
+		return {
+			sessionToken = token,
+			speaker = spk,
+			richText = true,
+			cutsceneMode = "active",
+			demoAnim = "HeavyCombo",
+			practiceKey = "R",
+			practiceHint = "Try pressing [Click] or [R] for Heavy!",
+			text = "Equip your weapon and <font color='#FFE066'>[Click]</font> for fast M1 combos, or press <font color='#FFE066'>[R]</font> to unleash a guard-crushing <font color='#FFE066'>Heavy Attack</font>!",
+			choices = {
+				{ id = "tutor:step:town", label = "..." },
+			},
+		}
+	elseif stepKey == "town" then
+		return {
+			sessionToken = token,
+			speaker = spk,
+			richText = true,
+			cutsceneMode = "active",
+			demoAnim = "Idle",
+			text = "Outside lies <font color='#FFE066'>Cold Trail</font> and <font color='#FFE066'>Havenbrook Village</font>. Use <font color='#FFE066'>Cabinets</font> for gear & skills, <font color='#FFE066'>Mirrors</font> to warp, <font color='#FFE066'>Beds</font> to set spawn, and <font color='#FFE066'>Bankers</font> to guard your Gold!",
+			choices = {
+				{ id = "tutor:step:confirm", label = "..." },
+			},
+		}
+	end
+
+	-- Final confirmation check (exact O'Myers "Did you understand everything I said?" loop!)
+	return {
+		sessionToken = token,
+		speaker = spk,
+		richText = true,
+		cutsceneMode = "active",
+		demoAnim = "Idle",
+		text = "Did you understand everything I said?",
+		choices = {
+			{ id = "tutor:step:block", label = "No." },
+			{ id = if isFirstTime then "tutor:complete_lesson" else "tutor:replay_done", label = "Yes." },
+		},
+	}
+end
+
+local ELDER_VALID_STEPS: { [string]: boolean } = {
+	intro = true,
+	story = true,
+	block = true,
+	blockbreak = true,
+	parry = true,
+	roll = true,
+	combat = true,
+	town = true,
+	confirm = true,
+}
+
+local function buildElderTonDialogue(slot: PlayerDataService.SaveSlotData, token: number)
+	local spk = WorldZones.TutorNpc.displayName
+	if slot.tutorialState == "Pending" then
+		return buildElderTonLessonScreen("intro", token, true)
 	elseif slot.tutorialState == "Active" then
 		return {
 			sessionToken = token,
 			speaker = spk,
-			text = "The red barrier is open! Follow the stone exit tunnel east across Sunlit Prairie into Havenbrook Village and hit a Training Dummy. Controls: Click = Attack, R = Heavy, F = Block/Parry, Q = Roll/Dive.",
+			richText = true,
+			demoAnim = "Idle",
+			text = "The red barrier is open! Head east down the cave mouth onto <font color='#FFE066'>Cold Trail</font>, glide down to <font color='#FFE066'>Havenbrook Village</font>, and test your swings on a Training Dummy!",
 			choices = {
+				{ id = "tutor:step:story", label = "Replay Combat Lesson" },
 				{ id = "tutor:warp", label = "Fast-Warp to Havenbrook Village" },
 				{ id = "close", label = "I'll run through the tunnel!" },
 			},
@@ -487,10 +704,13 @@ local function buildElderTonDialogue(slot: PlayerDataService.SaveSlotData, token
 	return {
 		sessionToken = token,
 		speaker = spk,
-		text = "Well then, off you go! Head east down the cave exit tunnel across Sunlit Prairie to reach Havenbrook Village — spend Skill Points at the Cabinet and store Gold with Teller!",
+		richText = true,
+		demoAnim = "Idle",
+		text = "Well then, off you go! Head east out of <font color='#FFE066'>Dead Man's Grotto</font> to reach <font color='#FFE066'>Havenbrook Village</font> — spend Skill Points at the Cabinet and store Gold with Teller!",
 		choices = {
+			{ id = "tutor:step:story", label = "Replay Combat Lesson" },
 			{ id = "tutor:warp", label = "Fast-Warp to Havenbrook Village" },
-			{ id = "close", label = "I'll run out the cave!" },
+			{ id = "close", label = "I'll head out now!" },
 		},
 	}
 end
@@ -789,13 +1009,40 @@ function QuestDialogueService.Start()
 			return
 		end
 
-		if choiceId == "tutor:start" and slot.tutorialState == "Pending" then
+		-- Interactive O'Myers Fireside Tutorial lesson steps (server-validated whitelist!)
+		local prefixStep = "tutor:step:"
+		if string.sub(choiceId, 1, #prefixStep) == prefixStep and sess.npcId == WorldZones.TutorNpc.id then
+			local stepKey = string.sub(choiceId, #prefixStep + 1)
+			if not ELDER_VALID_STEPS[stepKey] then
+				closeSession(player)
+				return
+			end
+			local nextTok = sess.token + 1
+			sess.token = nextTok
+			local isFirst = slot.tutorialState == "Pending"
+			local screen = buildElderTonLessonScreen(stepKey, nextTok, isFirst)
+			questSync:FireClient(player, "DialogueScreen", screen)
+			return
+		end
+
+		if (choiceId == "tutor:complete_lesson" or choiceId == "tutor:start") and slot.tutorialState == "Pending" then
 			slot.tutorialState = "Active"
 			slot.tutorialStep = 1
 			player:SetAttribute("TutorialState", "Active")
 			PlayerDataService.MarkDirty(player)
 			pushQuestSnapshot(player, slot)
-			rewardNotify:FireClient(player, "Quest", { text = "Cave Exit Unlocked! Run east down the tunnel into Havenbrook Village!" })
+			questSync:FireClient(player, "CutsceneFinish", {
+				demoAnim = "Wave",
+				bannerHeader = "Quest Start",
+				bannerTitle = "First Impressions",
+				bannerSub = "Exit Dead Man's Grotto & practice in Havenbrook Village!",
+			})
+			closeSession(player)
+			return
+		elseif choiceId == "tutor:replay_done" and sess.npcId == WorldZones.TutorNpc.id then
+			questSync:FireClient(player, "CutsceneFinish", {
+				demoAnim = "Wave",
+			})
 			closeSession(player)
 			return
 		elseif choiceId == "tutor:skip" and slot.tutorialState ~= "Done" then
@@ -803,10 +1050,15 @@ function QuestDialogueService.Start()
 			slot.tutorialStep = 3
 			player:SetAttribute("TutorialState", "Done")
 			PlayerDataService.MarkDirty(player)
+			questSync:FireClient(player, "CutsceneFinish", {
+				demoAnim = "Wave",
+				bannerHeader = "Quest Start",
+				bannerTitle = "First Impressions",
+				bannerSub = "Cave Exit Unlocked — Head to Havenbrook Village!",
+			})
 			closeSession(player)
 			pushQuestSnapshot(player, slot)
 			ProgressionService.GrantReward(player, 40, 35, "Skipped Tutorial Bonus")
-			rewardNotify:FireClient(player, "Quest", { text = "Cave Exit Unlocked! Follow the tunnel out to Havenbrook Village!" })
 			return
 		elseif choiceId == "tutor:warp" and slot.tutorialState ~= "Pending" then
 			closeSession(player)
