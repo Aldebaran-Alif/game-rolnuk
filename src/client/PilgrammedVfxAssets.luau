@@ -409,6 +409,114 @@ function PilgrammedVfxAssets.TriggerHitStop(hitStrength: number, character: Mode
 	end)
 end
 
+-- ============================================================================
+-- 4. CAPPED MODEL HIGHLIGHT (pilgrammed-animation-vfx-sfx §3.4: strict cap <= 10, destroyed when done!)
+-- ============================================================================
+local MAX_ACTIVE_HIGHLIGHTS = 10
+type ActiveHighlightEntry = {
+	model: Model,
+	highlight: Highlight,
+	token: number,
+}
+local activeHighlights: { ActiveHighlightEntry } = {}
+local highlightSeq = 0
+
+function PilgrammedVfxAssets.FlashModelHighlight(
+	model: Model,
+	duration: number,
+	fillColor: Color3,
+	outlineColor: Color3,
+	peakFillTrans: number?,
+	peakOutlineTrans: number?
+)
+	if not model.Parent then
+		return
+	end
+
+	-- Remove any previous telegraph highlight on the same model first
+	for i = #activeHighlights, 1, -1 do
+		if activeHighlights[i].model == model then
+			local old = table.remove(activeHighlights, i)
+			if old and old.highlight.Parent then
+				old.highlight:Destroy()
+			end
+		end
+	end
+
+	-- Enforce strict Roblox engine Highlight cap (evict oldest if full; never leave disabled Highlights around)
+	while #activeHighlights >= MAX_ACTIVE_HIGHLIGHTS do
+		local oldest = table.remove(activeHighlights, 1)
+		if oldest and oldest.highlight.Parent then
+			oldest.highlight:Destroy()
+		end
+	end
+
+	local hl = Instance.new("Highlight")
+	hl.Name = "_PilgrammedHeavyHighlight"
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.FillColor = fillColor
+	hl.OutlineColor = outlineColor
+	hl.FillTransparency = 1
+	hl.OutlineTransparency = 1
+	hl.Adornee = model
+	hl.Parent = model
+
+	highlightSeq += 1
+	local myTok = highlightSeq
+	local entry: ActiveHighlightEntry = {
+		model = model,
+		highlight = hl,
+		token = myTok,
+	}
+	table.insert(activeHighlights, entry)
+
+	local targetFill = peakFillTrans or 0.72
+	local targetOut = peakOutlineTrans or 0.14
+	local totalDur = math.max(0.20, duration)
+	local startAt = os.clock()
+
+	local conn: RBXScriptConnection? = nil
+	local function cleanup()
+		if conn then
+			conn:Disconnect()
+			conn = nil
+		end
+		for i = #activeHighlights, 1, -1 do
+			if activeHighlights[i].token == myTok then
+				table.remove(activeHighlights, i)
+				break
+			end
+		end
+		if hl.Parent then
+			hl:Destroy()
+		end
+	end
+
+	conn = RunService.Heartbeat:Connect(function()
+		if not (model.Parent and hl.Parent) then
+			cleanup()
+			return
+		end
+		local t = (os.clock() - startAt) / totalDur
+		if t >= 1 then
+			cleanup()
+			return
+		end
+		-- Snappy rise (0..0.16), steady readable golden aura (0.16..0.62), smooth fade out (0.62..1.0)
+		local intensity: number
+		if t < 0.16 then
+			intensity = t / 0.16
+		elseif t < 0.62 then
+			intensity = 1.0
+		else
+			local u = (t - 0.62) / 0.38
+			intensity = (1 - u) * (1 - u)
+		end
+		hl.FillTransparency = 1 - (1 - targetFill) * intensity
+		hl.OutlineTransparency = 1 - (1 - targetOut) * intensity
+	end)
+end
+
 PilgrammedVfxAssets.PreloadAll()
 
 return PilgrammedVfxAssets

@@ -736,6 +736,10 @@ local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart,
 	activeSwingTrack = trs.HeavySpin
 
 	PilgrammedVFX.PlayHeavyChargeRing(root, true)
+	local heavyBlade = findEquippedWeaponGlowOrBlade(char)
+	if heavyBlade then
+		PilgrammedVFX.PlayBladeGlint(heavyBlade, true)
+	end
 
 	swingToken += 1
 	local tok = swingToken
@@ -825,6 +829,7 @@ local function performMagicHeavy(char: Model, root: BasePart, now: number)
 	trs.BranchHeavy:Stop(0)
 	trs.BranchHeavy:Play(0.06, 1, 1)
 	activeSwingTrack = trs.BranchHeavy
+	PilgrammedVFX.PlayHeavyChargeRing(root, true)
 
 	if combatAction then
 		combatAction:FireServer("MagicHeavy", spellDir)
@@ -985,6 +990,9 @@ local function bindRemoteCharacter(player: Player, char: Model)
 		elseif clip == "Branch_HeavyCast" then
 			trs.BranchHeavy:Stop(0)
 			trs.BranchHeavy:Play(0.06, 1, 1)
+			if root then
+				PilgrammedVFX.PlayHeavyChargeRing(root, false)
+			end
 		end
 	end)
 

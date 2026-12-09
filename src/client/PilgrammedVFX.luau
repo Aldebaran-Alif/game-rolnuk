@@ -1028,28 +1028,51 @@ function PilgrammedVFX.PlayHitSparks(pos: Vector3, important: boolean)
 	end
 end
 
-function PilgrammedVFX.PlayBladeGlint(part: BasePart, heavy: boolean)
+local HEAVY_GOLD = Color3.fromRGB(255, 224, 68)
+local HEAVY_GOLD_RIM = Color3.fromRGB(255, 246, 168)
+local UNPARRYABLE_RED = Color3.fromRGB(255, 68, 52)
+local UNPARRYABLE_RED_RIM = Color3.fromRGB(255, 162, 136)
+
+function PilgrammedVFX.PlayHeavyBodyHighlight(character: Model, duration: number?, unparryable: boolean?)
+	if not character.Parent then
+		return
+	end
+	local fillCol = if unparryable then UNPARRYABLE_RED else HEAVY_GOLD
+	local outCol = if unparryable then UNPARRYABLE_RED_RIM else HEAVY_GOLD_RIM
+	-- Subtle golden body tint (0.72 fill) + crisp bright golden outline (0.14) during Heavy wind-up!
+	VfxAssets.FlashModelHighlight(character, duration or 0.58, fillCol, outCol, 0.72, 0.14)
+end
+
+function PilgrammedVFX.PlayBladeGlint(part: BasePart, heavy: boolean, unparryable: boolean?)
 	if not part.Parent then
 		return
 	end
-	local q = getQualityAt(part.Position, false)
+	local q = getQualityAt(part.Position, heavy)
 	if q <= 0 then
 		return
 	end
 	local tipAtt = part:FindFirstChild("BladeTip")
-	local col = if heavy then Color3.fromRGB(255, 86, 56) else Color3.fromRGB(255, 236, 154)
+	-- Pilgrammed Telegraph Color Rule: Yellow/Gold = Parryable Heavy (big bright star!), Red = Unparryable (reserved for dodge-only attacks)
+	local col = if unparryable
+		then UNPARRYABLE_RED
+		elseif heavy then HEAVY_GOLD
+		else Color3.fromRGB(255, 238, 162)
+	local coreCol = if unparryable then UNPARRYABLE_RED_RIM else HEAVY_GOLD_RIM
 	local startPos = if tipAtt and tipAtt:IsA("Attachment") then tipAtt.WorldPosition else part.Position
 	local localOff: Vector3? = if tipAtt and tipAtt:IsA("Attachment") then tipAtt.Position else nil
 
-	-- Crisp hand-painted 4-point GlintStar sprite following blade tip (zero Neon spheres or cross bricks!)
-	spawnBillboardFlash(TEX.GlintStar, part, localOff, 0.8, if heavy then 4.4 else 3.0, if heavy then 0.38 else 0.26, col, 72, false)
 	if heavy then
-		spawnTexturedPlane(TEX.ShockwaveRing, CFrame.new(startPos) * CFrame.Angles(math.rad(90), 0, 0), 1.2, 6.2, 0.32, col, 0.18, 3.8)
+		-- Big, unmistakable Pilgrammed Heavy Starburst + crisp inner 4-point GlintStar + golden pulse ring!
+		spawnBillboardFlash(TEX.ParryStarburst, part, localOff, 1.5, 6.8, 0.44, col, 52, false)
+		spawnBillboardFlash(TEX.GlintStar, part, localOff, 1.1, 5.4, 0.40, coreCol, -64, false)
+		spawnTexturedPlane(TEX.ShockwaveRing, CFrame.new(startPos) * CFrame.Angles(math.rad(90), 0, 0), 1.6, 7.6, 0.34, col, 0.14, 4.2)
+	else
+		spawnBillboardFlash(TEX.GlintStar, part, localOff, 0.8, 3.2, 0.26, col, 72, false)
 	end
 end
 
--- Signature Pilgrammed Heavy Attack Wind-Up Air-Ring (Video 1 00:02!)
-function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean)
+-- Signature Pilgrammed Heavy Attack Wind-Up: Large Yellow-Gold Star + Subtle Yellow Body Highlight + Swirling Air-Ring!
+function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean, unparryable: boolean?)
 	if not root.Parent then
 		return
 	end
@@ -1057,25 +1080,42 @@ function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean)
 	if q <= 0 then
 		return
 	end
-	local centerPos = root.Position + Vector3.new(0, 0.35, 0)
-	-- Twin counter-rotating painterly WindSwirlRing planes wrapping tightly around torso!
-	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(centerPos) * CFrame.Angles(math.rad(16), 0, math.rad(12)), 1.6, 7.8, 0.28, WHITE, 0.14, 7.5, nil, root, CFrame.new(0, 0.35, 0) * CFrame.Angles(math.rad(16), 0, math.rad(12)))
-	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(centerPos) * CFrame.Angles(math.rad(-20), math.rad(35), math.rad(-14)), 1.2, 6.2, 0.25, WIND_TINT, 0.24, -6.8, nil, root, CFrame.new(0, 0.25, 0) * CFrame.Angles(math.rad(-20), math.rad(35), math.rad(-14)))
+	local centerPos = root.Position + Vector3.new(0, 0.45, 0)
+	local starCol = if unparryable then UNPARRYABLE_RED else HEAVY_GOLD
+	local rimCol = if unparryable then UNPARRYABLE_RED_RIM else HEAVY_GOLD_RIM
+
+	-- 1. Subtle yellow-gold Highlight around the character/enemy body during Heavy charge!
+	local charModel = root.Parent
+	if charModel and charModel:IsA("Model") then
+		PilgrammedVFX.PlayHeavyBodyHighlight(charModel, 0.62, unparryable)
+	end
+
+	-- 2. Large radiant Heavy wind-up Star Flash right at torso/weapon height so players read Heavy instantly!
+	spawnBillboardFlash(TEX.ParryStarburst, root, Vector3.new(0, 0.55, -0.7), 1.4, 6.4, 0.42, starCol, 48, false)
+	spawnBillboardFlash(TEX.GlintStar, root, Vector3.new(0, 0.55, -0.7), 1.0, 5.0, 0.38, rimCol, -58, false)
+
+	-- 3. Twin counter-rotating painterly WindSwirlRing planes tinted warm pale-gold/white wrapping tightly around torso!
+	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(centerPos) * CFrame.Angles(math.rad(16), 0, math.rad(12)), 1.6, 8.2, 0.30, rimCol, 0.12, 7.5, nil, root, CFrame.new(0, 0.35, 0) * CFrame.Angles(math.rad(16), 0, math.rad(12)))
+	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(centerPos) * CFrame.Angles(math.rad(-20), math.rad(35), math.rad(-14)), 1.2, 6.4, 0.26, starCol, 0.24, -6.8, nil, root, CFrame.new(0, 0.25, 0) * CFrame.Angles(math.rad(-20), math.rad(35), math.rad(-14)))
 	emitPooledBurst({
 		texture = TEX.SparkFleck,
 		pos = centerPos,
-		count = math.max(5, math.floor(8 * q)),
-		color = ColorSequence.new(WHITE, WIND_TINT),
-		speed = NumberRange.new(8, 16),
+		count = math.max(5, math.floor(10 * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, WHITE),
+			ColorSequenceKeypoint.new(0.45, starCol),
+			ColorSequenceKeypoint.new(1, rimCol),
+		}),
+		speed = NumberRange.new(8, 17),
 		size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.30),
-			NumberSequenceKeypoint.new(0.6, 0.18),
+			NumberSequenceKeypoint.new(0, 0.34),
+			NumberSequenceKeypoint.new(0.6, 0.20),
 			NumberSequenceKeypoint.new(1, 0),
 		}),
-		lifetime = NumberRange.new(0.18, 0.30),
+		lifetime = NumberRange.new(0.20, 0.34),
 		spreadDeg = 180,
 		drag = 5.0,
-		lightEmission = 0.6,
+		lightEmission = 0.75,
 		lightInfluence = 0,
 	})
 end
