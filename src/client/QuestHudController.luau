@@ -36,7 +36,34 @@ type TrackerState = {
 	guideTarget: string?,
 }
 
+export type QuestBannerKind = "Started" | "Updated" | "Completed"
+
+type BannerQueueItem = {
+	kind: QuestBannerKind,
+	header: string,
+	title: string,
+	subtitle: string,
+	ready: boolean?,
+}
+
 local started = false
+local enqueueQuestBannerFn: ((BannerQueueItem) -> ())? = nil
+
+-- Public API: any client controller can also trigger the unified Pilgrammed Ink Quest Banner
+function QuestHudController.ShowQuestBanner(kind: QuestBannerKind, title: string, subtitle: string?, headerOverride: string?)
+	if enqueueQuestBannerFn then
+		local defaultHeader = if kind == "Started"
+			then "Quest Started"
+			elseif kind == "Completed" then "Quest Completed"
+			else "Quest Updated"
+		enqueueQuestBannerFn({
+			kind = kind,
+			header = headerOverride or defaultHeader,
+			title = title,
+			subtitle = subtitle or "",
+		})
+	end
+end
 
 function QuestHudController.Start()
 	if started then
@@ -240,90 +267,198 @@ function QuestHudController.Start()
 	practiceLbl.Parent = practicePill
 	InkTheme.AddInkTextStroke(practiceLbl, 1.6)
 
-	-- Iconic Pilgrammed Center-Screen "Quest Start — First Impressions" Dramatic Ink Banner (00:42 of tutor_myers.mp4!)
-	local qBanner = Instance.new("Frame")
-	qBanner.Name = "QuestStartBanner"
+	-- Iconic Pilgrammed Hand-Drawn Ink "Quest Updated / Started / Completed" Banner (matches First Impressions!)
+	-- Uses a dedicated CanvasGroup + FIFO queue + PilgrammedInkTheme (ragged ink cloud, twin filigree swirls,
+	-- wavy sketch divider, subtle ink splatters, serif typography, clamped UIScale, ReducedMotion-safe).
+	local qBanner = Instance.new("CanvasGroup")
+	qBanner.Name = "PilgrammedQuestBanner"
 	qBanner.AnchorPoint = Vector2.new(0.5, 0)
-	qBanner.Position = UDim2.new(0.5, 0, 0.16, 0)
-	qBanner.Size = UDim2.fromOffset(520, 104)
+	qBanner.Position = UDim2.new(0.5, 0, 0, 34)
+	qBanner.Size = UDim2.fromOffset(560, 118)
 	qBanner.BackgroundTransparency = 1
+	qBanner.GroupTransparency = 1
+	qBanner.BorderSizePixel = 0
 	qBanner.Visible = false
+	qBanner.Active = false
 	qBanner.ZIndex = 20
 	qBanner.Parent = gui
 
-	InkTheme.CreateDialogueBanner(qBanner, 20, 0.20)
+	local qBannerScale = Instance.new("UIScale")
+	qBannerScale.Scale = 1
+	qBannerScale.Parent = qBanner
+
+	local function updateBannerLayout()
+		local cam = workspace.CurrentCamera
+		local topY = math.ceil(GuiService.TopbarInset.Max.Y)
+		local baseY = math.max(24, topY + 14)
+		qBanner:SetAttribute("BaseOffsetY", baseY)
+		if not qBanner.Visible then
+			qBanner.Position = UDim2.new(0.5, 0, 0, baseY)
+		end
+		if cam then
+			local vp = cam.ViewportSize
+			local userScale = math.clamp((LocalPlayer:GetAttribute("SettingHudScale") :: number?) or 1.0, 0.75, 1.35)
+			qBannerScale.Scale = math.clamp(math.min(vp.X / 1920, vp.Y / 1080) * 1.15 * userScale, 0.74, 1.24)
+		end
+	end
+	updateBannerLayout()
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(updateBannerLayout)
+	LocalPlayer:GetAttributeChangedSignal("SettingHudScale"):Connect(updateBannerLayout)
+	if qCam then
+		qCam:GetPropertyChangedSignal("ViewportSize"):Connect(updateBannerLayout)
+	end
+
+	-- Hand-drawn ragged ink cloud backdrop + twin ink splatters + flanking filigree swirls!
+	InkTheme.CreateDialogueBanner(qBanner, 20, 0.14)
+	local qFiligreeL = InkTheme.CreateBarFiligree(qBanner, "left", UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(58, 48), 22)
+	local qFiligreeR = InkTheme.CreateBarFiligree(qBanner, "right", UDim2.new(1, -64, 0.5, -24), UDim2.fromOffset(58, 48), 22)
+	local qSplatL = InkTheme.CreateInkSplatter(qBanner, UDim2.fromOffset(48, 28), 32, InkTheme.COLORS.InkGold, 0.68, -14, 21)
+	local qSplatR = InkTheme.CreateInkSplatter(qBanner, UDim2.new(1, -48, 1, -26), 30, InkTheme.COLORS.InkGold, 0.72, 162, 21)
 
 	local qBannerHeader = Instance.new("TextLabel")
-	qBannerHeader.Position = UDim2.fromOffset(0, 10)
-	qBannerHeader.Size = UDim2.new(1, 0, 0, 24)
+	qBannerHeader.Name = "HeaderLabel"
+	qBannerHeader.Position = UDim2.fromOffset(60, 10)
+	qBannerHeader.Size = UDim2.new(1, -120, 0, 22)
 	qBannerHeader.BackgroundTransparency = 1
 	qBannerHeader.FontFace = PILGRAMMED_ITALIC
 	qBannerHeader.TextSize = 18
-	qBannerHeader.TextColor3 = Color3.fromRGB(255, 224, 106)
-	qBannerHeader.Text = "Quest Start"
+	qBannerHeader.TextColor3 = InkTheme.COLORS.InkGold
+	qBannerHeader.Text = "Quest Updated"
+	qBannerHeader.Active = false
 	qBannerHeader.ZIndex = 23
 	qBannerHeader.Parent = qBanner
 	InkTheme.AddInkTextStroke(qBannerHeader, 2.0)
 
+	local qDivider = InkTheme.CreateSketchDivider(qBanner, UDim2.new(0.5, -145, 0, 31), UDim2.fromOffset(290, 8), 23)
+
 	local qBannerTitle = Instance.new("TextLabel")
-	qBannerTitle.Position = UDim2.fromOffset(0, 32)
-	qBannerTitle.Size = UDim2.new(1, 0, 0, 40)
+	qBannerTitle.Name = "QuestTitleLabel"
+	qBannerTitle.Position = UDim2.fromOffset(48, 38)
+	qBannerTitle.Size = UDim2.new(1, -96, 0, 40)
 	qBannerTitle.BackgroundTransparency = 1
 	qBannerTitle.FontFace = PILGRAMMED_FONT
 	qBannerTitle.TextSize = 34
 	qBannerTitle.TextColor3 = InkTheme.COLORS.InkWhite
 	qBannerTitle.Text = "First Impressions"
+	qBannerTitle.Active = false
 	qBannerTitle.ZIndex = 23
 	qBannerTitle.Parent = qBanner
 	InkTheme.AddInkTextStroke(qBannerTitle, 2.6)
 
 	local qBannerSub = Instance.new("TextLabel")
-	qBannerSub.Position = UDim2.fromOffset(18, 72)
-	qBannerSub.Size = UDim2.new(1, -36, 0, 22)
+	qBannerSub.Name = "ObjectiveSubLabel"
+	qBannerSub.Position = UDim2.fromOffset(44, 80)
+	qBannerSub.Size = UDim2.new(1, -88, 0, 24)
 	qBannerSub.BackgroundTransparency = 1
 	qBannerSub.FontFace = PILGRAMMED_SERIF
-	qBannerSub.TextSize = 14
-	qBannerSub.TextColor3 = Color3.fromRGB(224, 218, 208)
+	qBannerSub.TextSize = 16
+	qBannerSub.TextColor3 = Color3.fromRGB(232, 226, 214)
 	qBannerSub.Text = ""
+	qBannerSub.TextTruncate = Enum.TextTruncate.AtEnd
+	qBannerSub.Active = false
 	qBannerSub.ZIndex = 23
 	qBannerSub.Parent = qBanner
-	InkTheme.AddInkTextStroke(qBannerSub, 1.5)
+	InkTheme.AddInkTextStroke(qBannerSub, 1.6)
 
-	local bannerToken = 0
-	local function showQuestStartBanner(headerText: string, titleText: string, subText: string)
-		bannerToken += 1
-		local myTok = bannerToken
-		qBannerHeader.Text = headerText
-		qBannerTitle.Text = titleText
-		qBannerSub.Text = subText
-		qBanner.Visible = true
-		local reduced = GuiService.ReducedMotionEnabled or (LocalPlayer:GetAttribute("SettingReducedMotion") == true)
-		if not reduced then
-			qBanner.Position = UDim2.new(0.5, 0, 0.13, 0)
-			TweenService:Create(qBanner, TweenInfo.new(0.40, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-				Position = UDim2.new(0.5, 0, 0.16, 0),
-			}):Play()
-		else
-			qBanner.Position = UDim2.new(0.5, 0, 0.16, 0)
+	-- Coalescing FIFO Queue so rapid step progress never overlaps & Started/Completed never get dropped!
+	local bannerQueue: { BannerQueueItem } = {}
+	local bannerPlaying = false
+
+	local function getBannerAccent(item: BannerQueueItem): (Color3, Color3)
+		if item.kind == "Completed" then
+			return Color3.fromRGB(118, 246, 156), Color3.fromRGB(178, 255, 198)
+		elseif item.kind == "Started" then
+			return InkTheme.COLORS.InkGold, Color3.fromRGB(255, 236, 168)
+		elseif item.ready == true then
+			return Color3.fromRGB(154, 242, 168), Color3.fromRGB(214, 252, 218)
 		end
-		task.delay(3.5, function()
-			if bannerToken ~= myTok then
-				return
-			end
-			if not reduced then
-				TweenService:Create(qBanner, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Position = UDim2.new(0.5, 0, 0.12, 0),
-				}):Play()
-				task.delay(0.36, function()
-					if bannerToken == myTok then
-						qBanner.Visible = false
-					end
-				end)
-			else
+		return Color3.fromRGB(255, 234, 152), Color3.fromRGB(236, 228, 204)
+	end
+
+	local function pumpBannerQueue()
+		if bannerPlaying then
+			return
+		end
+		local nextItem = table.remove(bannerQueue, 1)
+		if not nextItem then
+			return
+		end
+		bannerPlaying = true
+
+		local accentCol, ornamentCol = getBannerAccent(nextItem)
+		qBannerHeader.Text = nextItem.header
+		qBannerHeader.TextColor3 = accentCol
+		qBannerTitle.Text = nextItem.title
+		qBannerSub.Text = nextItem.subtitle
+		qBannerSub.Visible = (nextItem.subtitle ~= "")
+		qDivider.ImageColor3 = ornamentCol
+		qFiligreeL.ImageColor3 = ornamentCol
+		qFiligreeR.ImageColor3 = ornamentCol
+		qSplatL.ImageColor3 = accentCol
+		qSplatR.ImageColor3 = accentCol
+
+		local baseY = (qBanner:GetAttribute("BaseOffsetY") :: number?) or 34
+		local reduced = GuiService.ReducedMotionEnabled or (LocalPlayer:GetAttribute("SettingReducedMotion") == true)
+		qBanner.Visible = true
+
+		task.spawn(function()
+			if reduced then
+				qBanner.Position = UDim2.new(0.5, 0, 0, baseY)
+				qBanner.GroupTransparency = 0
+				task.wait(2.8)
+				qBanner.GroupTransparency = 1
 				qBanner.Visible = false
+			else
+				qBanner.Position = UDim2.new(0.5, 0, 0, baseY - 16)
+				qBanner.GroupTransparency = 1
+				local enterTween = TweenService:Create(qBanner, TweenInfo.new(0.38, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+					Position = UDim2.new(0.5, 0, 0, baseY),
+					GroupTransparency = 0,
+				})
+				enterTween:Play()
+				enterTween.Completed:Wait()
+
+				-- Hold shorter if another quest banner is already waiting in queue!
+				local holdTime = if #bannerQueue > 0 then 1.85 else 2.85
+				task.wait(holdTime)
+
+				local exitTween = TweenService:Create(qBanner, TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.new(0.5, 0, 0, baseY - 12),
+					GroupTransparency = 1,
+				})
+				exitTween:Play()
+				exitTween.Completed:Wait()
+				qBanner.Visible = false
+			end
+
+			bannerPlaying = false
+			if #bannerQueue > 0 then
+				task.wait(0.12)
+				pumpBannerQueue()
 			end
 		end)
 	end
+
+	local function enqueueQuestBanner(item: BannerQueueItem)
+		-- Coalesce consecutive "Updated" notifications for the same quest title so rapid kills show latest progress!
+		if item.kind == "Updated" then
+			for i = #bannerQueue, 1, -1 do
+				local queued = bannerQueue[i]
+				if queued.kind == "Updated" and queued.title == item.title then
+					bannerQueue[i] = item
+					pumpBannerQueue()
+					return
+				end
+			end
+		end
+		-- Cap queue at 4 entries so spam never builds an endless backlog
+		if #bannerQueue >= 4 then
+			table.remove(bannerQueue, 1)
+		end
+		table.insert(bannerQueue, item)
+		pumpBannerQueue()
+	end
+	enqueueQuestBannerFn = enqueueQuestBanner
 
 	local activePracticeKey: string? = nil
 	local practiceDone = false
@@ -743,16 +878,39 @@ function QuestHudController.Start()
 		if kind == "DialogueScreen" and typeof(payload) == "table" then
 			skipNextCloseReset = false
 			showDialogue(payload :: { [string]: any })
+		elseif kind == "QuestBanner" and typeof(payload) == "table" then
+			local data = payload :: { [string]: any }
+			local titleText = tostring(data.title or "")
+			if titleText ~= "" then
+				local bKind: QuestBannerKind = if data.kind == "Started" or data.kind == "Completed"
+					then data.kind :: QuestBannerKind
+					else "Updated"
+				local defaultHeader = if bKind == "Started"
+					then "Quest Started"
+					elseif bKind == "Completed" then "Quest Completed"
+					else "Quest Updated"
+				enqueueQuestBanner({
+					kind = bKind,
+					header = tostring(data.header or defaultHeader),
+					title = titleText,
+					subtitle = tostring(data.subtitle or ""),
+					ready = data.ready == true,
+				})
+			end
 		elseif kind == "CutsceneFinish" and typeof(payload) == "table" then
 			local data = payload :: { [string]: any }
 			skipNextCloseReset = true
 			ElderTonCutsceneController.EndCutscene(data.demoAnim == "Wave")
 			if typeof(data.bannerTitle) == "string" and data.bannerTitle ~= "" then
-				showQuestStartBanner(
-					tostring(data.bannerHeader or "Quest Start"),
-					data.bannerTitle,
-					tostring(data.bannerSub or "")
-				)
+				local bKind: QuestBannerKind = if data.bannerKind == "Started" or data.bannerKind == "Completed"
+					then data.bannerKind :: QuestBannerKind
+					else "Started"
+				enqueueQuestBanner({
+					kind = bKind,
+					header = tostring(data.bannerHeader or "Quest Started"),
+					title = data.bannerTitle,
+					subtitle = tostring(data.bannerSub or ""),
+				})
 			end
 		elseif kind == "DialogueClose" then
 			dlgFrame.Visible = false

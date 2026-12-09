@@ -25,3 +25,7 @@ git log --oneline HEAD..origin/main
   rojo sourcemap default.project.json
   ```
 - Simpan & kirim perubahan dengan pesan commit yang jelas (`.\tools\rojo-sync\rojo-sync.exe sync -m "<pesan jelas>" --json`).
+
+## 3. Standar UI & Notifikasi Quest (`PilgrammedInkTheme`)
+- Seluruh UI baru wajib memakai tema hand-drawn ink di `src/client/PilgrammedInkTheme.luau` (bukan Stud UI / default Roblox Frame).
+- Setiap quest baru (baik di `src/shared/QuestDefs.luau` maupun event quest khusus di `src/server/`) **wajib** memicu notifikasi banner ala Pilgrammed melalui `QuestDialogueService.NotifyQuestBanner(player, kind, title, subtitle, ready)` (`kind`: `"Started"` saat mulai, `"Updated"` saat progres step / siap turn-in, `"Completed"` saat selesai) yang dirender oleh queue banner di `src/client/QuestHudController.luau`.

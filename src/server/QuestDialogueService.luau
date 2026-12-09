@@ -645,6 +645,29 @@ local function pushQuestSnapshot(player: Player, slot: PlayerDataService.SaveSlo
 	questSync:FireClient(player, "Tracker", buildTrackerSnapshot(slot))
 end
 
+export type QuestBannerKind = "Started" | "Updated" | "Completed"
+
+-- Standard Pilgrammed Quest Banner dispatcher: automatically used on every new quest, step progress & completion!
+function QuestDialogueService.NotifyQuestBanner(
+	player: Player,
+	kind: QuestBannerKind,
+	title: string,
+	subtitle: string?,
+	ready: boolean?
+)
+	local header = if kind == "Started"
+		then "Quest Started"
+		elseif kind == "Completed" then "Quest Completed"
+		else "Quest Updated"
+	questSync:FireClient(player, "QuestBanner", {
+		kind = kind,
+		header = header,
+		title = title,
+		subtitle = subtitle or "",
+		ready = ready == true,
+	})
+end
+
 local function buildElderTonLessonScreen(stepKey: string, token: number, isFirstTime: boolean): { [string]: any }
 	local spk = WorldZones.TutorNpc.displayName
 	if stepKey == "intro" then
@@ -1029,7 +1052,7 @@ function QuestDialogueService.Start()
 			slot.tutorialStep = 2
 			PlayerDataService.MarkDirty(plr)
 			pushQuestSnapshot(plr, slot)
-			rewardNotify:FireClient(plr, "Quest", { text = "Nice hit! Now talk to Captain Bram in Havenbrook!" })
+			QuestDialogueService.NotifyQuestBanner(plr, "Updated", "First Impressions", "Report to Captain Bram in Havenbrook!", true)
 		end
 	end)
 
@@ -1050,9 +1073,21 @@ function QuestDialogueService.Start()
 				changed = true
 				if entry.progress >= def.requiredAmount then
 					entry.state = "ReadyToTurnIn"
-					rewardNotify:FireClient(player, "Quest", {
-						text = "Quest Ready! Return to " .. WorldZones.QuestNpc.displayName .. "!",
-					})
+					QuestDialogueService.NotifyQuestBanner(
+						player,
+						"Updated",
+						def.title,
+						"Ready! Return to " .. WorldZones.QuestNpc.displayName,
+						true
+					)
+				else
+					QuestDialogueService.NotifyQuestBanner(
+						player,
+						"Updated",
+						def.title,
+						string.format("%s (%d / %d)", def.shortObjective, entry.progress, def.requiredAmount),
+						false
+					)
 				end
 			end
 		end
@@ -1133,9 +1168,10 @@ function QuestDialogueService.Start()
 			pushQuestSnapshot(player, slot)
 			questSync:FireClient(player, "CutsceneFinish", {
 				demoAnim = "Wave",
-				bannerHeader = "Quest Start",
+				bannerKind = "Started",
+				bannerHeader = "Quest Started",
 				bannerTitle = "First Impressions",
-				bannerSub = "Exit Dead Man's Grotto & practice in Havenbrook Village!",
+				bannerSub = "Exit Dead Man's Grotto & hit a Training Dummy!",
 			})
 			closeSession(player)
 			return
@@ -1152,9 +1188,10 @@ function QuestDialogueService.Start()
 			PlayerDataService.MarkDirty(player)
 			questSync:FireClient(player, "CutsceneFinish", {
 				demoAnim = "Wave",
-				bannerHeader = "Quest Start",
+				bannerKind = "Completed",
+				bannerHeader = "Quest Completed",
 				bannerTitle = "First Impressions",
-				bannerSub = "Cave Exit Unlocked — Head to Havenbrook Village!",
+				bannerSub = "Cave Exit Unlocked  •  +40G, +35 EXP",
 			})
 			closeSession(player)
 			pushQuestSnapshot(player, slot)
@@ -1171,6 +1208,7 @@ function QuestDialogueService.Start()
 			PlayerDataService.MarkDirty(player)
 			closeSession(player)
 			pushQuestSnapshot(player, slot)
+			QuestDialogueService.NotifyQuestBanner(player, "Completed", "First Impressions", "+40G  •  +35 EXP")
 			ProgressionService.GrantReward(player, 40, 35, "Tutorial Complete")
 			return
 		end
@@ -1194,9 +1232,7 @@ function QuestDialogueService.Start()
 			}
 			PlayerDataService.MarkDirty(player)
 			pushQuestSnapshot(player, slot)
-			rewardNotify:FireClient(player, "Quest", {
-				text = "Quest Started: " .. def.title .. " (" .. tostring(def.requiredAmount) .. " Thieves)",
-			})
+			QuestDialogueService.NotifyQuestBanner(player, "Started", def.title, def.shortObjective)
 			closeSession(player)
 			return
 		end
@@ -1219,6 +1255,12 @@ function QuestDialogueService.Start()
 			PlayerDataService.MarkDirty(player)
 			closeSession(player)
 			pushQuestSnapshot(player, slot)
+			QuestDialogueService.NotifyQuestBanner(
+				player,
+				"Completed",
+				def.title,
+				string.format("+%dG  •  +%d EXP", def.goldReward, def.expReward)
+			)
 			ProgressionService.GrantReward(player, def.goldReward, def.expReward, "Quest: " .. def.title)
 		end
 	end)
