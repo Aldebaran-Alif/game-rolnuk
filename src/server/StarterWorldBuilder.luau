@@ -1390,6 +1390,262 @@ function StarterWorldBuilder.BuildAndBind()
 	local outpostMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.mountain_outpost_mirror, 176.0, -90)
 	WorldTravelService.BindMirrorPrompt("mountain_outpost_mirror", outpostMirrorPrompt)
 
+	-- 4B. Deterministic Post-Build Coplanar Z-Fighting Eliminator
+	-- Shrinks/offsets any remaining overlapping same-side faces on axis-aligned static blocks
+	-- by 0.075 studs so zero textures flicker anywhere across cave, village, cliffs, or biomes.
+	local function resolveCoplanarZFighting(root: Instance)
+		local function isCardinal(v: Vector3): boolean
+			local ax, ay, az = math.abs(v.X), math.abs(v.Y), math.abs(v.Z)
+			return (ax > 0.999 and ay < 0.005 and az < 0.005)
+				or (ay > 0.999 and ax < 0.005 and az < 0.005)
+				or (az > 0.999 and ax < 0.005 and ay < 0.005)
+		end
+
+		local PROTECTED_WORDS = {
+			"CoastalSea",
+			"RiverWater",
+			"SeaFloor",
+			"WaterSheet",
+			"Foam",
+			"Splash",
+			"Sign",
+			"Mirror",
+			"Glass",
+			"Portal",
+		}
+
+		local function isProtectedPart(p: Part): boolean
+			local n = p.Name
+			for _, w in PROTECTED_WORDS do
+				if string.find(n, w, 1, true) then
+					return true
+				end
+			end
+			for _, ch in p:GetChildren() do
+				if
+					ch:IsA("SurfaceGui")
+					or ch:IsA("Decal")
+					or ch:IsA("Texture")
+					or ch:IsA("ProximityPrompt")
+					or ch:IsA("Attachment")
+				then
+					return true
+				end
+			end
+			return false
+		end
+
+		type BoxRec = {
+			part: Part,
+			name: string,
+			protected: boolean,
+			vol: number,
+			minX: number,
+			maxX: number,
+			minY: number,
+			maxY: number,
+			minZ: number,
+			maxZ: number,
+		}
+
+		local function refreshBox(rec: BoxRec)
+			local p = rec.part
+			local cf = p.CFrame
+			local s = p.Size
+			local r, u, l = cf.RightVector, cf.UpVector, cf.LookVector
+			local hx = (math.abs(r.X) * s.X + math.abs(u.X) * s.Y + math.abs(l.X) * s.Z) * 0.5
+			local hy = (math.abs(r.Y) * s.X + math.abs(u.Y) * s.Y + math.abs(l.Y) * s.Z) * 0.5
+			local hz = (math.abs(r.Z) * s.X + math.abs(u.Z) * s.Y + math.abs(l.Z) * s.Z) * 0.5
+			local pos = cf.Position
+			rec.minX, rec.maxX = pos.X - hx, pos.X + hx
+			rec.minY, rec.maxY = pos.Y - hy, pos.Y + hy
+			rec.minZ, rec.maxZ = pos.Z - hz, pos.Z + hz
+			rec.vol = s.X * s.Y * s.Z
+		end
+
+		-- Shrink ONLY the specified world face inward by `amount` (preserving the other 5 faces!)
+		local function shrinkFaceInward(rec: BoxRec, axis: "X" | "Y" | "Z", isMaxFace: boolean, amount: number): boolean
+			local p = rec.part
+			local cf = p.CFrame
+			local s = p.Size
+			local r, u, l = cf.RightVector, cf.UpVector, cf.LookVector
+			local dx, dy, dz = 0, 0, 0
+			local sx, sy, sz = s.X, s.Y, s.Z
+
+			local function pickLocal(rx: number, ux: number, lx: number): boolean
+				if math.abs(rx) > 0.99 then
+					if sx - amount < 0.30 then
+						return false
+					end
+					sx -= amount
+					return true
+				elseif math.abs(ux) > 0.99 then
+					if sy - amount < 0.30 then
+						return false
+					end
+					sy -= amount
+					return true
+				elseif math.abs(lx) > 0.99 then
+					if sz - amount < 0.30 then
+						return false
+					end
+					sz -= amount
+					return true
+				end
+				return false
+			end
+
+			local shift = if isMaxFace then -amount * 0.5 else amount * 0.5
+			if axis == "X" then
+				if not pickLocal(r.X, u.X, l.X) then
+					return false
+				end
+				dx = shift
+			elseif axis == "Y" then
+				if not pickLocal(r.Y, u.Y, l.Y) then
+					return false
+				end
+				dy = shift
+			else
+				if not pickLocal(r.Z, u.Z, l.Z) then
+					return false
+				end
+				dz = shift
+			end
+
+			p.Size = Vector3.new(sx, sy, sz)
+			p.CFrame = CFrame.new(dx, dy, dz) * cf
+			refreshBox(rec)
+			return true
+		end
+
+		local function liftY(rec: BoxRec, amount: number)
+			rec.part.CFrame = CFrame.new(0, amount, 0) * rec.part.CFrame
+			refreshBox(rec)
+		end
+
+		local boxes: { BoxRec } = {}
+		for _, inst in root:GetDescendants() do
+			if inst.ClassName == "Part" then
+				local p = inst :: Part
+				if p.Anchored and p.Shape == Enum.PartType.Block and p.Transparency < 0.95 then
+					local cf = p.CFrame
+					if isCardinal(cf.RightVector) and isCardinal(cf.UpVector) and isCardinal(cf.LookVector) then
+						local rec: BoxRec = {
+							part = p,
+							name = p.Name,
+							protected = isProtectedPart(p),
+							vol = 0,
+							minX = 0,
+							maxX = 0,
+							minY = 0,
+							maxY = 0,
+							minZ = 0,
+							maxZ = 0,
+						}
+						refreshBox(rec)
+						table.insert(boxes, rec)
+					end
+				end
+			end
+		end
+
+		local EPS = 0.048
+		local MIN_OV = 0.06
+		local OFFSET = 0.075
+
+		for _pass = 1, 4 do
+			table.sort(boxes, function(a, b)
+				return a.minX < b.minX
+			end)
+			local fixed = 0
+			local n = #boxes
+			for i = 1, n do
+				local a = boxes[i]
+				for j = i + 1, n do
+					local b = boxes[j]
+					if b.minX > a.maxX + EPS then
+						break
+					end
+					local ox = math.min(a.maxX, b.maxX) - math.max(a.minX, b.minX)
+					local oy = math.min(a.maxY, b.maxY) - math.max(a.minY, b.minY)
+					local oz = math.min(a.maxZ, b.maxZ) - math.max(a.minZ, b.minZ)
+					if oy < -EPS or oz < -EPS then
+						continue
+					end
+
+					local function resolveFace(axis: "X" | "Y" | "Z", isMaxFace: boolean, gap: number, u: number, v: number, planeVal: number)
+						if gap > EPS or u <= MIN_OV or v <= MIN_OV then
+							return
+						end
+						if axis == "Y" and not isMaxFace and planeVal <= 2.0 then
+							return
+						end
+						if a.protected and b.protected then
+							return
+						end
+
+						-- Special case: Top(+Y) thin road/slab/carpet overlay -> lift thin overlay up cleanly
+						if axis == "Y" and isMaxFace then
+							local aThin = (a.maxY - a.minY) <= 0.35
+							local bThin = (b.maxY - b.minY) <= 0.35
+							if aThin and not bThin and not a.protected then
+								liftY(a, 0.065)
+								fixed += 1
+								return
+							elseif bThin and not aThin and not b.protected then
+								liftY(b, 0.065)
+								fixed += 1
+								return
+							elseif aThin and bThin then
+								local victim = if a.protected then b elseif b.protected then a elseif a.vol <= b.vol then a else b
+								liftY(victim, 0.065)
+								fixed += 1
+								return
+							end
+						end
+
+						-- Choose primary victim (unprotected, smaller volume; tie-break by name)
+						local first: BoxRec
+						local second: BoxRec
+						if a.protected then
+							first, second = b, a
+						elseif b.protected then
+							first, second = a, b
+						elseif a.vol < b.vol or (a.vol == b.vol and a.name > b.name) then
+							first, second = a, b
+						else
+							first, second = b, a
+						end
+
+						if shrinkFaceInward(first, axis, isMaxFace, OFFSET) then
+							fixed += 1
+						elseif not second.protected and shrinkFaceInward(second, axis, isMaxFace, OFFSET) then
+							fixed += 1
+						end
+					end
+
+					if ox > MIN_OV and oz > MIN_OV then
+						resolveFace("Y", true, math.abs(a.maxY - b.maxY), ox, oz, a.maxY)
+						resolveFace("Y", false, math.abs(a.minY - b.minY), ox, oz, a.minY)
+					end
+					if oy > MIN_OV and oz > MIN_OV then
+						resolveFace("X", true, math.abs(a.maxX - b.maxX), oy, oz, a.maxX)
+						resolveFace("X", false, math.abs(a.minX - b.minX), oy, oz, a.minX)
+					end
+					if ox > MIN_OV and oy > MIN_OV then
+						resolveFace("Z", true, math.abs(a.maxZ - b.maxZ), ox, oy, a.maxZ)
+						resolveFace("Z", false, math.abs(a.minZ - b.minZ), ox, oy, a.minZ)
+					end
+				end
+			end
+			if fixed == 0 then
+				break
+			end
+		end
+	end
+	resolveCoplanarZFighting(worldRoot)
+
 	-- 5. Authentic Pilgrammed Misty Teal-Aqua Initial Atmosphere Baseline
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmo then

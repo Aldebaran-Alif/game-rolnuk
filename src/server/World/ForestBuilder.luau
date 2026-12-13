@@ -218,7 +218,7 @@ local function buildTheodoreCabin(parent: Instance, pos: Vector3, yawDeg: number
 	PM.AttachBillboard(cauld, "Alchemy Cauldron", "Theodore's Cabin", Color3.fromRGB(168, 242, 186), 3.4)
 
 	makePart(m, "PaintingFrame", Vector3.new(3.4, 2.8, 0.3), cf * CFrame.new(2.2, 6.8, -7.75), F.CabinDark, Enum.Material.Wood, false, false)
-	makePart(m, "PaintingArt", Vector3.new(2.8, 2.2, 0.34), cf * CFrame.new(2.2, 6.8, -7.72), Color3.fromRGB(196, 112, 42), Enum.Material.SmoothPlastic, false, false)
+	makePart(m, "PaintingArt", Vector3.new(2.8, 2.2, 0.14), cf * CFrame.new(2.2, 6.8, -7.56), Color3.fromRGB(196, 112, 42), Enum.Material.SmoothPlastic, false, false)
 	local lamp = makePart(m, "CabinLamp", Vector3.new(0.8, 0.8, 0.8), cf * CFrame.new(0, 9.8, 0), Color3.fromRGB(255, 214, 146), Enum.Material.Neon, false, false)
 	local pl = Instance.new("PointLight")
 	pl.Color = Color3.fromRGB(255, 206, 136)
@@ -248,7 +248,7 @@ local function buildBjornCaveAndMysteryStore(parent: Instance)
 	local h = 28.0
 	local yMid = yFloor + h * 0.5
 
-	makePart(m, "BjornFloor", Vector3.new(84, 3.0, 84), CFrame.new(cx, yFloor - 1.5, cz), F.BjornSlate, Enum.Material.Slate, true, true)
+	makePart(m, "BjornFloor", Vector3.new(84, 3.0, 84), CFrame.new(cx, yFloor - 1.40, cz), F.BjornSlate, Enum.Material.Slate, true, true)
 	makePart(m, "BjornCeiling", Vector3.new(86, 4.0, 86), CFrame.new(cx, yFloor + h + 2.0, cz), F.BjornSlate, Enum.Material.Slate, true, true)
 	makePart(m, "BjornWallN", Vector3.new(86, h + 4, 4.0), CFrame.new(cx, yMid, -467), F.BjornSlate, Enum.Material.Slate, true, true)
 	makePart(m, "BjornWallW", Vector3.new(4.0, h + 4, 86), CFrame.new(428, yMid, cz), F.BjornSlate, Enum.Material.Slate, true, true)
@@ -425,10 +425,11 @@ function ForestBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, nat
 	makePart(terrainFolder, "ForestHighway_E", Vector3.new(202, 0.22, 20), CFrame.new(997, 16.08, 0), F.TrailDirt, Enum.Material.Ground, false, false)
 	-- North-South Spine: Big Bay Pass (-412) -> Center Hub (0) -> Southern Frontier Gate (+434)!
 	makePart(terrainFolder, "ForestHighway_N", Vector3.new(20, 0.22, 226), CFrame.new(716, 16.08, -300), F.TrailDirt, Enum.Material.Ground, false, false)
-	makePart(terrainFolder, "ForestHighway_CenterNS", Vector3.new(20, 0.22, 320), CFrame.new(716, 22.08, 0), F.TrailDirt, Enum.Material.Ground, false, false)
+	makePart(terrainFolder, "ForestHighway_CenterN", Vector3.new(20, 0.22, 150), CFrame.new(716, 22.08, -85), F.TrailDirt, Enum.Material.Ground, false, false)
+	makePart(terrainFolder, "ForestHighway_CenterS", Vector3.new(20, 0.22, 150), CFrame.new(716, 22.08, 85), F.TrailDirt, Enum.Material.Ground, false, false)
 	makePart(terrainFolder, "ForestHighway_S", Vector3.new(20, 0.22, 250), CFrame.new(716, 16.08, 312), F.TrailDirt, Enum.Material.Ground, false, false)
 	-- Branch to Big Bay East Pass (X = 868)
-	makePart(terrainFolder, "ForestHighway_NEBay", Vector3.new(152, 0.22, 16), CFrame.new(792, 16.08, -386), F.TrailDirt, Enum.Material.Ground, false, false)
+	makePart(terrainFolder, "ForestHighway_NEBay", Vector3.new(142, 0.22, 16), CFrame.new(797, 16.08, -386), F.TrailDirt, Enum.Material.Ground, false, false)
 
 	-- ---------------------------------------------------------------- 4. COLOSSAL TOWERING FOGGY PERIMETER CLIFFS (Scale Illusion!)
 	-- Leaves all 4 cardinal exits wide open while surrounding every corner with 75-185 stud mega-cliffs!
@@ -437,9 +438,9 @@ function ForestBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, nat
 	buildCliff(terrainFolder, "MegaCliffNW_Peak", 318, 404, -460, -330, 78, 146, F.GrassLow, F.CliffDistant)
 	buildCliff(terrainFolder, "MegaCliffN_AboveBjorn", 420, 526, -474, -380, 46, 118, F.GrassDark, F.CliffDark)
 	buildCliff(terrainFolder, "MegaCliffN_AboveBjornPeak", 432, 514, -468, -390, 118, 174, F.GrassLow, F.CliffDistant)
-	buildCliff(terrainFolder, "MegaCliffN_MidW", 528, 692, -458, -408, -4, 68, F.GrassDark, F.CliffSlate)
-	buildCliff(terrainFolder, "MegaCliffN_MidE", 740, 850, -458, -408, -4, 64, F.GrassDark, F.CliffSlate)
-	buildCliff(terrainFolder, "MegaCliffNE_Corner", 886, 1140, -468, -365, -4, 76, F.GrassDark, F.CliffDark)
+	buildCliff(terrainFolder, "MegaCliffN_MidW", 528, 691.5, -458, -408, -4, 68, F.GrassDark, F.CliffSlate)
+	buildCliff(terrainFolder, "MegaCliffN_MidE", 740.5, 849.5, -458, -408, -4, 64, F.GrassDark, F.CliffSlate)
+	buildCliff(terrainFolder, "MegaCliffNE_Corner", 886.5, 1140, -468, -365, -4, 76, F.GrassDark, F.CliffDark)
 	buildCliff(terrainFolder, "MegaCliffNE_Peak", 930, 1125, -458, -380, 76, 148, F.GrassLow, F.CliffDistant)
 
 	-- South Colossal Horizon Cliff Wall flanking the Southern Frontier Gate (Z = 425..560)

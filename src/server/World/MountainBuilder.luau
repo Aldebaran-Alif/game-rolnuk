@@ -708,8 +708,8 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 	-- 1. COLOSSAL MULTI-TIER MOUNTAIN MASSIF (368 Studs High, 900+ Studs Wide!)
 	--    Strictly clears Dead Man's Grotto (X=-358..-192, Y=14..49, Z=-64..64)
 	-- ========================================================================
-	makePart(mtn, "WestMtnSeamPlugS", Vector3.new(178, 30, 56), CFrame.new(-305, 36, 90), MTN_SLATE, Enum.Material.Slate)
-	makePart(mtn, "WestMtnSeamPlugN", Vector3.new(178, 26, 48), CFrame.new(-305, 38, -86), MTN_SLATE, Enum.Material.Slate)
+	makePart(mtn, "WestMtnSeamPlugS", Vector3.new(178, 29.2, 56), CFrame.new(-305, 35.6, 90), MTN_SLATE, Enum.Material.Slate)
+	makePart(mtn, "WestMtnSeamPlugN", Vector3.new(178, 25.2, 48), CFrame.new(-305, 37.6, -86), MTN_SLATE, Enum.Material.Slate)
 	makePart(mtn, "WestMtnRearCore", Vector3.new(72, 54, 240), CFrame.new(-392, 24, 0), MTN_SLATE_DARK, Enum.Material.Slate)
 
 	-- Central Skyline Peaks ABOVE Dead Man's Grotto Roof (strictly clear of Arena 1/2/3 & Climb 2/3!)
@@ -904,9 +904,9 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 	-- Towering Gorge Cliff Walls framing a 58-stud-wide rocky canyon (Z = -176..-114)
 	buildSnowPlateau(terrainFolder, "OutpostGorgeWallW", -656, -594, -176, -114, 142.0, 246.0, COLD_SNOW, MTN_SLATE_DARK)
 	buildSnowPlateau(terrainFolder, "OutpostGorgeWallE", -536, -472, -176, -114, 142.0, 242.0, COLD_SNOW, MTN_SLATE_DARK)
-	-- Wide Outer Cliffs framing the Outpost Approach Clearing (Z = -226..-176)
-	buildSnowPlateau(terrainFolder, "OutpostApproachCliffW", -672, -632, -226, -176, 142.0, 246.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(terrainFolder, "OutpostApproachCliffE", -498, -448, -226, -176, 142.0, 242.0, COLD_SNOW, MTN_SLATE_DARK)
+	-- Wide Outer Cliffs framing the Outpost Approach Clearing (Z = -226..-176.5)
+	buildSnowPlateau(terrainFolder, "OutpostApproachCliffW", -672, -632, -226, -176.5, 142.0, 246.0, COLD_SNOW, MTN_SLATE_DARK)
+	buildSnowPlateau(terrainFolder, "OutpostApproachCliffE", -498, -448, -226, -176.5, 142.0, 242.0, COLD_SNOW, MTN_SLATE_DARK)
 	-- Massive overhanging rock bridge spanning the gorge at Z = -160..-136 (clear 38-stud vertical opening!)
 	makePart(mtn, "GorgeArchMain", Vector3.new(72, 22, 26), CFrame.new(-565, 224, -148), MTN_SLATE_DARK, Enum.Material.Slate)
 	makePart(mtn, "GorgeArchDropL", Vector3.new(16, 14, 24), CFrame.new(-584, 210, -148), MTN_SLATE, Enum.Material.Slate)
@@ -932,7 +932,7 @@ function MountainBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, n
 	-- 3. MOUNTAIN OUTPOST APPROACH & FRONT FORTIFICATION (Y = 176.0, PHOTO 4!)
 	-- ========================================================================
 	buildSnowPlateau(terrainFolder, "MountainOutpostBase", -652, -476, -286 + OUTPOST_Z_SHIFT, -102 + OUTPOST_Z_SHIFT, -2.0, 176.0, COLD_SNOW, MTN_SLATE_DARK)
-	buildSnowPlateau(terrainFolder, "OutpostCliffEast", -476, -422, -296 + OUTPOST_Z_SHIFT, -138 + OUTPOST_Z_SHIFT, 142.0, 244.0, COLD_SNOW, MTN_SLATE)
+	buildSnowPlateau(terrainFolder, "OutpostCliffEast", -475.5, -422.5, -296 + OUTPOST_Z_SHIFT, -138 + OUTPOST_Z_SHIFT, 142.5, 244.5, COLD_SNOW, MTN_SLATE)
 	buildSnowPlateau(terrainFolder, "OutpostCliffNorth", -668, -422, -330 + OUTPOST_Z_SHIFT, -284 + OUTPOST_Z_SHIFT, 142.0, 258.0, COLD_SNOW, MTN_SLATE_DARK)
 
 	local frontModel = Instance.new("Model")
