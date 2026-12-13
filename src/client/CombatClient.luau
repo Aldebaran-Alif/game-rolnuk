@@ -400,6 +400,7 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 
 	local suppressStance = char:GetAttribute(MovementConfig.AttrWallClimbing) == true
 		or char:GetAttribute(MovementConfig.AttrDiving) == true
+		or char:GetAttribute(MovementConfig.AttrLongIdleSitting) == true
 		or char:GetAttribute("LocalDiving") == true
 		or char:GetAttribute("LocalRolling") == true
 		or char:GetAttribute(CombatConfig.AttrBlocking) == true

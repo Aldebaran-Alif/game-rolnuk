@@ -202,6 +202,7 @@ local function isSolidFloor(character: Model, root: BasePart): boolean
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
 	local half = root.Size * 0.5
 	local offsets = {
 		Vector3.zero,
@@ -305,6 +306,8 @@ type AnimTracks = {
 	Dive: any,
 	DoubleJump: any,
 	WallClimb: any,
+	SitPlantEnter: any,
+	SitPlantLoop: any,
 }
 
 type AnimEntry = {
@@ -317,12 +320,19 @@ type AnimEntry = {
 	airSince: number?,
 	climbPlaying: boolean,
 	divePlaying: boolean,
+	sitIdlePlaying: boolean,
+	sitIdleToken: number,
+	sitGripWeld: JointInstance?,
+	sitGripOrigC0: CFrame?,
+	lastHealth: number,
 	climbRate: number,
 	lastSeq: number,
 	conns: { RBXScriptConnection },
 }
 
 local trackedAnims: { [Model]: AnimEntry } = {}
+local lastLocalActivityAt = os.clock()
+local localSitDirty = false
 
 local function loadClipTrack(
 	character: Model,
@@ -393,12 +403,144 @@ local function setLocoState(entry: AnimEntry, nextState: LocoState, fade: number
 	end
 end
 
+local function restoreSitGrip(entry: AnimEntry)
+	if entry.sitGripWeld and entry.sitGripWeld.Parent and entry.sitGripOrigC0 then
+		entry.sitGripWeld.C0 = entry.sitGripOrigC0
+	end
+	entry.sitGripWeld = nil
+	entry.sitGripOrigC0 = nil
+end
+
+local function spawnPlantDustPuff(root: BasePart)
+	local origin = (root.CFrame * CFrame.new(0.85, -2.92, -1.25)).Position
+	local TweenService = game:GetService("TweenService")
+	for i = 1, 5 do
+		local ang = (i / 5) * math.pi * 2 + 0.3
+		local dir = Vector3.new(math.cos(ang), 0.35, math.sin(ang))
+		local p = Instance.new("Part")
+		p.Name = "WeaponPlantDust"
+		p.Shape = Enum.PartType.Ball
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = Color3.fromRGB(196, 188, 174)
+		p.Transparency = 0.25
+		p.Size = Vector3.new(0.45, 0.30, 0.45)
+		p.CFrame = CFrame.new(origin + dir * 0.25)
+		p.Parent = workspace
+		local tw = TweenService:Create(
+			p,
+			TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				Size = Vector3.new(1.15, 0.45, 1.15),
+				CFrame = CFrame.new(origin + dir * 1.15),
+				Transparency = 1,
+			}
+		)
+		tw.Completed:Connect(function()
+			p:Destroy()
+		end)
+		tw:Play()
+	end
+end
+
+local function stopSitPlant(entry: AnimEntry, isLocal: boolean, fade: number?)
+	if not entry.sitIdlePlaying then
+		return
+	end
+	entry.sitIdlePlaying = false
+	entry.sitIdleToken += 1
+	restoreSitGrip(entry)
+	local f = fade or 0.18
+	if entry.tracks.SitPlantEnter.IsPlaying then
+		entry.tracks.SitPlantEnter:Stop(f)
+	end
+	if entry.tracks.SitPlantLoop.IsPlaying then
+		entry.tracks.SitPlantLoop:Stop(f)
+	end
+	if isLocal then
+		localSitDirty = false
+		if entry.character.Parent then
+			entry.character:SetAttribute(MovementConfig.AttrLongIdleSitting, false)
+		end
+		movementEvent:FireServer("LongIdle", false)
+	end
+end
+
+local function startSitPlant(entry: AnimEntry, isLocal: boolean)
+	if entry.sitIdlePlaying then
+		return
+	end
+	entry.sitIdlePlaying = true
+	entry.sitIdleToken += 1
+	local myToken = entry.sitIdleToken
+
+	if isLocal then
+		localSitDirty = true
+		entry.character:SetAttribute(MovementConfig.AttrLongIdleSitting, true)
+		movementEvent:FireServer("LongIdle", true)
+	end
+
+	setLocoState(entry, "None", 0.20)
+	KeyframePlayer.MarkDirty(entry.character)
+	entry.tracks.SitPlantLoop:Stop(0)
+	entry.tracks.SitPlantEnter:Play(0.22, 1, 1.0)
+
+	-- Frame 34 (~0.56s): blade drives into the ground -> dust puff + tilt RightGrip tools (Magic Branch)
+	task.delay(0.56, function()
+		if entry.sitIdleToken ~= myToken or not entry.sitIdlePlaying or not entry.character.Parent then
+			return
+		end
+		local equipped = (entry.character:GetAttribute(CombatConfig.AttrEquippedWeapon) :: string?) or ""
+		if equipped ~= "" then
+			spawnPlantDustPuff(entry.root)
+			-- Non-Motor6D tools (e.g., Magic Branch using RightGrip Weld): gently angle tip into ground
+			local rightArm = entry.character:FindFirstChild("Right Arm")
+			if rightArm and not rightArm:FindFirstChild("Handle") then
+				local rg = rightArm:FindFirstChild("RightGrip")
+				if rg and rg:IsA("JointInstance") then
+					entry.sitGripWeld = rg
+					entry.sitGripOrigC0 = rg.C0
+					rg.C0 = rg.C0 * CFrame.Angles(math.rad(-54), 0, 0)
+				end
+			end
+		end
+	end)
+
+	-- Frame 90 (~1.48s): blend seamlessly from enter clip into breathing seated loop
+	task.delay(1.48, function()
+		if entry.sitIdleToken ~= myToken or not entry.sitIdlePlaying or not entry.character.Parent then
+			return
+		end
+		entry.tracks.SitPlantLoop:Play(0.14, 1, 1.0)
+	end)
+end
+
+local function markLocalActivity()
+	lastLocalActivityAt = os.clock()
+	if localSitDirty then
+		local char = LocalPlayer.Character
+		local entry = if char then trackedAnims[char] else nil
+		if entry then
+			stopSitPlant(entry, true, 0.16)
+		else
+			localSitDirty = false
+		end
+	end
+end
+
 local function cleanupAnimEntry(character: Model)
 	PilgrammedVFX.StopDive(character, false)
 	local entry = trackedAnims[character]
 	if not entry then
 		return
 	end
+	entry.sitIdleToken += 1
+	entry.sitIdlePlaying = false
+	restoreSitGrip(entry)
 	entry.tracks.Idle:Stop(0)
 	entry.tracks.Walk:Stop(0)
 	entry.tracks.Run:Stop(0)
@@ -410,6 +552,8 @@ local function cleanupAnimEntry(character: Model)
 	entry.tracks.Dive:Stop(0)
 	entry.tracks.DoubleJump:Stop(0)
 	entry.tracks.WallClimb:Stop(0)
+	entry.tracks.SitPlantEnter:Stop(0)
+	entry.tracks.SitPlantLoop:Stop(0)
 	for _, c in entry.conns do
 		c:Disconnect()
 	end
@@ -452,6 +596,8 @@ local function setupCharacterAnims(player: Player, character: Model)
 		Dive = loadClipTrack(character, animator, "Dive", Enum.AnimationPriority.Action3, true),
 		DoubleJump = loadClipTrack(character, animator, "DoubleJump", Enum.AnimationPriority.Action3, false),
 		WallClimb = loadClipTrack(character, animator, "WallClimb", Enum.AnimationPriority.Action, true),
+		SitPlantEnter = loadClipTrack(character, animator, "SitPlantEnter", Enum.AnimationPriority.Action, false),
+		SitPlantLoop = loadClipTrack(character, animator, "SitPlantLoop", Enum.AnimationPriority.Action, true),
 	}
 
 	local entry: AnimEntry = {
@@ -464,11 +610,33 @@ local function setupCharacterAnims(player: Player, character: Model)
 		airSince = nil,
 		climbPlaying = false,
 		divePlaying = false,
+		sitIdlePlaying = false,
+		sitIdleToken = 0,
+		sitGripWeld = nil,
+		sitGripOrigC0 = nil,
+		lastHealth = hum.Health,
 		climbRate = 1,
 		lastSeq = (character:GetAttribute(MovementConfig.AttrActionSeq) :: number?) or 0,
 		conns = {},
 	}
 	setLocoState(entry, "Idle", 0.08, 1)
+
+	if player == LocalPlayer then
+		lastLocalActivityAt = os.clock()
+		localSitDirty = false
+		table.insert(entry.conns, character:GetAttributeChangedSignal(CombatConfig.AttrEquippedWeapon):Connect(function()
+			markLocalActivity()
+		end))
+		table.insert(entry.conns, character:GetAttributeChangedSignal(CombatConfig.AttrCombatSeq):Connect(function()
+			markLocalActivity()
+		end))
+		table.insert(entry.conns, hum.HealthChanged:Connect(function(newHp: number)
+			if newHp < entry.lastHealth - 0.5 then
+				markLocalActivity()
+			end
+			entry.lastHealth = newHp
+		end))
+	end
 
 	table.insert(entry.conns, character:GetAttributeChangedSignal(MovementConfig.AttrActionSeq):Connect(function()
 		local seq = (character:GetAttribute(MovementConfig.AttrActionSeq) :: number?) or 0
@@ -521,6 +689,7 @@ local function setupCharacterAnims(player: Player, character: Model)
 			entry.divePlaying = false
 			entry.tracks.Dive:Stop(0.1)
 		end
+		stopSitPlant(entry, player == LocalPlayer, 0.1)
 	end))
 
 	if player == LocalPlayer then
@@ -948,6 +1117,14 @@ cooldownHud:OnDiveActivated(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessedEvent: boolean)
+	-- Reset 60s idle sit timer on gameplay inputs (allow camera orbit MouseButton2 / wheel without cancelling sit!)
+	if
+		input.UserInputType == Enum.UserInputType.Keyboard
+		or input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Gamepad1
+	then
+		markLocalActivity()
+	end
 	if gameProcessedEvent or UserInputService:GetFocusedTextBox() or isUiInputBlocked() then
 		return
 	end
@@ -959,6 +1136,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessedEv
 end)
 
 UserInputService.JumpRequest:Connect(function()
+	markLocalActivity()
 	local now = os.clock()
 	if isUiInputBlocked() or moveState == "Locked" or moveState == "RollDash" or moveState == "Mantle" then
 		return
@@ -1264,6 +1442,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 				entry.divePlaying = false
 				entry.tracks.Dive:Stop(0.1)
 			end
+			stopSitPlant(entry, entry.player == LocalPlayer, 0.1)
 			continue
 		end
 
@@ -1273,6 +1452,10 @@ RunService.Heartbeat:Connect(function(dt: number)
 			else (entry.character:GetAttribute(MovementConfig.AttrDiving) == true)
 
 		if isDiving then
+			stopSitPlant(entry, isLocal, 0.10)
+			if isLocal then
+				lastLocalActivityAt = now
+			end
 			setLocoState(entry, "None", 0.10)
 			if entry.climbPlaying then
 				entry.climbPlaying = false
@@ -1299,6 +1482,10 @@ RunService.Heartbeat:Connect(function(dt: number)
 			else (entry.character:GetAttribute(MovementConfig.AttrWallClimbing) == true)
 
 		if isClimbing then
+			stopSitPlant(entry, isLocal, 0.10)
+			if isLocal then
+				lastLocalActivityAt = now
+			end
 			setLocoState(entry, "None", 0.12)
 			local moveMag = if isLocal
 				then math.sqrt(smoothClimbVelY * smoothClimbVelY + smoothStrafeSpeed * smoothStrafeSpeed)
@@ -1322,6 +1509,10 @@ RunService.Heartbeat:Connect(function(dt: number)
 		local state = hum:GetState()
 		if NATIVE_OVERRIDE_STATES[state] then
 			entry.airSince = nil
+			stopSitPlant(entry, isLocal, 0.12)
+			if isLocal then
+				lastLocalActivityAt = now
+			end
 			setLocoState(entry, "None", 0.12)
 			continue
 		end
@@ -1343,6 +1534,10 @@ RunService.Heartbeat:Connect(function(dt: number)
 			and (state == Enum.HumanoidStateType.Jumping or vel.Y > 6 or (now - (entry.airSince or now)) >= 0.07)
 
 		if airborneNow then
+			stopSitPlant(entry, isLocal, 0.10)
+			if isLocal then
+				lastLocalActivityAt = now
+			end
 			if vel.Y > 4.5 or state == Enum.HumanoidStateType.Jumping then
 				setLocoState(entry, "Jump", 0.07, 1.0)
 			else
@@ -1361,6 +1556,10 @@ RunService.Heartbeat:Connect(function(dt: number)
 			else (horizSpeed >= MovementConfig.MinWalkAnimSpeed or hum.MoveDirection.Magnitude > 0.12)
 
 		if movingNow then
+			stopSitPlant(entry, isLocal, 0.16)
+			if isLocal then
+				lastLocalActivityAt = now
+			end
 			if sprinting and not blocking and horizSpeed >= MovementConfig.MinRunAnimSpeed then
 				local runRatio = math.clamp(horizSpeed / MovementConfig.RunBaseSpeed, 0.80, 1.45)
 				setLocoState(entry, "Run", MovementConfig.RunFadeIn, runRatio)
@@ -1369,8 +1568,34 @@ RunService.Heartbeat:Connect(function(dt: number)
 				setLocoState(entry, "Walk", 0.12, walkRatio)
 			end
 		else
-			local idleFade = if entry.locoState == "Run" then MovementConfig.RunFadeOut else 0.15
-			setLocoState(entry, "Idle", idleFade, 1.0)
+			if isLocal then
+				local inTitleOrBusy = isUiInputBlocked()
+					or blocking
+					or moveState ~= "Ground"
+					or horizSpeed >= 0.45
+					or workspace:GetServerTimeNow() < ((entry.character:GetAttribute(CombatConfig.AttrHitstunUntil) :: number?) or 0)
+				if inTitleOrBusy then
+					lastLocalActivityAt = now
+					stopSitPlant(entry, true, 0.16)
+				else
+					local sitDelay = (LocalPlayer:GetAttribute("LongIdleSitDelay") :: number?) or MovementConfig.LongIdleSitDelay
+					if (now - lastLocalActivityAt) >= sitDelay then
+						startSitPlant(entry, true)
+					end
+				end
+			else
+				local remoteSit = (entry.character:GetAttribute(MovementConfig.AttrLongIdleSitting) == true)
+				if remoteSit then
+					startSitPlant(entry, false)
+				else
+					stopSitPlant(entry, false, 0.18)
+				end
+			end
+
+			if not entry.sitIdlePlaying then
+				local idleFade = if entry.locoState == "Run" then MovementConfig.RunFadeOut else 0.15
+				setLocoState(entry, "Idle", idleFade, 1.0)
+			end
 		end
 	end
 end)
