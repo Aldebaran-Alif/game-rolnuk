@@ -21,7 +21,7 @@ Jika ada perubahan dari developer lain, **sinkronkan dan merge ke lokal terlebih
   ```powershell
   git merge origin/main
   ```
-Jika muncul merge conflict, selesaikan terlebih dahulu sebelum lanjut mengerjakan perubahan baru.
+jika muncul merge conflict, selesaikan terlebih dahulu sebelum lanjut mengerjakan perubahan baru.
 
 ## Alat Sinkronisasi & Dokumentasi (`tools/rojo-sync/`)
 Semua aplikasi sync (GUI & CLI) beserta dokumentasi ada di folder **`tools/rojo-sync/`**:
