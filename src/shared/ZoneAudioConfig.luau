@@ -43,8 +43,8 @@ local TRACKS = {
 	DojoMusic = "rbxassetid://1837116223", -- "Guzheng" (APMOfficial, 88.2s, serene plucked East Asian strings)
 	DesertMusic = "rbxassetid://1840356918", -- "Ethnic Journeys #8" (APMOfficial, 85.3s, wandering desert flute)
 
-	-- Ambience (ProSoundEffects — Roblox-licensed free Creator Store library)
-	CaveDripsAmbience = "rbxassetid://9120526794", -- "Water Drip Single Drops" (ProSoundEffects, 45.0s, resonant cavern drips)
+	-- Ambience (ProSoundEffects / User Custom)
+	CaveDripsAmbience = "rbxassetid://95772411739290", -- User Custom Cave Ambience (135.9s)
 	ColdWindAmbience = "rbxassetid://9114057128", -- "Whistley Wind Gusts 2 (SFX)" (ProSoundEffects, 92.0s, cold howling mountain/desert wind)
 	VillageCalmAmbience = "rbxassetid://9112777807", -- "Farmland Presence 1 (SFX)" (ProSoundEffects, 36.0s, gentle breeze & calm village air)
 	PrairieNatureAmbience = "rbxassetid://9112832297", -- "Mountain Birds 2 (SFX)" (ProSoundEffects, 40.2s, open meadow wind & distant birds)
@@ -67,9 +67,9 @@ ZoneAudioConfig.Zones = {
 		},
 		ambience = {
 			soundId = TRACKS.CaveDripsAmbience,
-			volume = 0.30,
-			playbackSpeed = 0.85,
-			credit = "ProSoundEffects - Water Drip Single Drops",
+			volume = 0.34,
+			playbackSpeed = 1.0,
+			credit = "User Custom - Cave Ambience (95772411739290)",
 		},
 	},
 

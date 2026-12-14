@@ -316,6 +316,44 @@ SfxConfig.Defs = {
 		},
 	},
 
+	DiveWhoosh = {
+		bus = "SFX",
+		rolloff = "melee",
+		cooldown = 0.08,
+		maxInstances = 3,
+		choke = true,
+		priority = 3,
+		layers = {
+			{
+				ids = { "rbxassetid://133802385082553" },
+				volume = 0.48,
+				pitchMin = 0.97,
+				pitchMax = 1.05,
+				volumeJitter = 0.04,
+				source = "User Custom - Dive SFX (133802385082553)",
+			},
+		},
+	},
+
+	DoubleJump = {
+		bus = "SFX",
+		rolloff = "melee",
+		cooldown = 0.08,
+		maxInstances = 3,
+		choke = true,
+		priority = 3,
+		layers = {
+			{
+				ids = { "rbxassetid://120666632097409" },
+				volume = 0.46,
+				pitchMin = 0.98,
+				pitchMax = 1.05,
+				volumeJitter = 0.04,
+				source = "User Custom - Double Jump SFX (120666632097409)",
+			},
+		},
+	},
+
 	SlimeSlam = {
 		bus = "SFX",
 		rolloff = "ability",

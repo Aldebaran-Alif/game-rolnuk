@@ -667,6 +667,7 @@ local function setupCharacterAnims(player: Player, character: Model)
 		elseif clipName == "DoubleJump" then
 			entry.tracks.DoubleJump:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayDoubleJump(character, root, false)
+			SfxController.Play("DoubleJump", root.Position, { isLocal = false })
 		end
 	end))
 
@@ -1041,7 +1042,7 @@ local function performAirDive(hum: Humanoid, root: BasePart)
 		char:SetAttribute("LocalDiving", true)
 		PilgrammedVFX.StartDive(char, root, moveDir, true)
 	end
-	SfxController.Play("DashWhoosh", nil, { isLocal = true, pitchMult = 1.08 })
+	SfxController.Play("DiveWhoosh", nil, { isLocal = true })
 	movementEvent:FireServer("Dive")
 end
 
@@ -1093,6 +1094,7 @@ local function performDoubleJump(hum: Humanoid, root: BasePart)
 	if char then
 		PilgrammedVFX.PlayDoubleJump(char, root, true)
 	end
+	SfxController.Play("DoubleJump", nil, { isLocal = true })
 	movementEvent:FireServer("DoubleJump")
 end
 
