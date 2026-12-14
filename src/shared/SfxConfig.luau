@@ -57,16 +57,12 @@ SfxConfig.Defs = {
 		priority = 3,
 		layers = {
 			{
-				ids = {
-					"rbxassetid://9119699577", -- Swish High End Thin Sharp Thick 1
-					"rbxassetid://9126014013", -- Swish Med High End Sharp Swords 18
-					"rbxassetid://9126013811", -- Swish Med High End Sharp Swords 17
-				},
-				volume = 0.44,
+				ids = { "rbxassetid://105208035281093" }, -- User Custom Slash / M1 Sword SFX (0.30s)
+				volume = 0.68,
 				pitchMin = 0.96,
-				pitchMax = 1.05,
-				volumeJitter = 0.06,
-				source = "Creator Store, Roblox-licensed, ProSoundEffects - Swish Sharp Swords (1/17/18)",
+				pitchMax = 1.04,
+				volumeJitter = 0.04,
+				source = "User Custom - Sword M1 Slash SFX (105208035281093)",
 			},
 		},
 	},
@@ -294,16 +290,12 @@ SfxConfig.Defs = {
 		priority = 3,
 		layers = {
 			{
-				ids = {
-					"rbxassetid://9114156306", -- Doppler Whoosh 2
-					"rbxassetid://9114159659", -- Doppler Whoosh 2b
-					"rbxassetid://9119122925", -- Shrapnel Whiz 4
-				},
-				volume = 0.40,
-				pitchMin = 1.02,
-				pitchMax = 1.16,
-				volumeJitter = 0.05,
-				source = "Creator Store, Roblox-licensed, ProSoundEffects - Doppler Whooshes / Shrapnel Whiz",
+				ids = { "rbxassetid://138601385667428" }, -- User Custom Roll / Dash SFX (1.02s)
+				volume = 0.68,
+				pitchMin = 0.97,
+				pitchMax = 1.04,
+				volumeJitter = 0.04,
+				source = "User Custom - Roll SFX (138601385667428)",
 			},
 		},
 	},

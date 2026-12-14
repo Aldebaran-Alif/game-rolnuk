@@ -667,12 +667,15 @@ local function setupCharacterAnims(player: Player, character: Model)
 		if clipName == "Roll" then
 			entry.tracks.Roll:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DashLeft" then
 			entry.tracks.DashLeft:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DashRight" then
 			entry.tracks.DashRight:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DoubleJump" then
 			entry.tracks.DoubleJump:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayDoubleJump(character, root, false)
@@ -977,6 +980,7 @@ local function performGroundRoll(hum: Humanoid, root: BasePart)
 		char:SetAttribute("LocalRolling", true)
 		PilgrammedVFX.PlayRollDash(char, root, moveDir, true)
 	end
+	SfxController.Play("DashWhoosh", nil, { isLocal = true })
 	movementEvent:FireServer("RollDash", clipName)
 
 	task.delay(MovementConfig.DashDuration, function()
