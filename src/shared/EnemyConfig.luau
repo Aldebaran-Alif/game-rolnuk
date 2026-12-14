@@ -33,6 +33,13 @@ export type AttackPattern = {
 	usesHeavy: boolean,
 }
 
+export type ThiefHeadVariant = {
+	id: string,
+	hatId: number?,
+	recolorRed: boolean?,
+	weight: number,
+}
+
 export type EnemyDef = {
 	id: string,
 	archetype: EnemyArchetype,
@@ -138,6 +145,23 @@ local EnemyConfig = {
 	FolderName = "Enemies",
 	IFrameGraceSeconds = 0.06,
 	MaxAttackersPerTarget = 2,
+
+	-- Classic Pilgrammed R6 HumanoidDescription specs for all The Prairie Thieves
+	ThiefAppearance = {
+		SkinColor = Color3.fromRGB(214, 214, 218), -- whitish-grey Pilgrammed Thief skin
+		FaceBundleId = 10772390057471, -- Roblox Dynamic Head Bundle "Mysterious"
+		FaceHeadAssetId = 82341909053958, -- Resolved Head asset inside Mysterious bundle (10772390057471)
+		ShirtId = 5109860974, -- Classic Pilgrammed Thief Shirt
+		PantsId = 5109838395, -- Classic Pilgrammed Thief Pants
+		ArmoredHelmHatId = 15103686774, -- Viking Helm ONLY for High-DEF Armored Thief variant
+		DuragColor = Color3.fromRGB(168, 28, 34), -- Crimson red durag tint for Hat 127290326482794
+		RegularHeadVariants = {
+			{ id = "Bald", hatId = nil, recolorRed = false, weight = 30 },
+			{ id = "Durag", hatId = 127290326482794, recolorRed = true, weight = 34 },
+			{ id = "Pot", hatId = 6837506, recolorRed = false, weight = 18 },
+			{ id = "WeldingMask", hatId = 10832141, recolorRed = false, weight = 18 },
+		} :: { ThiefHeadVariant },
+	},
 
 	-- Prairie enemy population caps (total 23 active mobs spread across The Prairie)
 	PrairiePopulation = {

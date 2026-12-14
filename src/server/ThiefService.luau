@@ -6,6 +6,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
@@ -29,6 +30,8 @@ export type ThiefKillHandler = (
 local R6_ROOT = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0)
 local R6_R = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0)
 local R6_L = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+local FALLBACK_MYSTERIOUS_MESH = "rbxassetid://86193904044645"
+local FALLBACK_MYSTERIOUS_TEX = "rbxassetid://72023926629761"
 
 local ThiefService = {}
 
@@ -77,6 +80,8 @@ local agentByModel: { [Model]: ThiefAgent } = {}
 local killHandlers: { ThiefKillHandler } = {}
 local targetTokens: { [Player]: number } = {}
 local rng = Random.new()
+local thiefTemplates: { [string]: Model } = {}
+local templateBuildInFlight: { [string]: boolean } = {}
 
 function ThiefService.RegisterKillHandler(fn: ThiefKillHandler)
 	table.insert(killHandlers, fn)
@@ -124,54 +129,179 @@ local function createMotor(name: string, p0: BasePart, p1: BasePart, c0: CFrame,
 	return m
 end
 
--- Build a clean, stylized blocky R6 Pilgrammed Thief rig wielding Wooden Dagger, Old Sword, or Copper Sword
-local function buildThiefModel(
-	def: EnemyConfig.EnemyDef,
-	weaponSpec: WeaponCatalog.WeaponSpec,
-	spawnPos: Vector3,
-	yawDeg: number
-): (Model, Humanoid, BasePart)
+local function getTemplatesFolder(): Folder
+	local existing = ServerStorage:FindFirstChild("_ThiefRigTemplates")
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	local f = Instance.new("Folder")
+	f.Name = "_ThiefRigTemplates"
+	f.Parent = ServerStorage
+	return f
+end
+
+local function pickRegularThiefVariant(): EnemyConfig.ThiefHeadVariant
+	local pool = EnemyConfig.ThiefAppearance.RegularHeadVariants
+	local total = 0
+	for _, entry in pool do
+		total += entry.weight
+	end
+	local roll = rng:NextNumber() * math.max(1, total)
+	for _, entry in pool do
+		roll -= entry.weight
+		if roll <= 0 then
+			return entry
+		end
+	end
+	return pool[1]
+end
+
+-- Snap every Hat Accessory cleanly onto Head via matching Attachment offsets & build non-blocking AccessoryWeld
+local function sanitizeThiefRig(model: Model, recolorDurag: boolean)
+	local appearance = EnemyConfig.ThiefAppearance
+	local skinCol = appearance.SkinColor
+
+	-- Remove client Animate script so KeyframePlayer owns 100% of R6 enemy animation channels
+	local animate = model:FindFirstChild("Animate")
+	if animate then
+		animate:Destroy()
+	end
+
+	-- Remove Roblox default smiley face Decal when Mysterious Head SpecialMesh texture is present
+	local headInst = model:FindFirstChild("Head")
+	local head = if headInst and headInst:IsA("BasePart") then headInst else nil
+	if head then
+		local hasCustomHeadMesh = false
+		local sm = head:FindFirstChildOfClass("SpecialMesh")
+		if sm and sm.TextureId ~= "" then
+			hasCustomHeadMesh = true
+		end
+		if hasCustomHeadMesh then
+			local defaultFace = head:FindFirstChild("face")
+			if defaultFace and defaultFace:IsA("Decal") then
+				defaultFace:Destroy()
+			end
+		end
+	end
+
+	-- Enforce basic blocky R6 body colors & clean non-colliding limbs
+	local bc = model:FindFirstChildOfClass("BodyColors")
+	if bc then
+		bc.HeadColor3 = skinCol
+		bc.TorsoColor3 = skinCol
+		bc.LeftArmColor3 = skinCol
+		bc.RightArmColor3 = skinCol
+		bc.LeftLegColor3 = skinCol
+		bc.RightLegColor3 = skinCol
+	end
+	for _, partName in { "HumanoidRootPart", "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" } do
+		local p = model:FindFirstChild(partName)
+		if p and p:IsA("BasePart") then
+			p.Anchored = false
+			if partName == "HumanoidRootPart" then
+				p.Transparency = 1
+				p.CanCollide = false
+			elseif partName == "Torso" or partName == "Head" then
+				p.Color = skinCol
+				p.CanCollide = true
+			else
+				p.Color = skinCol
+				p.CanCollide = false
+			end
+		end
+	end
+
+	-- Configure Hat Accessories: zero collision/raycast interference, recolor Durag crimson red, & flush-weld to Head
+	for _, ch in model:GetChildren() do
+		if not ch:IsA("Accessory") then
+			continue
+		end
+		local handleInst = ch:FindFirstChild("Handle")
+		if not (handleInst and handleInst:IsA("BasePart")) then
+			continue
+		end
+		handleInst.Anchored = false
+		handleInst.CanCollide = false
+		handleInst.CanQuery = false
+		handleInst.CanTouch = false
+		handleInst.Massless = true
+
+		if recolorDurag then
+			handleInst.Color = appearance.DuragColor
+			handleInst.Material = Enum.Material.Fabric
+			local sm = handleInst:FindFirstChildOfClass("SpecialMesh")
+			if sm then
+				sm.TextureId = ""
+				sm.VertexColor = Vector3.new(1, 1, 1)
+			end
+			if handleInst:IsA("MeshPart") then
+				handleInst.TextureID = ""
+			end
+		end
+
+		if head then
+			for _, w in handleInst:GetChildren() do
+				if w:IsA("Weld") or w:IsA("WeldConstraint") then
+					w:Destroy()
+				end
+			end
+			local hatAtt = handleInst:FindFirstChildOfClass("Attachment")
+			local headAtt = if hatAtt then head:FindFirstChild(hatAtt.Name) else nil
+			local weld = Instance.new("Weld")
+			weld.Name = "AccessoryWeld"
+			weld.Part0 = head
+			weld.Part1 = handleInst
+			if hatAtt and headAtt and headAtt:IsA("Attachment") then
+				weld.C0 = headAtt.CFrame
+				weld.C1 = hatAtt.CFrame
+				handleInst.CFrame = head.CFrame * headAtt.CFrame * hatAtt.CFrame:Inverse()
+			else
+				weld.C0 = CFrame.new(0, 0.5, 0)
+				weld.C1 = CFrame.identity
+				handleInst.CFrame = head.CFrame * CFrame.new(0, 0.5, 0)
+			end
+			weld.Parent = handleInst
+		end
+	end
+end
+
+-- Offline fallback ONLY if Roblox catalog service is temporarily unreachable
+local function buildFallbackBasicR6ThiefRig(): Model
+	local app = EnemyConfig.ThiefAppearance
+	local skinCol = app.SkinColor
 	local model = Instance.new("Model")
-	model.Name = def.displayName
 
-	local skinCol = Color3.fromRGB(218, 184, 146)
-	local cloakCol = Color3.fromRGB(36, 38, 46)
-	local cloakAccent = Color3.fromRGB(58, 42, 38)
-	local pantsCol = Color3.fromRGB(28, 30, 36)
-	local maskCol = Color3.fromRGB(92, 28, 34)
-
-	local hrp = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), cloakCol, Enum.Material.SmoothPlastic, false)
+	local hrp = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), skinCol, Enum.Material.SmoothPlastic, false)
 	hrp.Transparency = 1
 	hrp.Parent = model
 
-	local torso = makePart("Torso", Vector3.new(2, 2, 1), cloakCol, Enum.Material.Fabric, true)
+	local torso = makePart("Torso", Vector3.new(2, 2, 1), skinCol, Enum.Material.SmoothPlastic, true)
 	torso.Parent = model
 
 	local head = makePart("Head", Vector3.new(2, 1, 1), skinCol, Enum.Material.SmoothPlastic, true)
 	local headMesh = Instance.new("SpecialMesh")
-	headMesh.MeshType = Enum.MeshType.Head
-	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	headMesh.MeshType = Enum.MeshType.FileMesh
+	headMesh.MeshId = FALLBACK_MYSTERIOUS_MESH
+	headMesh.TextureId = FALLBACK_MYSTERIOUS_TEX
 	headMesh.Parent = head
 	head.Parent = model
 
-	local rightArm = makePart("Right Arm", Vector3.new(1, 2, 1), cloakCol, Enum.Material.Fabric, false)
+	local rightArm = makePart("Right Arm", Vector3.new(1, 2, 1), skinCol, Enum.Material.SmoothPlastic, false)
 	rightArm.Parent = model
-	local leftArm = makePart("Left Arm", Vector3.new(1, 2, 1), cloakCol, Enum.Material.Fabric, false)
+	local leftArm = makePart("Left Arm", Vector3.new(1, 2, 1), skinCol, Enum.Material.SmoothPlastic, false)
 	leftArm.Parent = model
-	local rightLeg = makePart("Right Leg", Vector3.new(1, 2, 1), pantsCol, Enum.Material.Fabric, false)
+	local rightLeg = makePart("Right Leg", Vector3.new(1, 2, 1), skinCol, Enum.Material.SmoothPlastic, false)
 	rightLeg.Parent = model
-	local leftLeg = makePart("Left Leg", Vector3.new(1, 2, 1), pantsCol, Enum.Material.Fabric, false)
+	local leftLeg = makePart("Left Leg", Vector3.new(1, 2, 1), skinCol, Enum.Material.SmoothPlastic, false)
 	leftLeg.Parent = model
 
-	-- Assemble exact R6 joints
-	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	hrp.CFrame = baseCF
-	torso.CFrame = baseCF
-	head.CFrame = baseCF * CFrame.new(0, 1.5, 0)
-	rightArm.CFrame = baseCF * CFrame.new(1.5, 0, 0)
-	leftArm.CFrame = baseCF * CFrame.new(-1.5, 0, 0)
-	rightLeg.CFrame = baseCF * CFrame.new(0.5, -2, 0)
-	leftLeg.CFrame = baseCF * CFrame.new(-0.5, -2, 0)
+	hrp.CFrame = CFrame.identity
+	torso.CFrame = CFrame.identity
+	head.CFrame = CFrame.new(0, 1.5, 0)
+	rightArm.CFrame = CFrame.new(1.5, 0, 0)
+	leftArm.CFrame = CFrame.new(-1.5, 0, 0)
+	rightLeg.CFrame = CFrame.new(0.5, -2, 0)
+	leftLeg.CFrame = CFrame.new(-0.5, -2, 0)
 
 	createMotor("RootJoint", hrp, torso, R6_ROOT, R6_ROOT)
 	createMotor("Neck", torso, head, CFrame.new(0, 1, 0) * R6_ROOT, CFrame.new(0, -0.5, 0) * R6_ROOT)
@@ -180,124 +310,150 @@ local function buildThiefModel(
 	createMotor("Right Hip", torso, rightLeg, CFrame.new(1, -1, 0) * R6_R, CFrame.new(0.5, 1, 0) * R6_R)
 	createMotor("Left Hip", torso, leftLeg, CFrame.new(-1, -1, 0) * R6_L, CFrame.new(-0.5, 1, 0) * R6_L)
 
-	-- Pilgrammed Bandit visual details: dark hood + cowl, red bandana mask, eyes, leather belt, and silver dagger
-	local hood = makePart("BanditHood", Vector3.new(1.44, 0.56, 1.48), cloakCol, Enum.Material.Fabric, false)
-	hood.Massless = true
-	hood.Parent = model
-	weldParts(head, hood, CFrame.new(0, 0.44, 0.06))
+	local shirt = Instance.new("Shirt")
+	shirt.ShirtTemplate = "rbxassetid://" .. tostring(app.ShirtId)
+	shirt.Parent = model
+	local pants = Instance.new("Pants")
+	pants.PantsTemplate = "rbxassetid://" .. tostring(app.PantsId)
+	pants.Parent = model
 
-	local cowl = makePart("BanditCowl", Vector3.new(1.44, 0.88, 0.72), cloakCol, Enum.Material.Fabric, false)
-	cowl.Massless = true
-	cowl.Parent = model
-	weldParts(head, cowl, CFrame.new(0, -0.02, 0.40))
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.Parent = model
 
-	local mask = makePart("BanditMask", Vector3.new(1.36, 0.50, 1.36), maskCol, Enum.Material.Fabric, false)
-	mask.Massless = true
-	mask.Parent = model
-	weldParts(head, mask, CFrame.new(0, -0.26, -0.02))
+	model.PrimaryPart = hrp
+	return model
+end
 
-	-- Crisp expressive eyes sitting cleanly on the face strip between hood brow and red bandana
-	for _, ex in { -0.21, 0.21 } do
-		local eye = makePart("Eye", Vector3.new(0.15, 0.13, 0.06), Color3.fromRGB(22, 22, 26), Enum.Material.SmoothPlastic, false)
-		eye.Massless = true
-		eye.Parent = model
-		weldParts(head, eye, CFrame.new(ex, 0.06, -0.63))
+local function getOrCreateThiefTemplate(variantId: string, hatId: number?, recolorRed: boolean): Model
+	local cached = thiefTemplates[variantId]
+	if cached and cached.Parent then
+		return cached:Clone()
 	end
 
-	local belt = makePart("LeatherBelt", Vector3.new(2.08, 0.32, 1.08), cloakAccent, Enum.Material.Leather, false)
-	belt.Massless = true
-	belt.Parent = model
-	weldParts(torso, belt, CFrame.new(0, -0.78, 0))
+	-- Avoid duplicate parallel fetches for the same variant
+	while templateBuildInFlight[variantId] do
+		task.wait(0.05)
+		local ready = thiefTemplates[variantId]
+		if ready and ready.Parent then
+			return ready:Clone()
+		end
+	end
+	templateBuildInFlight[variantId] = true
 
-	-- Armored Thief visual upgrades: iron plate cuirass, steel pauldrons, bracers, greaves, & crested iron bandit helm!
+	local app = EnemyConfig.ThiefAppearance
+	local skinCol = app.SkinColor
+	local desc = Instance.new("HumanoidDescription")
+	desc.HeadColor = skinCol
+	desc.TorsoColor = skinCol
+	desc.LeftArmColor = skinCol
+	desc.RightArmColor = skinCol
+	desc.LeftLegColor = skinCol
+	desc.RightLegColor = skinCol
+	-- Basic R6 blocky limbs & torso (0 = default Roblox R6 classic block parts, no custom meshes)
+	desc.Torso = 0
+	desc.LeftArm = 0
+	desc.RightArm = 0
+	desc.LeftLeg = 0
+	desc.RightLeg = 0
+	desc.Head = app.FaceHeadAssetId -- Mysterious DynamicHead asset inside bundle 10772390057471
+	desc.Shirt = app.ShirtId
+	desc.Pants = app.PantsId
+	desc.HairAccessory = "" -- Bald by default
+	if hatId then
+		desc.HatAccessory = tostring(hatId)
+	end
+
+	local ok, created = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6)
+	end)
+	desc:Destroy()
+
+	local template: Model
+	if ok and created and created:IsA("Model") then
+		template = created
+	else
+		template = buildFallbackBasicR6ThiefRig()
+	end
+
+	template.Name = "Template_" .. variantId
+	sanitizeThiefRig(template, recolorRed)
+	local tmplHrp = template:FindFirstChild("HumanoidRootPart")
+	if tmplHrp and tmplHrp:IsA("BasePart") then
+		template.PrimaryPart = tmplHrp
+	end
+	template.Parent = getTemplatesFolder()
+	thiefTemplates[variantId] = template
+	templateBuildInFlight[variantId] = nil
+
+	return template:Clone()
+end
+
+-- Build a classic Roblox R6 Pilgrammed Thief rig from HumanoidDescription (regular head variants or Armored helm)
+local function buildThiefModel(
+	def: EnemyConfig.EnemyDef,
+	weaponSpec: WeaponCatalog.WeaponSpec,
+	spawnPos: Vector3,
+	yawDeg: number
+): (Model, Humanoid, BasePart)
+	local app = EnemyConfig.ThiefAppearance
+	local variantId: string
+	local hatId: number?
+	local recolorRed = false
 	if def.archetype == "ArmoredThief" then
-		local ironMain = Color3.fromRGB(116, 124, 138)
-		local ironDark = Color3.fromRGB(68, 74, 86)
-		local brassTrim = Color3.fromRGB(204, 162, 72)
-
-		-- Replace soft hood silhouette with heavy Iron Bandit Helm + cheek guards + crimson crest
-		hood.Color = ironMain
-		hood.Material = Enum.Material.Metal
-		hood.Size = Vector3.new(1.52, 0.62, 1.54)
-		cowl.Color = ironDark
-		cowl.Material = Enum.Material.Metal
-
-		local helmCrest = makePart("HelmCrest", Vector3.new(0.24, 0.42, 1.38), brassTrim, Enum.Material.Metal, false)
-		helmCrest.Massless = true
-		helmCrest.Parent = model
-		weldParts(head, helmCrest, CFrame.new(0, 0.78, 0.04))
-
-		local helmVisor = makePart("HelmVisor", Vector3.new(1.50, 0.22, 0.38), ironDark, Enum.Material.Metal, false)
-		helmVisor.Massless = true
-		helmVisor.Parent = model
-		weldParts(head, helmVisor, CFrame.new(0, 0.24, -0.60))
-
-		local helmPlume = makePart("HelmPlume", Vector3.new(0.20, 0.48, 0.62), Color3.fromRGB(158, 34, 42), Enum.Material.Fabric, false)
-		helmPlume.Massless = true
-		helmPlume.Parent = model
-		weldParts(head, helmPlume, CFrame.new(0, 0.74, 0.74) * CFrame.Angles(math.rad(-26), 0, 0))
-
-		-- Steel Cuirass & Brass Buckle
-		local chestPlate = makePart("SteelCuirass", Vector3.new(2.14, 1.48, 1.18), ironMain, Enum.Material.Metal, false)
-		chestPlate.Massless = true
-		chestPlate.Parent = model
-		weldParts(torso, chestPlate, CFrame.new(0, 0.14, 0))
-
-		local chestTrim = makePart("CuirassTrim", Vector3.new(1.66, 0.22, 1.24), brassTrim, Enum.Material.Metal, false)
-		chestTrim.Massless = true
-		chestTrim.Parent = model
-		weldParts(torso, chestTrim, CFrame.new(0, 0.66, 0))
-
-		local buckle = makePart("BeltBuckle", Vector3.new(0.46, 0.38, 0.16), brassTrim, Enum.Material.Metal, false)
-		buckle.Massless = true
-		buckle.Parent = model
-		weldParts(torso, buckle, CFrame.new(0, -0.78, -0.54))
-
-		-- Shoulder Pauldrons & Forearm Bracers
-		for _, pair in { { rightArm, 1 }, { leftArm, -1 } } do
-			local armPart = pair[1] :: BasePart
-			local side = pair[2] :: number
-			local pauldron = makePart("SteelPauldron", Vector3.new(1.22, 0.68, 1.22), ironMain, Enum.Material.Metal, false)
-			pauldron.Massless = true
-			pauldron.Parent = model
-			weldParts(armPart, pauldron, CFrame.new(0.08 * side, 0.68, 0) * CFrame.Angles(0, 0, math.rad(-10 * side)))
-
-			local pRim = makePart("PauldronTrim", Vector3.new(1.26, 0.14, 1.26), brassTrim, Enum.Material.Metal, false)
-			pRim.Massless = true
-			pRim.Parent = model
-			weldParts(armPart, pRim, CFrame.new(0.08 * side, 0.36, 0))
-
-			local bracer = makePart("SteelBracer", Vector3.new(1.10, 0.66, 1.10), ironDark, Enum.Material.Metal, false)
-			bracer.Massless = true
-			bracer.Parent = model
-			weldParts(armPart, bracer, CFrame.new(0, -0.46, 0))
-		end
-
-		-- Steel Shin Greaves
-		for _, legPart in { rightLeg, leftLeg } do
-			local greave = makePart("SteelGreave", Vector3.new(1.10, 0.96, 1.12), ironDark, Enum.Material.Metal, false)
-			greave.Massless = true
-			greave.Parent = model
-			weldParts(legPart, greave, CFrame.new(0, -0.34, -0.02))
-		end
+		variantId = "ArmoredHelm"
+		hatId = app.ArmoredHelmHatId
+	else
+		local picked = pickRegularThiefVariant()
+		variantId = picked.id
+		hatId = picked.hatId
+		recolorRed = (picked.recolorRed == true)
 	end
+
+	local model = getOrCreateThiefTemplate(variantId, hatId, recolorRed)
+	model.Name = def.displayName
+
+	local hrpInst = model:FindFirstChild("HumanoidRootPart")
+	local rightArmInst = model:FindFirstChild("Right Arm")
+	local humInst = model:FindFirstChildOfClass("Humanoid")
+	if not (
+		hrpInst and hrpInst:IsA("BasePart")
+		and rightArmInst and rightArmInst:IsA("BasePart")
+		and humInst
+	) then
+		model:Destroy()
+		model = buildFallbackBasicR6ThiefRig()
+		sanitizeThiefRig(model, false)
+		hrpInst = model:FindFirstChild("HumanoidRootPart")
+		rightArmInst = model:FindFirstChild("Right Arm")
+		humInst = model:FindFirstChildOfClass("Humanoid")
+	end
+
+	local hrp = hrpInst :: BasePart
+	local rightArm = rightArmInst :: BasePart
+	local hum = humInst :: Humanoid
+
+	model.PrimaryPart = hrp
+	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	model:PivotTo(baseCF)
+	-- Re-snap Hat Accessory Handles cleanly to pivoted Head position
+	sanitizeThiefRig(model, recolorRed)
 
 	-- Pilgrammed Bandit weapon on animated Handle Motor6D
 	local built = MeleeWeaponModels.BuildInto(weaponSpec.id, model, rightArm.CFrame * CFrame.new(0, -1, 0))
 	createMotor("Handle", rightArm, built.handle, CFrame.new(0, -1, 0), CFrame.identity)
 
-	local hum = Instance.new("Humanoid")
 	hum.RigType = Enum.HumanoidRigType.R6
 	hum.MaxHealth = def.maxHealth
 	hum.Health = def.maxHealth
 	hum.WalkSpeed = if def.archetype == "ArmoredThief" then def.walkSpeed else weaponSpec.thiefWalkSpeed
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	hum.Parent = model
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 
-	model.PrimaryPart = hrp
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
 	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("ThiefHeadVariant", variantId)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("WeaponId", weaponSpec.id)
@@ -1311,22 +1467,52 @@ function ThiefService.Start()
 		buildTrainingDummy(pos, idx)
 	end
 
-	-- Spawn balanced Prairie ecosystem: Regular Thieves, Armored Thieves, & Prairie Slimes!
+	-- Pre-warm the 5 HumanoidDescription templates concurrently off the Start() thread,
+	-- then spawn all Regular & Armored Thieves with instant Clone() (zero boot yield!)
+	task.spawn(function()
+		local app = EnemyConfig.ThiefAppearance
+		local remaining = #app.RegularHeadVariants + 1
+		local doneSignal = Instance.new("BindableEvent")
+
+		local function warmOne(vId: string, hId: number?, recolor: boolean)
+			task.spawn(function()
+				local temp = getOrCreateThiefTemplate(vId, hId, recolor)
+				temp:Destroy()
+				remaining -= 1
+				if remaining <= 0 then
+					doneSignal:Fire()
+				end
+			end)
+		end
+
+		for _, v in app.RegularHeadVariants do
+			warmOne(v.id, v.hatId, v.recolorRed == true)
+		end
+		warmOne("ArmoredHelm", app.ArmoredHelmHatId, false)
+
+		if remaining > 0 then
+			doneSignal.Event:Wait()
+		end
+		doneSignal:Destroy()
+
+		local pop = EnemyConfig.PrairiePopulation
+		local thiefDef = EnemyConfig.Defs.Thief
+		if thiefDef then
+			for _ = 1, pop.Thief do
+				local pos, yaw = pickRandomMeadowPosition(nil)
+				spawnEnemy(thiefDef, pos, yaw)
+			end
+		end
+		local armoredDef = EnemyConfig.Defs.ArmoredThief
+		if armoredDef then
+			for _ = 1, pop.ArmoredThief do
+				local pos, yaw = pickRandomMeadowPosition(118)
+				spawnEnemy(armoredDef, pos, yaw)
+			end
+		end
+	end)
+
 	local pop = EnemyConfig.PrairiePopulation
-	local thiefDef = EnemyConfig.Defs.Thief
-	if thiefDef then
-		for _ = 1, pop.Thief do
-			local pos, yaw = pickRandomMeadowPosition(nil)
-			spawnEnemy(thiefDef, pos, yaw)
-		end
-	end
-	local armoredDef = EnemyConfig.Defs.ArmoredThief
-	if armoredDef then
-		for _ = 1, pop.ArmoredThief do
-			local pos, yaw = pickRandomMeadowPosition(118)
-			spawnEnemy(armoredDef, pos, yaw)
-		end
-	end
 	local slimeDef = EnemyConfig.Defs.PrairieSlime
 	if slimeDef then
 		for _ = 1, pop.PrairieSlime do
