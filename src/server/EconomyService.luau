@@ -216,7 +216,7 @@ function EconomyService.Start()
 			player:SetAttribute("Gold", slot.gold)
 			PlayerDataService.MarkDirty(player)
 			PlayerDataService.PushProfileState(player)
-			local label = if offerId == "wood" then "Wood" elseif offerId == "apple" then "Apples" else "Slime Gel"
+			local label = if offerId == "wood" then "Wood" elseif offerId == "apple" then "Apples" else "Moss Petals"
 			rewardNotify:FireClient(player, "Quest", { text = string.format("Sold %d %s for +%d G!", qty, label, payout) })
 			return
 		end

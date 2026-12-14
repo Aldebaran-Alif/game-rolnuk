@@ -2261,4 +2261,170 @@ function PilgrammedVFX.PlaySlimeSlamImpact(pos: Vector3, radius: number)
 	end)
 end
 
+-- ================================================================ Mossbud Burrow / Pop-Out Dirt & Leaf Burst VFX
+function PilgrammedVFX.PlayMossBurrowBurst(pos: Vector3, isEmerge: boolean)
+	local q = getQualityAt(pos, true)
+	if q <= 0 then
+		return
+	end
+
+	local dirtLight = Color3.fromRGB(134, 102, 70)
+	local dirtDark = Color3.fromRGB(78, 58, 40)
+	local leafBright = Color3.fromRGB(118, 178, 82)
+	local leafDeep = Color3.fromRGB(68, 118, 48)
+	local petalRed = Color3.fromRGB(204, 108, 102)
+	local groundPos = pos - Vector3.new(0, 1.5, 0)
+
+	-- Earthy soil puffs bursting from grass
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = groundPos,
+		dir = Vector3.yAxis,
+		count = math.max(5, math.floor((if isEmerge then 12 else 8) * q)),
+		color = ColorSequence.new(dirtLight, dirtDark),
+		speed = if isEmerge then NumberRange.new(10, 22) else NumberRange.new(5, 13),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.65),
+			NumberSequenceKeypoint.new(0.45, if isEmerge then 1.45 else 1.05),
+			NumberSequenceKeypoint.new(1, 0.25),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.16),
+			NumberSequenceKeypoint.new(0.65, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.28, 0.48),
+		spreadDeg = if isEmerge then 68 else 80,
+		drag = 4.6,
+		accel = Vector3.new(0, -22, 0),
+		lightEmission = 0.02,
+		lightInfluence = 0.72,
+	})
+
+	-- Moss & grass leaf flecks tossed upward
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = groundPos + Vector3.new(0, 0.2, 0),
+		dir = Vector3.yAxis,
+		count = math.max(5, math.floor((if isEmerge then 11 else 6) * q)),
+		color = ColorSequence.new(leafBright, leafDeep),
+		speed = if isEmerge then NumberRange.new(12, 24) else NumberRange.new(6, 14),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.42),
+			NumberSequenceKeypoint.new(0.6, 0.28),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.32, 0.54),
+		spreadDeg = 64,
+		drag = 3.2,
+		accel = Vector3.new(0, -32, 0),
+		lightEmission = 0.08,
+		lightInfluence = 0.65,
+	})
+
+	if isEmerge then
+		-- Subtle crimson petal flecks shaking loose from Mossbud's head flower
+		emitPooledBurst({
+			texture = TEX.SparkFleck,
+			pos = groundPos + Vector3.new(0, 0.8, 0),
+			dir = Vector3.yAxis,
+			count = math.max(3, math.floor(5 * q)),
+			color = ColorSequence.new(petalRed, Color3.fromRGB(162, 74, 72)),
+			speed = NumberRange.new(7, 15),
+			size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.36),
+				NumberSequenceKeypoint.new(0.7, 0.22),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			lifetime = NumberRange.new(0.38, 0.62),
+			spreadDeg = 75,
+			drag = 4.5,
+			accel = Vector3.new(0, -14, 0),
+			lightEmission = 0.06,
+			lightInfluence = 0.70,
+		})
+	end
+end
+
+-- ================================================================ Mossbud Spinning Roll Telegraph & Ground Dust Trail (ZERO rings!)
+function PilgrammedVFX.PlayMossRollDust(character: Model, root: BasePart, duration: number, isTelegraph: boolean): () -> ()
+	if not (character.Parent and root.Parent) then
+		return function() end
+	end
+	local q = getQualityAt(root.Position, true)
+	if q <= 0 then
+		return function() end
+	end
+
+	local dur = math.max(0.18, duration)
+	local dirtCol = Color3.fromRGB(132, 106, 74)
+	local grassCol = Color3.fromRGB(112, 166, 78)
+
+	if isTelegraph then
+		PilgrammedVFX.PlayHeavyBodyHighlight(character, dur, false)
+	end
+
+	local emitAcc = 0
+	local interval = if isTelegraph then 0.11 else 0.055
+	return addTask(dur, nil, function(dt: number)
+		if not (character.Parent and root.Parent) then
+			return true
+		end
+		if character:GetAttribute("EnemyState") ~= "Attack" then
+			return true
+		end
+		emitAcc += dt
+		if emitAcc >= interval then
+			emitAcc = 0
+			local back = -root.CFrame.LookVector
+			local footPos = root.Position - Vector3.new(0, 1.55, 0) + back * (if isTelegraph then 0.3 else 1.2)
+			emitPooledBurst({
+				texture = TEX.CloudPuff,
+				pos = footPos,
+				dir = if isTelegraph then Vector3.new(0, 0.5, 0) else (back + Vector3.new(0, 0.38, 0)).Unit,
+				count = if isTelegraph then math.max(2, math.floor(4 * q)) else math.max(3, math.floor(5 * q)),
+				color = ColorSequence.new(dirtCol, Color3.fromRGB(186, 172, 144)),
+				speed = if isTelegraph then NumberRange.new(4, 9) else NumberRange.new(7, 15),
+				size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.36),
+					NumberSequenceKeypoint.new(0.45, if isTelegraph then 0.68 else 0.92),
+					NumberSequenceKeypoint.new(1, 0.14),
+				}),
+				transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.28),
+					NumberSequenceKeypoint.new(0.7, 0.64),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				lifetime = NumberRange.new(0.20, 0.36),
+				spreadDeg = if isTelegraph then 85 else 48,
+				drag = 5.0,
+				accel = Vector3.new(0, -8, 0),
+				lightEmission = 0.03,
+				lightInfluence = 0.65,
+			})
+			if not isTelegraph then
+				emitPooledBurst({
+					texture = TEX.SparkFleck,
+					pos = footPos,
+					dir = (back + Vector3.new(0, 0.55, 0)).Unit,
+					count = math.max(2, math.floor(3 * q)),
+					color = ColorSequence.new(grassCol, dirtCol),
+					speed = NumberRange.new(9, 18),
+					size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.30),
+						NumberSequenceKeypoint.new(1, 0),
+					}),
+					lifetime = NumberRange.new(0.20, 0.34),
+					spreadDeg = 42,
+					drag = 3.6,
+					accel = Vector3.new(0, -28, 0),
+					lightEmission = 0.06,
+					lightInfluence = 0.65,
+				})
+			end
+		end
+		return false
+	end)
+end
+
 return PilgrammedVFX

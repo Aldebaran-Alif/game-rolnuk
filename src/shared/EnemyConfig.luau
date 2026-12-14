@@ -2,8 +2,8 @@
 -- Data-driven enemy configuration (Pilgrammed-inspired R6 enemies & Prairie Slime).
 -- Attack hit times are shared between server hitboxes and client animations.
 
-export type EnemyArchetype = "Thief" | "ArmoredThief" | "Slime"
-export type AttackId = "Combo1" | "Combo2" | "Combo3" | "SpinSlash" | "SlimeHop" | "SlimeJumpSlam"
+export type EnemyArchetype = "Thief" | "ArmoredThief" | "Mossbud"
+export type AttackId = "Combo1" | "Combo2" | "Combo3" | "SpinSlash" | "MossHeadbutt" | "MossSpinRoll"
 
 export type AttackDef = {
 	id: AttackId,
@@ -21,7 +21,9 @@ export type AttackDef = {
 	lungeSpeed: number, -- forward step burst during strike
 	cooldown: number,
 	heavy: boolean, -- true = yellow heavy warning glint + HeavyHit recoil anim on player
-	jumpHeight: number?, -- optional parabolic jump apex height (SlimeJumpSlam)
+	jumpHeight: number?, -- optional parabolic jump apex height
+	rollSpeed: number?, -- optional continuous spinning forward roll speed (MossSpinRoll)
+	rollEndTime: number?, -- optional time when spinning roll finishes and recovery begins
 	telegraphRadius: number?, -- optional ground AoE telegraph circle radius
 }
 
@@ -167,7 +169,7 @@ local EnemyConfig = {
 	PrairiePopulation = {
 		Thief = 12,
 		ArmoredThief = 5,
-		PrairieSlime = 6,
+		Mossbud = 6,
 	},
 
 	-- Legacy fallback spawn points in Bandit Meadows east of Havenbrook Bridge
@@ -176,7 +178,7 @@ local EnemyConfig = {
 		{ enemyId = "Thief", position = Vector3.new(86, 3.6, -14), yawDeg = 80 },
 		{ enemyId = "Thief", position = Vector3.new(106, 3.6, 10), yawDeg = 120 },
 		{ enemyId = "ArmoredThief", position = Vector3.new(138, 3.6, -24), yawDeg = 70 },
-		{ enemyId = "PrairieSlime", position = Vector3.new(118, 3.6, 32), yawDeg = 135 },
+		{ enemyId = "Mossbud", position = Vector3.new(118, 3.6, 32), yawDeg = 135 },
 	},
 
 	Defs = {
@@ -233,63 +235,63 @@ local EnemyConfig = {
 			},
 		} :: EnemyDef,
 
-		PrairieSlime = {
-			id = "PrairieSlime",
-			archetype = "Slime",
-			displayName = "Prairie Slime",
+		Mossbud = {
+			id = "Mossbud",
+			archetype = "Mossbud",
+			displayName = "Mossbud",
 			maxHealth = 95,
-			defense = 2,
-			walkSpeed = 10.5,
+			defense = 3,
+			walkSpeed = 12.0,
 			attackSpeedMult = 1.0,
-			aggroRange = 34,
-			leashRange = 74,
+			aggroRange = 30,
+			leashRange = 72,
 			respawnDelay = 7.5,
-			heavyCooldown = 2.4,
-			comboBreakRange = 16.0,
-			staggerDuration = 1.40,
+			heavyCooldown = 2.5,
+			comboBreakRange = 24.0,
+			staggerDuration = 1.45,
 			hitstunDuration = 0.24,
-			heavyHitstunDuration = 0.38,
+			heavyHitstunDuration = 0.36,
 			hitstunChainMax = 3,
 			hitstunChainWindow = 2.2,
 			hitstunImmuneDuration = 1.00,
 			attacks = {
 				{
-					id = "SlimeHop",
-					range = 8.2,
-					reach = 7.8,
+					id = "MossHeadbutt",
+					range = 7.6,
+					reach = 7.2,
 					halfAngleDeg = 76,
 					heightTol = 5.5,
-					windup = 0.34,
-					hitTime = 0.44,
-					duration = 0.78,
+					windup = 0.30,
+					hitTime = 0.42,
+					duration = 0.74,
 					damage = 11,
-					knockback = 13,
+					knockback = 14,
 					lungeSpeed = 24,
 					cooldown = 0,
 					heavy = false,
 				},
 				{
-					id = "SlimeJumpSlam",
-					range = 16.0,
-					reach = 10.5, -- wide 360-deg slam shockwave matching ground telegraph ring!
+					id = "MossSpinRoll",
+					range = 24.0,
+					reach = 4.9, -- active rolling boulder hitbox while spinning forward!
 					halfAngleDeg = 180,
-					heightTol = 7.0,
-					windup = 0.65, -- deep crouching charge + yellow ground telegraph ring
-					hitTime = 1.08, -- 0.43s parabolic air arc -> exact slam impact!
-					duration = 1.62,
-					damage = 19,
-					knockback = 26,
+					heightTol = 5.5,
+					windup = 0.48, -- brief tremble + dust telegraph before launching
+					hitTime = 0.48, -- roll starts immediately at end of windup
+					rollEndTime = 1.40, -- 0.92s continuous forward spin (~36 studs!)
+					duration = 1.88, -- 0.48s crisp recovery after stopping
+					damage = 18,
+					knockback = 24,
 					lungeSpeed = 0,
-					cooldown = 2.4,
-					heavy = true, -- trains Dodge [Q] out of ring or timed Parry [F] on impact!
-					jumpHeight = 14.0,
-					telegraphRadius = 10.5,
+					rollSpeed = 42,
+					cooldown = 2.5,
+					heavy = true, -- dodgeable with [Q] and parryable with [F] to stagger!
 				},
 			},
 			patterns = {
-				{ id = "JumpSlam", steps = { "SlimeJumpSlam" }, maxRange = 16.0, weight = 52, usesHeavy = true },
-				{ id = "HopStrike", steps = { "SlimeHop" }, maxRange = 8.2, weight = 30, usesHeavy = false },
-				{ id = "HopIntoSlam", steps = { "SlimeHop", "SlimeJumpSlam" }, maxRange = 8.2, weight = 24, usesHeavy = true },
+				{ id = "SpinRollCharge", steps = { "MossSpinRoll" }, maxRange = 24.0, weight = 54, usesHeavy = true },
+				{ id = "HeadbuttStrike", steps = { "MossHeadbutt" }, maxRange = 7.6, weight = 30, usesHeavy = false },
+				{ id = "HeadbuttIntoRoll", steps = { "MossHeadbutt", "MossSpinRoll" }, maxRange = 7.6, weight = 24, usesHeavy = true },
 			},
 		} :: EnemyDef,
 	},

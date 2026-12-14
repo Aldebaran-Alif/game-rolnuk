@@ -338,6 +338,80 @@ SfxConfig.Defs = {
 		},
 	},
 
+	MossPopOut = {
+		bus = "SFX",
+		rolloff = "ability",
+		cooldown = 0.12,
+		maxInstances = 3,
+		priority = 4,
+		layers = {
+			{
+				ids = { "rbxassetid://9120914426" }, -- Earthy soil pop thud
+				volume = 0.46,
+				pitchMin = 1.18,
+				pitchMax = 1.32,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Wood Impacts 19 (Soil Pop)",
+			},
+			{
+				ids = { "rbxassetid://9118835637" }, -- Crisp leafy/grass rustle burst
+				volume = 0.40,
+				pitchMin = 1.15,
+				pitchMax = 1.28,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Scrapbook Open 5 (Leaf Rustle)",
+			},
+		},
+	},
+
+	MossBurrow = {
+		bus = "SFX",
+		rolloff = "melee",
+		cooldown = 0.14,
+		maxInstances = 3,
+		priority = 2,
+		layers = {
+			{
+				ids = { "rbxassetid://9118835414" }, -- Soil digging rustle
+				volume = 0.34,
+				pitchMin = 0.78,
+				pitchMax = 0.88,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Scrapbook Open 2 (Soil Dig)",
+			},
+			{
+				ids = { "rbxassetid://9120914426" }, -- Soft earthy settle
+				volume = 0.28,
+				pitchMin = 0.72,
+				pitchMax = 0.82,
+				delay = 0.10,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Wood Impacts 19 (Burrow Settle)",
+			},
+		},
+	},
+
+	MossSpinRoll = {
+		bus = "SFX",
+		rolloff = "ability",
+		cooldown = 0.14,
+		maxInstances = 3,
+		priority = 4,
+		layers = {
+			{
+				ids = { "rbxassetid://9113572566" }, -- Heavy boulder launch thump
+				volume = 0.50,
+				pitchMin = 0.78,
+				pitchMax = 0.88,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Boxing Hits 4 Hard (Roll Launch)",
+			},
+			{
+				ids = { "rbxassetid://9120914426" }, -- Rocky rumble impact
+				volume = 0.42,
+				pitchMin = 0.90,
+				pitchMax = 1.04,
+				delay = 0.08,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Wood Impacts 19 (Boulder Rumble)",
+			},
+		},
+	},
+
 	SlimeSlam = {
 		bus = "SFX",
 		rolloff = "ability",

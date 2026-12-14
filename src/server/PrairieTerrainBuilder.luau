@@ -14,6 +14,7 @@
 --   Exports SampleWalkableGround(x, z) and GetTreeSites() for varied-size choppable trees & Thieves.
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PrairieTerrainBuilder = {}
 local BigBayBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BigBayBuilder"))
@@ -1329,6 +1330,96 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 					false,
 					false
 				)
+			end
+		end
+	end
+
+	-- Natural Red Mossbud-Matching Flowers scattered across The Prairie (blends seamlessly with burrowed Mossbuds!)
+	local redFlowersFolder = Instance.new("Folder")
+	redFlowersFolder.Name = "PrairieRedFlowers"
+	redFlowersFolder.Parent = natureFolder
+
+	local npcModels = ReplicatedStorage:FindFirstChild("ModelEnemies/NPC")
+	local pebbleRef = if npcModels then npcModels:FindFirstChild("Pebble") else nil
+	local flowerTemplate: BasePart? = nil
+	if pebbleRef then
+		local fl = pebbleRef:FindFirstChild("Flower", true)
+		if fl and fl:IsA("BasePart") then
+			flowerTemplate = fl
+		end
+	end
+
+	local redFlowerRng = Random.new(202614)
+	local mossStemCol = Color3.fromRGB(48, 108, 42)
+	local redFallbackCols = {
+		Color3.fromRGB(190, 104, 98),
+		Color3.fromRGB(198, 92, 86),
+		Color3.fromRGB(178, 86, 84),
+	}
+
+	local function placeOneRedFlower(fx: number, fz: number, gy: number, idx: number)
+		local yaw = redFlowerRng:NextNumber(0, math.pi * 2)
+		local scaleMul = redFlowerRng:NextNumber(0.84, 1.06)
+
+		-- Subtle mossy base tuft under each red flower (sits flush on the grass)
+		makePart(
+			redFlowersFolder,
+			"RedFlowerBase_" .. tostring(idx),
+			Vector3.new(1.15 * scaleMul, 0.28, 1.15 * scaleMul),
+			CFrame.new(fx, gy + 0.10, fz) * CFrame.Angles(0, yaw, 0),
+			mossStemCol,
+			Enum.Material.Grass,
+			false,
+			false
+		)
+
+		if flowerTemplate then
+			local cl = flowerTemplate:Clone()
+			cl.Name = "PrairieRedFlower_" .. tostring(idx)
+			for _, ch in cl:GetChildren() do
+				if ch:IsA("WeldConstraint") or ch:IsA("Weld") or ch:IsA("Motor6D") then
+					ch:Destroy()
+				end
+			end
+			cl.Anchored = true
+			cl.CanCollide = false
+			cl.CanQuery = false
+			cl.CanTouch = false
+			cl.CastShadow = false
+			cl.Size = flowerTemplate.Size * scaleMul
+			cl.CFrame = CFrame.new(fx, gy + 0.36 * scaleMul, fz) * CFrame.Angles(0, yaw, 0)
+			cl.Parent = redFlowersFolder
+		else
+			makePart(
+				redFlowersFolder,
+				"PrairieRedFlower_" .. tostring(idx),
+				Vector3.new(2.2 * scaleMul, 0.36, 2.2 * scaleMul),
+				CFrame.new(fx, gy + 0.34, fz) * CFrame.Angles(0, yaw, 0),
+				redFallbackCols[(idx % #redFallbackCols) + 1],
+				Enum.Material.Grass,
+				false,
+				false
+			)
+		end
+	end
+
+	local redCount = 0
+	for cluster = 1, 32 do
+		local cx = redFlowerRng:NextNumber(82, 310)
+		local cz = redFlowerRng:NextNumber(-215, 215)
+		local onMainRoad = (math.abs(cz) < 16 and cx < 320) or (math.abs(cx - 196) < 16 and math.abs(cz) < 220)
+		if not onMainRoad then
+			local countInCluster = redFlowerRng:NextInteger(1, 3)
+			for j = 1, countInCluster do
+				local ox = if j == 1 then 0 else redFlowerRng:NextNumber(-9.5, 9.5)
+				local oz = if j == 1 then 0 else redFlowerRng:NextNumber(-9.5, 9.5)
+				local fx = cx + ox
+				local fz = cz + oz
+				local gy = PrairieTerrainBuilder.SampleWalkableGround(fx, fz)
+				if gy and gy >= 3.5 and gy <= 16.5 then
+					redCount += 1
+					placeOneRedFlower(fx, fz, gy, redCount)
+				end
 			end
 		end
 	end

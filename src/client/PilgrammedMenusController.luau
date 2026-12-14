@@ -562,7 +562,7 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 			matLbl.TextSize = 13
 			matLbl.TextXAlignment = Enum.TextXAlignment.Left
 			matLbl.TextColor3 = Color3.fromRGB(246, 226, 178)
-			matLbl.Text = string.format("Materials Pouch:  Wood: %d   |   Apples: %d   |   Slime Gel: %d", woodCount, appleCount, gelCount)
+			matLbl.Text = string.format("Materials Pouch:  Wood: %d   |   Apples: %d   |   Moss Petals: %d", woodCount, appleCount, gelCount)
 			matLbl.ZIndex = 5
 			matLbl.Parent = matCard
 

@@ -30,6 +30,21 @@ local LocalPlayer = Players.LocalPlayer
 -- Classic Pilgrammed literary RPG serif typography for combat numbers and enemy nameplates
 local PILGRAMMED_FONT = InkTheme.FONT_BOLD
 
+type MossRigState = {
+	bodyMotor: Motor6D,
+	bodyOrigC0: CFrame,
+	leftLegMotor: Motor6D?,
+	leftLegOrigC0: CFrame?,
+	rightLegMotor: Motor6D?,
+	rightLegOrigC0: CFrame?,
+	nameplate: BillboardGui?,
+	animName: string,
+	animSpeed: number,
+	animStartedAt: number,
+	flinchUntil: number,
+	phaseOffset: number,
+}
+
 type TrackedEnemy = {
 	model: Model,
 	humanoid: Humanoid,
@@ -37,12 +52,14 @@ type TrackedEnemy = {
 	archetype: string,
 	tracks: { [string]: any },
 	activeTrack: any?,
+	mossRig: MossRigState?,
 	activeTelegraphCancel: (() -> ())?,
 	conns: { RBXScriptConnection },
 }
 
 local EnemyClient = {}
 local trackedEnemies: { [Model]: TrackedEnemy } = {}
+local mossbudAgents: { [Model]: TrackedEnemy } = {}
 local playerHeavyHitTracks: { [Model]: any } = {}
 local activeShakeTask: RBXScriptConnection? = nil
 
@@ -244,7 +261,7 @@ local function showAirborneBadge(targetModel: Model, adornee: BasePart, duration
 end
 
 -- Compact Pilgrammed-style overhead NPC nameplate & HP bar
-local function attachNameplate(model: Model, head: BasePart, hum: Humanoid)
+local function attachNameplate(model: Model, head: BasePart, hum: Humanoid): BillboardGui
 	local existing = head:FindFirstChild("EnemyNameplate")
 	if existing then
 		existing:Destroy()
@@ -310,10 +327,12 @@ local function attachNameplate(model: Model, head: BasePart, hum: Humanoid)
 		local r = math.clamp(hum.Health / maxH, 0, 1)
 		fill.Size = UDim2.fromScale(r, 1)
 		hpTxt.Text = string.format("%d/%d", math.ceil(math.max(0, hum.Health)), math.floor(maxH + 0.5))
-		bb.Enabled = hum.Health > 0
+		local isHiddenBurrow = (model:GetAttribute("EnemyState") == "Burrowed")
+		bb.Enabled = hum.Health > 0 and not isHiddenBurrow
 	end
 	refresh()
 	hum.HealthChanged:Connect(refresh)
+	return bb
 end
 
 local function cleanupEnemy(model: Model)
@@ -331,12 +350,144 @@ local function cleanupEnemy(model: Model)
 	for _, c in st.conns do
 		c:Disconnect()
 	end
+	mossbudAgents[model] = nil
 	trackedEnemies[model] = nil
+end
+
+-- Shared 60 FPS procedural Motor6D animator for all Mossbuds (Burrowed camouflage, Emerge pop-out, Run patter, Headbutt, Spinning Forward Roll!)
+local function stepMossbudPose(st: TrackedEnemy, now: number)
+	local rig = st.mossRig
+	if not rig or not rig.bodyMotor.Parent then
+		return
+	end
+	local anim = rig.animName
+	local spd = math.max(0.3, rig.animSpeed)
+	local elapsed = math.max(0, (now - rig.animStartedAt) * spd)
+	local phase = rig.phaseOffset
+
+	local bodyDelta = CFrame.identity
+	local leftDelta = CFrame.identity
+	local rightDelta = CFrame.identity
+
+	if anim == "Mossbud_Burrowed" then
+		-- Hide rocky body & eyes underground; leave red flower + slight rocky crown peeking out with gentle breeze sway!
+		local swayX = math.sin(now * 1.65 + phase) * 0.035
+		local swayZ = math.cos(now * 1.25 + phase) * 0.042
+		bodyDelta = CFrame.new(0, -3.42, 0) * CFrame.Angles(swayX, 0, swayZ)
+	elseif anim == "Mossbud_Emerge" then
+		-- ~0.50s springy jump pop-out from underground!
+		local u = math.clamp(elapsed / 0.50, 0, 1)
+		local yOff: number
+		local pitch = 0
+		if u < 0.25 then
+			local a = u / 0.25
+			yOff = -3.42 + (1.85 - -3.42) * (1 - (1 - a) ^ 2)
+			pitch = -0.22 * a
+		elseif u < 0.80 then
+			local a = (u - 0.25) / 0.55
+			yOff = 1.85 * (1 - a) + 1.05 * math.sin(a * math.pi)
+			pitch = math.sin(a * math.pi * 2) * 0.26
+			local kick = math.sin(a * math.pi * 5) * 0.55
+			leftDelta = CFrame.Angles(kick, 0, 0)
+			rightDelta = CFrame.Angles(-kick, 0, 0)
+		else
+			local a = (u - 0.80) / 0.20
+			yOff = -0.24 * math.sin(a * math.pi)
+			pitch = -0.10 * math.sin(a * math.pi)
+		end
+		bodyDelta = CFrame.new(0, yOff, 0) * CFrame.Angles(pitch, 0, 0)
+	elseif anim == "Mossbud_Burrow" then
+		-- 0.42s digging wiggle back into soil
+		local u = math.clamp(elapsed / 0.42, 0, 1)
+		local eased = u * u
+		local wiggle = math.sin(u * 26) * 0.20 * (1 - u * 0.5)
+		bodyDelta = CFrame.new(0, -3.42 * eased, 0) * CFrame.Angles(0.14 * (1 - u), wiggle, wiggle * 0.6)
+	elseif anim == "Mossbud_Run" then
+		local stride = now * 11.5 * spd + phase
+		local legSwing = math.sin(stride) * 0.72
+		local hop = math.abs(math.sin(stride)) * 0.34
+		local sway = math.cos(stride) * 0.08
+		bodyDelta = CFrame.new(0, hop, 0) * CFrame.Angles(-0.14, 0, sway)
+		leftDelta = CFrame.Angles(legSwing, 0, 0)
+		rightDelta = CFrame.Angles(-legSwing, 0, 0)
+	elseif anim == "Mossbud_MossHeadbutt" then
+		if elapsed < 0.30 then
+			local u = elapsed / 0.30
+			bodyDelta = CFrame.new(0, -0.15 * u, 0.55 * u) * CFrame.Angles(0.34 * u, 0, 0)
+		elseif elapsed < 0.46 then
+			local u = (elapsed - 0.30) / 0.16
+			bodyDelta = CFrame.new(0, 0.25 * math.sin(u * math.pi), 0.55 - 1.50 * u) * CFrame.Angles(0.34 - 0.80 * u, 0, 0)
+		else
+			local u = math.clamp((elapsed - 0.46) / 0.28, 0, 1)
+			bodyDelta = CFrame.new(0, 0, -0.95 * (1 - u)) * CFrame.Angles(-0.46 * (1 - u), 0, 0)
+		end
+	elseif anim == "Mossbud_MossSpinRoll" then
+		-- 0..0.48s tremble telegraph -> 0.48..1.40s continuous 360-deg forward spin -> 1.40..1.88s recovery!
+		if elapsed < 0.48 then
+			local u = elapsed / 0.48
+			local shakeX = math.sin(elapsed * 60) * (0.08 + 0.10 * u)
+			local shakeZ = math.cos(elapsed * 52) * (0.06 + 0.08 * u)
+			bodyDelta = CFrame.new(shakeX, -0.36 * u, 0.25 * u) * CFrame.Angles(0.24 * u, 0, shakeZ)
+			leftDelta = CFrame.Angles(0.35 * u, 0, 0)
+			rightDelta = CFrame.Angles(0.35 * u, 0, 0)
+		elseif elapsed <= 1.40 then
+			local rollT = elapsed - 0.48
+			local spinAngle = rollT * (math.pi * 2 * 4.4)
+			local bounce = math.abs(math.sin(spinAngle)) * 0.16
+			-- Negative X angle curls +Y forward toward -Z (true forward boulder roll!)
+			bodyDelta = CFrame.new(0, -0.32 + bounce, 0) * CFrame.Angles(-spinAngle, 0, 0)
+			leftDelta = CFrame.new(0, 0.45, 0) * CFrame.Angles(0.68, 0, 0)
+			rightDelta = CFrame.new(0, 0.45, 0) * CFrame.Angles(0.68, 0, 0)
+		else
+			local u = math.clamp((elapsed - 1.40) / 0.48, 0, 1)
+			local damp = (1 - u)
+			local wobble = math.sin(u * 14) * 0.24 * damp
+			bodyDelta = CFrame.new(0, -0.25 * damp, 0) * CFrame.Angles(wobble, 0, wobble * 0.5)
+			leftDelta = CFrame.new(0, 0.45 * damp, 0) * CFrame.Angles(0.68 * damp, 0, 0)
+			rightDelta = CFrame.new(0, 0.45 * damp, 0) * CFrame.Angles(0.68 * damp, 0, 0)
+		end
+	elseif anim == "Mossbud_Stagger" then
+		local wob = math.sin(now * 9.5 + phase) * 0.24
+		bodyDelta = CFrame.new(0, -0.18, 0.20) * CFrame.Angles(0.36, 0, wob)
+		leftDelta = CFrame.Angles(-0.35, 0, -0.25)
+		rightDelta = CFrame.Angles(-0.35, 0, 0.25)
+	else
+		-- Mossbud_Idle
+		local bob = math.sin(now * 3.1 + phase) * 0.09
+		bodyDelta = CFrame.new(0, bob, 0) * CFrame.Angles(0, 0, math.cos(now * 2.1 + phase) * 0.03)
+	end
+
+	-- Non-interrupting hit flinch recoil overlay
+	if now < rig.flinchUntil and anim ~= "Mossbud_Burrowed" and anim ~= "Mossbud_MossSpinRoll" then
+		local flinchFade = math.clamp((rig.flinchUntil - now) / 0.22, 0, 1)
+		bodyDelta = bodyDelta * CFrame.Angles(0.30 * flinchFade, 0, math.sin(flinchFade * 12) * 0.12)
+	end
+
+	rig.bodyMotor.C0 = rig.bodyOrigC0 * bodyDelta
+	if rig.leftLegMotor and rig.leftLegOrigC0 then
+		rig.leftLegMotor.C0 = rig.leftLegOrigC0 * leftDelta
+	end
+	if rig.rightLegMotor and rig.rightLegOrigC0 then
+		rig.rightLegMotor.C0 = rig.rightLegOrigC0 * rightDelta
+	end
 end
 
 local function applyEnemyAnim(st: TrackedEnemy)
 	local m = st.model
 	local animName = (m:GetAttribute("EnemyAnim") :: string?) or ""
+	if st.mossRig then
+		local speed = (m:GetAttribute("EnemyAnimSpeed") :: number?) or 1
+		local t0 = (m:GetAttribute("EnemyAnimT") :: number?) or workspace:GetServerTimeNow()
+		local offset = math.max(0, workspace:GetServerTimeNow() - t0)
+		st.mossRig.animName = if animName ~= "" then animName else "Mossbud_Idle"
+		st.mossRig.animSpeed = speed
+		st.mossRig.animStartedAt = os.clock() - offset
+		if animName == "Mossbud_HitFlinch" then
+			st.mossRig.flinchUntil = os.clock() + 0.24
+		end
+		stepMossbudPose(st, os.clock())
+		return
+	end
 	if animName == "" then
 		if st.activeTrack then
 			st.activeTrack:Stop(0.15)
@@ -393,16 +544,31 @@ local function trackEnemy(model: Instance)
 	end
 
 	local archetype = (model:GetAttribute("EnemyArchetype") :: string?) or "Thief"
-	local tracks: { [string]: any }
-	if archetype == "Slime" then
-		tracks = {
-			Slime_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Idle")),
-			Slime_Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Run")),
-			Slime_SlimeHop = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_SlimeHop")),
-			Slime_SlimeJumpSlam = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_SlimeJumpSlam")),
-			Slime_Stagger = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Stagger")),
-			Slime_HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_HitFlinch")),
-		}
+	local tracks: { [string]: any } = {}
+	local mossRig: MossRigState? = nil
+	if archetype == "Mossbud" then
+		local bodyMotorInst = root:FindFirstChild("Body")
+		local bodyPart = model:FindFirstChild("Body")
+		local leftLegInst = if bodyPart then bodyPart:FindFirstChild("LeftLeg") else nil
+		local rightLegInst = if bodyPart then bodyPart:FindFirstChild("RightLeg") else nil
+		if bodyMotorInst and bodyMotorInst:IsA("Motor6D") then
+			local leftM = if leftLegInst and leftLegInst:IsA("Motor6D") then leftLegInst else nil
+			local rightM = if rightLegInst and rightLegInst:IsA("Motor6D") then rightLegInst else nil
+			mossRig = {
+				bodyMotor = bodyMotorInst,
+				bodyOrigC0 = bodyMotorInst.C0,
+				leftLegMotor = leftM,
+				leftLegOrigC0 = if leftM then leftM.C0 else nil,
+				rightLegMotor = rightM,
+				rightLegOrigC0 = if rightM then rightM.C0 else nil,
+				nameplate = nil,
+				animName = (model:GetAttribute("EnemyAnim") :: string?) or "Mossbud_Burrowed",
+				animSpeed = 1,
+				animStartedAt = os.clock(),
+				flinchUntil = 0,
+				phaseOffset = math.random() * math.pi * 2,
+			}
+		end
 	else
 		tracks = {
 			Thief_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
@@ -425,7 +591,7 @@ local function trackEnemy(model: Instance)
 			tr.Enabled = enabled
 		end
 	end
-	if archetype ~= "Slime" then
+	if archetype ~= "Mossbud" then
 		local activeTrailOwner: any? = nil
 		for _, swingTr in { tracks.Thief_Combo1, tracks.Thief_Combo2, tracks.Thief_Combo3, tracks.Thief_SpinSlash } do
 			swingTr:GetMarkerReachedSignal("TrailOn"):Connect(function()
@@ -454,22 +620,32 @@ local function trackEnemy(model: Instance)
 		archetype = archetype,
 		tracks = tracks,
 		activeTrack = nil,
+		mossRig = mossRig,
 		activeTelegraphCancel = nil,
 		conns = {},
 	}
 	trackedEnemies[model] = st
+	if mossRig then
+		mossbudAgents[model] = st
+	end
 
-	attachNameplate(model, head, hum)
+	local nameplate = attachNameplate(model, head, hum)
+	if mossRig then
+		mossRig.nameplate = nameplate
+	end
 
 	-- React to AnimT changes (written last by server per Enemy Animation State Protocol)
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyAnimT"):Connect(function()
 		applyEnemyAnim(st)
 	end))
 
-	-- Aggro "!" alert indicator & telegraph cancellation on Stagger/Hitstun/Dead
+	-- Aggro "!" alert indicator, Mossbud nameplate camouflage toggle, & telegraph cancellation on Stagger/Hitstun/Dead
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyState"):Connect(function()
 		local stateName = model:GetAttribute("EnemyState")
-		if stateName == "Alert" then
+		if st.mossRig and st.mossRig.nameplate and st.mossRig.nameplate.Parent then
+			st.mossRig.nameplate.Enabled = (hum.Health > 0) and (stateName ~= "Burrowed")
+		end
+		if stateName == "Alert" or stateName == "Emerging" then
 			spawnPopup(head, "!", Color3.fromRGB(255, 224, 72), 26, 1.8, 0.55)
 		elseif stateName == "Staggered" or stateName == "Hitstun" or stateName == "Dead" then
 			if st.activeTelegraphCancel then
@@ -489,7 +665,11 @@ local function trackEnemy(model: Instance)
 		if stName == "Staggered" or stName == "Dead" or hum.Health <= 0 then
 			return
 		end
-		local flinch = if archetype == "Slime" then st.tracks.Slime_HitFlinch else st.tracks.Thief_HitFlinch
+		if st.mossRig then
+			st.mossRig.flinchUntil = os.clock() + 0.22
+			return
+		end
+		local flinch = st.tracks.Thief_HitFlinch
 		if flinch then
 			flinch.Looped = false
 			flinch:Stop(0)
@@ -497,7 +677,7 @@ local function trackEnemy(model: Instance)
 		end
 	end))
 
-	-- Enemy attack telegraph VFX: Sword glints + SpinSlash wind gust + Prairie Slime Ground Telegraph Ring!
+	-- Enemy attack telegraph VFX: Sword glints + SpinSlash wind gust + Mossbud Spinning Forward Roll dust/star!
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyTelegraphT"):Connect(function()
 		if st.activeTelegraphCancel then
 			st.activeTelegraphCancel()
@@ -507,26 +687,21 @@ local function trackEnemy(model: Instance)
 		if atkId == "" or atkId == nil then
 			return
 		end
-		if atkId == "SlimeJumpSlam" then
-			local torso = model:FindFirstChild("Torso")
-			if torso and torso:IsA("BasePart") then
-				PilgrammedVFX.PlayBladeGlint(torso, true)
+		if atkId == "MossSpinRoll" then
+			local body = model:FindFirstChild("Body")
+			if body and body:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(body, true)
 			end
-			PilgrammedVFX.PlayHeavyChargeRing(root, false)
-			local tPos = model:GetAttribute("EnemyTelegraphPos")
-			local tRad = (model:GetAttribute("EnemyTelegraphRadius") :: number?) or 10.5
-			local tDur = (model:GetAttribute("EnemyTelegraphDur") :: number?) or 1.05
-			local ringPos = if typeof(tPos) == "Vector3" then tPos else root.Position
-			st.activeTelegraphCancel = PilgrammedVFX.PlayGroundTelegraphRing(ringPos, tRad, tDur, Color3.fromRGB(255, 222, 68))
+			st.activeTelegraphCancel = PilgrammedVFX.PlayMossRollDust(model, root, 0.48, true)
 			return
 		elseif atkId == "Backstep" or atkId == "ApproachDash" then
 			-- Brief readable crouch/dust telegraph cue before the Thief/Brute launches into the evasive or approach roll
 			PilgrammedVFX.PlayDodgeFlash(model, root, false)
 			return
-		elseif atkId == "SlimeHop" then
-			local torso = model:FindFirstChild("Torso")
-			if torso and torso:IsA("BasePart") then
-				PilgrammedVFX.PlayBladeGlint(torso, false)
+		elseif atkId == "MossHeadbutt" then
+			local body = model:FindFirstChild("Body")
+			if body and body:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(body, false)
 			end
 			return
 		end
@@ -611,6 +786,16 @@ function EnemyClient.Start()
 			if isLocal then
 				triggerHeavyCameraShake(0.45, 0.16)
 			end
+		elseif kind == "MossPopOut" then
+			PilgrammedVFX.PlayMossBurrowBurst(root.Position, true)
+			SfxController.Play("MossPopOut", root)
+		elseif kind == "MossBurrow" then
+			PilgrammedVFX.PlayMossBurrowBurst(root.Position, false)
+			SfxController.Play("MossBurrow", root)
+		elseif kind == "MossRollStart" then
+			local dur = if typeof(amount) == "number" then math.max(0.3, amount / 10) else 0.92
+			PilgrammedVFX.PlayMossRollDust(targetModel, root, dur, false)
+			SfxController.Play("MossSpinRoll", root)
 		elseif kind == "SlimeSlam" then
 			local rad = if typeof(amount) == "number" then math.max(5, amount / 10) else 10.5
 			PilgrammedVFX.PlaySlimeSlamImpact(root.Position, rad)
@@ -747,6 +932,20 @@ function EnemyClient.Start()
 					local liftY = if heavy then 10 elseif kbPower >= 14 then 6 else 0
 					root.AssemblyLinearVelocity = flat.Unit * kbPower + Vector3.new(0, liftY, 0)
 				end
+			end
+		end
+	end)
+
+	RunService.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+		local now = os.clock()
+		for model, st in mossbudAgents do
+			if not model.Parent or not st.root.Parent then
+				continue
+			end
+			if not camPos or (st.root.Position - camPos).Magnitude <= 165 then
+				stepMossbudPose(st, now)
 			end
 		end
 	end)

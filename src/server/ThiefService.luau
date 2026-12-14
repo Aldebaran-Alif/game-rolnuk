@@ -35,7 +35,11 @@ local FALLBACK_MYSTERIOUS_TEX = "rbxassetid://72023926629761"
 
 local ThiefService = {}
 
-type EnemyState = "Idle" | "Alert" | "Chase" | "Attack" | "Backstep" | "Recover" | "Hitstun" | "Staggered" | "Return" | "Dead"
+type EnemyState = "Idle" | "Burrowed" | "Emerging" | "Burrowing" | "Alert" | "Chase" | "Attack" | "Backstep" | "Recover" | "Hitstun" | "Staggered" | "Return" | "Dead"
+
+local MOSSBUD_AMBUSH_RANGE = 16.5
+local MOSSBUD_EMERGE_DURATION = 0.50
+local MOSSBUD_BURROW_DURATION = 0.42
 
 local BACKSTEP_TELEGRAPH = 0.13
 local BACKSTEP_DURATION = 0.36 -- matches player MovementConfig.DashDuration (0.36s)
@@ -73,9 +77,9 @@ type ThiefAgent = {
 	attackStartedAt: number,
 	attackDir: Vector3,
 	lungeApplied: boolean,
-	jumpLaunched: boolean,
-	jumpStartPos: Vector3,
-	slamTargetPos: Vector3,
+	rollLaunched: boolean,
+	rollStopped: boolean,
+	rollHitPlayers: { [Player]: boolean },
 	hitIndex: number,
 	recoverUntil: number,
 	backstepCooldownUntil: number,
@@ -495,96 +499,160 @@ local function buildThiefModel(
 	return model, hum, hrp
 end
 
--- Build a stylized Pilgrammed Prairie Slime rig (translucent emerald blocky cube + dark gelatinous core + expressive eyes!)
-local function buildSlimeModel(
+-- Build a Prairie Mossbud from the user's Pebble model in ReplicatedStorage["ModelEnemies/NPC"].Pebble
+-- (with defensive FlowerWeld + invisible Head attachment for nameplate/stagger stars + procedural fallback).
+local function buildFallbackMossbudModel(): Model
+	local model = Instance.new("Model")
+	local mossCol = Color3.fromRGB(108, 134, 86)
+	local rockCol = Color3.fromRGB(134, 134, 128)
+	local flowerCol = Color3.fromRGB(190, 104, 98)
+
+	local hrp = makePart("HumanoidRootPart", Vector3.new(3, 4, 3), rockCol, Enum.Material.SmoothPlastic, true)
+	hrp.Transparency = 1
+	hrp.Parent = model
+
+	local body = makePart("Body", Vector3.new(3, 3, 3), rockCol, Enum.Material.Slate, false)
+	body.Massless = true
+	body.Parent = model
+
+	local leftLeg = makePart("LeftLeg", Vector3.new(1, 1, 1), mossCol, Enum.Material.Grass, false)
+	leftLeg.Massless = true
+	leftLeg.Parent = model
+	local rightLeg = makePart("RightLeg", Vector3.new(1, 1, 1), mossCol, Enum.Material.Grass, false)
+	rightLeg.Massless = true
+	rightLeg.Parent = model
+
+	local flower = makePart("Flower", Vector3.new(2.7, 0.42, 2.8), flowerCol, Enum.Material.Grass, false)
+	flower.Massless = true
+	flower.Parent = model
+
+	hrp.CFrame = CFrame.identity
+	body.CFrame = CFrame.new(0, 0.5, 0)
+	leftLeg.CFrame = CFrame.new(1, -1.5, 0)
+	rightLeg.CFrame = CFrame.new(-1, -1.5, 0)
+	createMotor("Body", hrp, body, CFrame.new(0, 0.5, 0), CFrame.identity)
+	createMotor("LeftLeg", body, leftLeg, CFrame.new(1, -1.5, 0), CFrame.new(0, 0.5, 0))
+	createMotor("RightLeg", body, rightLeg, CFrame.new(-1, -1.5, 0), CFrame.new(0, 0.5, 0))
+	weldParts(body, flower, CFrame.new(0, 1.9, 0))
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.HipHeight = 0
+	hum.Parent = model
+	model.PrimaryPart = hrp
+	return model
+end
+
+local function buildMossbudModel(
 	def: EnemyConfig.EnemyDef,
 	spawnPos: Vector3,
 	yawDeg: number
 ): (Model, Humanoid, BasePart)
-	local model = Instance.new("Model")
+	local modelFolder = ReplicatedStorage:FindFirstChild("ModelEnemies/NPC")
+	local template = if modelFolder then modelFolder:FindFirstChild("Pebble") else nil
+	local model: Model
+	if template and template:IsA("Model") then
+		model = template:Clone()
+	else
+		model = buildFallbackMossbudModel()
+	end
 	model.Name = def.displayName
 
-	local gelCol = Color3.fromRGB(86, 208, 82)
-	local coreCol = Color3.fromRGB(36, 118, 42)
-	local eyeCol = Color3.fromRGB(16, 20, 18)
-
-	local hrp = makePart("HumanoidRootPart", Vector3.new(3.2, 2.6, 3.2), gelCol, Enum.Material.SmoothPlastic, false)
-	hrp.Transparency = 1
-	hrp.Parent = model
-
-	-- Outer translucent slime cube driven by RootJoint Motor6D
-	local torso = makePart("Torso", Vector3.new(3.4, 2.7, 3.4), gelCol, Enum.Material.SmoothPlastic, true)
-	torso.Transparency = 0.28
-	torso.Reflectance = 0.14
-	torso.Parent = model
-
-	-- Invisible lightweight Head part anchored on top of slime for Overhead Nameplate + Neck Motor6D
-	local head = makePart("Head", Vector3.new(1.2, 0.8, 1.2), gelCol, Enum.Material.SmoothPlastic, false)
-	head.Transparency = 1
-	head.Massless = true
-	head.Parent = model
-
-	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	hrp.CFrame = baseCF
-	torso.CFrame = baseCF
-	head.CFrame = baseCF * CFrame.new(0, 1.5, 0)
-
-	createMotor("RootJoint", hrp, torso, R6_ROOT, R6_ROOT)
-	createMotor("Neck", torso, head, CFrame.new(0, 1.35, 0) * R6_ROOT, CFrame.new(0, -0.35, 0) * R6_ROOT)
-
-	-- Inner dense emerald slime nucleus + floating grass/pebble bits inside the jelly!
-	local core = makePart("SlimeCore", Vector3.new(2.0, 1.55, 2.0), coreCol, Enum.Material.SmoothPlastic, false)
-	core.Transparency = 0.12
-	core.Massless = true
-	core.Parent = model
-	weldParts(torso, core, CFrame.new(0, -0.15, 0.05))
-
-	local speckA = makePart("GrassSpeckA", Vector3.new(0.45, 0.24, 0.35), Color3.fromRGB(142, 232, 92), Enum.Material.Grass, false)
-	speckA.Massless = true
-	speckA.Parent = model
-	weldParts(torso, speckA, CFrame.new(0.85, 0.45, 0.65) * CFrame.Angles(0.3, 0.6, 0.2))
-
-	local speckB = makePart("PebbleSpeckB", Vector3.new(0.36, 0.32, 0.36), Color3.fromRGB(118, 122, 114), Enum.Material.Slate, false)
-	speckB.Massless = true
-	speckB.Parent = model
-	weldParts(torso, speckB, CFrame.new(-0.92, -0.42, -0.55) * CFrame.Angles(0.4, 0.2, 0.7))
-
-	-- Glossy Pilgrammed eyes + grumpy/mischievous mouth on the front face
-	for _, ex in { -0.56, 0.56 } do
-		local eye = makePart("SlimeEye", Vector3.new(0.38, 0.44, 0.16), eyeCol, Enum.Material.SmoothPlastic, false)
-		eye.Massless = true
-		eye.Parent = model
-		weldParts(torso, eye, CFrame.new(ex, 0.26, -1.68))
-
-		local shine = makePart("EyeShine", Vector3.new(0.12, 0.12, 0.06), Color3.new(1, 1, 1), Enum.Material.Neon, false)
-		shine.Massless = true
-		shine.Parent = model
-		weldParts(torso, shine, CFrame.new(ex - 0.08, 0.38, -1.76))
+	-- Strip any stray scripts inside the cloned model
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BaseScript") then
+			desc:Destroy()
+		end
 	end
 
-	local mouth = makePart("SlimeMouth", Vector3.new(0.62, 0.14, 0.12), eyeCol, Enum.Material.SmoothPlastic, false)
-	mouth.Massless = true
-	mouth.Parent = model
-	weldParts(torso, mouth, CFrame.new(0, -0.28, -1.68))
+	local hrpInst = model:FindFirstChild("HumanoidRootPart")
+	local bodyInst = model:FindFirstChild("Body")
+	local humInst = model:FindFirstChildOfClass("Humanoid")
+	if not (hrpInst and hrpInst:IsA("BasePart") and bodyInst and bodyInst:IsA("BasePart") and humInst) then
+		model:Destroy()
+		model = buildFallbackMossbudModel()
+		model.Name = def.displayName
+		hrpInst = model:FindFirstChild("HumanoidRootPart")
+		bodyInst = model:FindFirstChild("Body")
+		humInst = model:FindFirstChildOfClass("Humanoid")
+	end
 
-	local hum = Instance.new("Humanoid")
-	hum.RigType = Enum.HumanoidRigType.R6
-	hum.HipHeight = 0.2
-	hum.MaxHealth = def.maxHealth
-	hum.Health = def.maxHealth
-	hum.WalkSpeed = def.walkSpeed
-	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	hum.Parent = model
+	local hrp = hrpInst :: BasePart
+	local body = bodyInst :: BasePart
+	local hum = humInst :: Humanoid
+
+	-- Ensure Flower is directly under Model and cleanly welded to Body even if source model wasn't re-saved yet
+	local flowerInst = model:FindFirstChild("Flower", true)
+	if flowerInst and flowerInst:IsA("BasePart") then
+		if flowerInst.Parent ~= model then
+			flowerInst.Parent = model
+		end
+		local hasValidWeld = false
+		for _, ch in flowerInst:GetChildren() do
+			if ch:IsA("WeldConstraint") and ((ch.Part0 == body and ch.Part1 == flowerInst) or (ch.Part0 == flowerInst and ch.Part1 == body)) then
+				hasValidWeld = true
+				break
+			end
+		end
+		if not hasValidWeld then
+			local w = Instance.new("WeldConstraint")
+			w.Name = "FlowerWeld"
+			w.Part0 = body
+			w.Part1 = flowerInst
+			w.Parent = flowerInst
+		end
+	end
+
+	-- Ensure every part is unanchored; non-HRP parts are massless & non-colliding so Humanoid moves smoothly
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+			if desc == hrp then
+				desc.Transparency = 1
+				desc.CanCollide = false -- burrowed initially; enabled on emerge
+			else
+				desc.CanCollide = false
+				desc.Massless = true
+			end
+		end
+	end
 
 	model.PrimaryPart = hrp
+	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	model:PivotTo(baseCF)
+
+	-- Invisible massless Head welded above Body so overhead nameplate & stagger stars track Mossbud cleanly
+	local headInst = model:FindFirstChild("Head")
+	if not (headInst and headInst:IsA("BasePart")) then
+		local head = makePart("Head", Vector3.new(1.2, 0.8, 1.2), Color3.fromRGB(190, 104, 98), Enum.Material.SmoothPlastic, false)
+		head.Transparency = 1
+		head.CanQuery = false
+		head.CanTouch = false
+		head.Massless = true
+		head.Parent = model
+		weldParts(body, head, CFrame.new(0, 2.05, 0))
+	end
+
+	-- Start burrowed underground in camouflage among Prairie red flowers
+	hrp.Anchored = true
+	hrp.CanCollide = false
+
+	hum.HipHeight = 0
+	hum.MaxHealth = def.maxHealth
+	hum.Health = def.maxHealth
+	hum.WalkSpeed = 0
+	hum.AutoRotate = false
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
 	model:SetAttribute("EnemyArchetype", def.archetype)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("EnemyDisplayName", def.displayName)
-	model:SetAttribute("EnemyState", "Idle")
-	model:SetAttribute("EnemyAnim", "Slime_Idle")
+	model:SetAttribute("EnemyState", "Burrowed")
+	model:SetAttribute("EnemyAnim", "Mossbud_Burrowed")
 	model:SetAttribute("EnemyAnimSpeed", 1)
 	model:SetAttribute("EnemyAnimLoop", true)
 	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
@@ -726,6 +794,7 @@ end
 local function buildEnvRaycastParams(): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
 	local exclude: { Instance } = {}
 	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
 	if enemiesFolder then
@@ -794,7 +863,7 @@ local function findSafeDashDir(agent: ThiefAgent, baseVec: Vector3, dist: number
 end
 
 local function tryStartDash(agent: ThiefAgent, mode: "Backstep" | "Approach", refPos: Vector3, now: number): boolean
-	if agent.def.archetype == "Slime" then
+	if agent.def.archetype == "Mossbud" then
 		return false
 	end
 	if agent.state == "Dead" or agent.state == "Staggered" or agent.state == "Hitstun" or agent.state == "Backstep" then
@@ -874,9 +943,9 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 	agent.activeAttack = atk
 	agent.attackStartedAt = now
 	agent.lungeApplied = false
-	agent.jumpLaunched = false
-	agent.jumpStartPos = agent.root.Position
-	agent.slamTargetPos = agent.root.Position
+	agent.rollLaunched = false
+	agent.rollStopped = false
+	table.clear(agent.rollHitPlayers)
 	agent.hitIndex = 0
 	if atk.heavy then
 		agent.heavyCooldownUntil = now + atk.duration + agent.def.heavyCooldown
@@ -887,12 +956,6 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 		if flatDir.Magnitude > 1e-4 then
 			agent.attackDir = flatDir.Unit
 		end
-		if atk.jumpHeight then
-			local clampDist = math.min(flatDir.Magnitude, atk.range)
-			local targetXZ = agent.root.Position + agent.attackDir * clampDist
-			local gy = PrairieTerrainBuilder.SampleWalkableGround(targetXZ.X, targetXZ.Z) or (targetRoot.Position.Y - 3.0)
-			agent.slamTargetPos = Vector3.new(targetXZ.X, gy + 1.5, targetXZ.Z)
-		end
 	else
 		agent.attackDir = agent.root.CFrame.LookVector
 	end
@@ -901,11 +964,6 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 	local wSpd = if agent.weaponSpec then agent.weaponSpec.speedMult else 1.0
 	local spd = math.max(0.5, wSpd * agent.def.attackSpeedMult)
 	setEnemyState(agent, "Attack")
-	if atk.telegraphRadius then
-		agent.model:SetAttribute("EnemyTelegraphPos", agent.slamTargetPos)
-		agent.model:SetAttribute("EnemyTelegraphRadius", atk.telegraphRadius)
-		agent.model:SetAttribute("EnemyTelegraphDur", atk.hitTime)
-	end
 	agent.model:SetAttribute("EnemyTelegraph", atk.id)
 	agent.model:SetAttribute("EnemyTelegraphT", workspace:GetServerTimeNow())
 	setEnemyAnim(agent.model, agent.animPrefix .. atk.id, spd, false)
@@ -952,6 +1010,8 @@ local function scaleAttackByDef(
 		damage = math.max(1, math.floor(atk.damage * dmgMult + 0.5)),
 		knockback = atk.knockback * kbMult,
 		lungeSpeed = atk.lungeSpeed,
+		rollSpeed = atk.rollSpeed,
+		rollEndTime = if atk.rollEndTime then atk.rollEndTime / spd else nil,
 		cooldown = atk.cooldown,
 		heavy = atk.heavy,
 		jumpHeight = atk.jumpHeight,
@@ -983,7 +1043,7 @@ local function isClearOfObstacles(pos: Vector3): boolean
 end
 
 local function pickWeaponForEnemy(def: EnemyConfig.EnemyDef): WeaponCatalog.WeaponSpec?
-	if def.archetype == "Slime" then
+	if def.archetype == "Mossbud" then
 		return nil
 	end
 	if def.weaponPool and #def.weaponPool > 0 then
@@ -1114,11 +1174,36 @@ local function buildTrainingDummy(pos: Vector3, index: number)
 	end)
 end
 
+local function startMossbudEmerge(agent: ThiefAgent, attacker: Player?, now: number)
+	if agent.state ~= "Burrowed" and agent.state ~= "Burrowing" then
+		return
+	end
+	agent.target = attacker
+	agent.root.Anchored = false
+	agent.root.CanCollide = true
+	agent.root.AssemblyLinearVelocity = Vector3.zero
+	agent.humanoid.WalkSpeed = agent.def.walkSpeed
+	agent.humanoid.AutoRotate = true
+	if attacker and attacker.Character then
+		local pHrp = attacker.Character:FindFirstChild("HumanoidRootPart")
+		if pHrp and pHrp:IsA("BasePart") then
+			faceFlat(agent.root, pHrp.Position - agent.root.Position)
+		end
+	end
+	setEnemyState(agent, "Emerging")
+	setEnemyAnim(agent.model, "Mossbud_Emerge", 1, false)
+	combatFeedback:FireAllClients("MossPopOut", agent.model, nil, 0)
+	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + MOSSBUD_EMERGE_DURATION + 0.15)
+end
+
 local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: number)
 	local weaponSpec = pickWeaponForEnemy(def)
 	local model: Model, hum: Humanoid, root: BasePart
-	if def.archetype == "Slime" then
-		model, hum, root = buildSlimeModel(def, homePos, homeYaw)
+	local resolvedHome = homePos
+	if def.archetype == "Mossbud" then
+		local gy = PrairieTerrainBuilder.SampleWalkableGround(homePos.X, homePos.Z)
+		resolvedHome = Vector3.new(homePos.X, if gy then (gy + 2.0) else (homePos.Y - 1.0), homePos.Z)
+		model, hum, root = buildMossbudModel(def, resolvedHome, homeYaw)
 	else
 		model, hum, root = buildThiefModel(def, weaponSpec :: WeaponCatalog.WeaponSpec, homePos, homeYaw)
 	end
@@ -1128,7 +1213,8 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		byId[atk.id] = scaleAttackByDef(atk, def, weaponSpec)
 	end
 
-	local animPrefix = if def.archetype == "Slime" then "Slime_" else "Thief_"
+	local animPrefix = if def.archetype == "Mossbud" then "Mossbud_" else "Thief_"
+	local initState: EnemyState = if def.archetype == "Mossbud" then "Burrowed" else "Idle"
 	local agent: ThiefAgent = {
 		def = def,
 		weaponSpec = weaponSpec,
@@ -1136,9 +1222,9 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		model = model,
 		humanoid = hum,
 		root = root,
-		homePos = homePos,
+		homePos = resolvedHome,
 		homeYaw = homeYaw,
-		state = "Idle",
+		state = initState,
 		stateEnteredAt = os.clock(),
 		target = nil,
 		hasToken = false,
@@ -1151,9 +1237,9 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		attackStartedAt = 0,
 		attackDir = Vector3.new(0, 0, -1),
 		lungeApplied = false,
-		jumpLaunched = false,
-		jumpStartPos = homePos,
-		slamTargetPos = homePos,
+		rollLaunched = false,
+		rollStopped = false,
+		rollHitPlayers = {},
 		hitIndex = 0,
 		recoverUntil = 0,
 		backstepCooldownUntil = os.clock() + rng:NextNumber(1.4, 2.8),
@@ -1204,7 +1290,7 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 			if model.Parent then
 				model:Destroy()
 			end
-			local minX = if def.archetype == "ArmoredThief" then 118 elseif def.archetype == "Slime" then 96 else nil
+			local minX = if def.archetype == "ArmoredThief" then 118 elseif def.archetype == "Mossbud" then 96 else nil
 			local newPos, newYaw = pickRandomMeadowPosition(minX)
 			spawnEnemy(def, newPos, newYaw)
 		end)
@@ -1213,7 +1299,7 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 	table.insert(agents, agent)
 end
 
-local function stepAgent(agent: ThiefAgent, now: number)
+local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 	if agent.state == "Dead" or agent.humanoid.Health <= 0 or not agent.model.Parent then
 		return
 	end
@@ -1328,82 +1414,152 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		local atk = agent.activeAttack
 		local elapsed = now - agent.attackStartedAt
 
-		-- Track target during first 55% of windup, then lock aim (and slam landing ring!) so dodging works fairly
-		if elapsed < atk.windup * 0.55 and targetRoot and not atk.jumpHeight then
-			local diff = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
-			if diff.Magnitude > 1e-4 then
-				agent.attackDir = diff.Unit
-			end
-		end
-		faceFlat(root, agent.attackDir)
-
-		-- Parabolic air jump arc for Prairie Slime Jump Slam (windup -> hitTime!)
-		if atk.jumpHeight and elapsed >= atk.windup and elapsed <= atk.hitTime then
-			if not agent.jumpLaunched then
-				agent.jumpLaunched = true
-				agent.jumpStartPos = root.Position
-			end
-			local airSpan = math.max(0.08, atk.hitTime - atk.windup)
-			local u = math.clamp((elapsed - atk.windup) / airSpan, 0, 1)
-			local flatPos = agent.jumpStartPos:Lerp(agent.slamTargetPos, u)
-			local arcY = 4 * atk.jumpHeight * u * (1 - u)
-			local targetPos = Vector3.new(flatPos.X, flatPos.Y + arcY, flatPos.Z)
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = CFrame.lookAt(targetPos, targetPos + agent.attackDir)
-		elseif not agent.lungeApplied and elapsed >= math.max(0, atk.windup - 0.04) then
-			agent.lungeApplied = true
-			if atk.lungeSpeed > 0 then
-				root.AssemblyLinearVelocity = agent.attackDir * atk.lungeSpeed + Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
-			end
-		end
-
-		-- Authoritative server hitbox query (supports single strike, Slime Jump Slam AoE, or multi-hit spin ticks)
-		local hitTimes = atk.hitTimes
-		local hitDamages = atk.hitDamages
-		local totalHits = if hitTimes then #hitTimes else 1
-		while agent.hitIndex < totalHits do
-			local nextIdx = agent.hitIndex + 1
-			local triggerAt = if hitTimes then hitTimes[nextIdx] else atk.hitTime
-			if elapsed < triggerAt then
-				break
-			end
-			agent.hitIndex = nextIdx
-			if nextIdx == 1 then
-				agent.model:SetAttribute("EnemyTelegraph", "")
-				if atk.jumpHeight then
-					root.CFrame = CFrame.lookAt(agent.slamTargetPos, agent.slamTargetPos + agent.attackDir)
-					root.AssemblyLinearVelocity = Vector3.zero
-					combatFeedback:FireAllClients("SlimeSlam", agent.model, nil, math.floor((atk.telegraphRadius or atk.reach) * 10 + 0.5))
+		-- Spinning Forward Roll attack (Mossbud MossSpinRoll: brief tremble telegraph -> long continuous forward spin roll -> recovery!)
+		if atk.rollSpeed and atk.rollSpeed > 0 then
+			local rollEnd = atk.rollEndTime or atk.duration
+			if elapsed < atk.windup then
+				-- Track target during first 65% of windup, then lock roll trajectory so dodging/parrying is fair & crisp
+				if elapsed < atk.windup * 0.65 and targetRoot then
+					local diff = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
+					if diff.Magnitude > 1e-4 then
+						agent.attackDir = diff.Unit
+					end
 				end
-			end
-			local isFinalTick = (nextIdx == totalHits)
-			local tickDmg = if hitDamages and hitDamages[nextIdx] then hitDamages[nextIdx] else atk.damage
-			local tickKb = if isFinalTick then atk.knockback else 6
-			local tickHeavy = atk.heavy and isFinalTick
+				faceFlat(root, agent.attackDir)
+				root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+				return
+			elseif elapsed <= rollEnd then
+				if not agent.rollLaunched then
+					agent.rollLaunched = true
+					agent.model:SetAttribute("EnemyTelegraph", "")
+					table.clear(agent.rollHitPlayers)
+					local rollDur = math.max(0.2, rollEnd - atk.windup)
+					combatFeedback:FireAllClients("MossRollStart", agent.model, nil, math.floor(rollDur * 10 + 0.5))
+				end
+				faceFlat(root, agent.attackDir)
 
-			local originCF = CFrame.lookAt(root.Position, root.Position + agent.attackDir)
-			for _, p in Players:GetPlayers() do
-				local char = p.Character
-				local pHum = if char then char:FindFirstChildOfClass("Humanoid") else nil
-				local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
-				if char and pHum and pHum.Health > 0 and pHrp and pHrp:IsA("BasePart") then
-					if isTargetInCone(originCF, pHrp.Position, atk.reach, atk.halfAngleDeg, atk.heightTol, 1.6) then
-						local kbDir = agent.attackDir
-						if atk.halfAngleDeg >= 180 then
-							local radial = Vector3.new(pHrp.Position.X - root.Position.X, 0, pHrp.Position.Z - root.Position.Z)
-							if radial.Magnitude > 1e-4 then
-								kbDir = radial.Unit
+				if not agent.rollStopped then
+					local rollSpan = math.max(0.1, rollEnd - atk.windup)
+					local u = math.clamp((elapsed - atk.windup) / rollSpan, 0, 1)
+					local spdScale = if u > 0.85 then 1 - ((u - 0.85) / 0.15) * 0.65 else 1.0
+					local curSpd = atk.rollSpeed * spdScale
+					local stepDist = curSpd * math.clamp(dt, 0, 0.05)
+
+					local rayParams = buildEnvRaycastParams()
+					local wallSoon = workspace:Raycast(root.Position + Vector3.new(0, 0.4, 0), agent.attackDir * (stepDist + 2.4), rayParams)
+					local nextFlatPos = root.Position + agent.attackDir * stepDist
+					local floorAhead = workspace:Raycast(nextFlatPos + Vector3.new(0, 4.0, 0), Vector3.new(0, -10.5, 0), rayParams)
+					local cliffDrop = if floorAhead then math.abs(floorAhead.Position.Y - (root.Position.Y - 2.0)) > 4.2 else true
+					local outOfBounds = nextFlatPos.X < 58
+						or WorldZones.IsSafePosition(nextFlatPos)
+						or (nextFlatPos - agent.homePos).Magnitude > agent.def.leashRange + 6
+
+					if wallSoon or cliffDrop or outOfBounds then
+						agent.rollStopped = true
+						root.AssemblyLinearVelocity = Vector3.zero
+					else
+						local groundY = if floorAhead then (floorAhead.Position.Y + 2.0) else root.Position.Y
+						local nextPos = Vector3.new(nextFlatPos.X, groundY, nextFlatPos.Z)
+						root.AssemblyLinearVelocity = Vector3.zero
+						root.CFrame = CFrame.lookAt(nextPos, nextPos + agent.attackDir)
+
+						-- Active rolling boulder hitbox: hits each player at most once per roll (dodgeable [Q], parryable [F] -> Stagger!)
+						for _, p in Players:GetPlayers() do
+							if agent.rollHitPlayers[p] then
+								continue
+							end
+							local char = p.Character
+							local pHum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+							local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+							if char and pHum and pHum.Health > 0 and pHrp and pHrp:IsA("BasePart") then
+								local offset = pHrp.Position - root.Position
+								local flatDist = Vector3.new(offset.X, 0, offset.Z).Magnitude
+								if math.abs(offset.Y) <= atk.heightTol and flatDist <= atk.reach + 1.4 then
+									agent.rollHitPlayers[p] = true
+									local kbDir = agent.attackDir
+									local radial = Vector3.new(offset.X, 0, offset.Z)
+									if radial.Magnitude > 1e-4 then
+										kbDir = (agent.attackDir * 0.65 + radial.Unit * 0.35).Unit
+									end
+									DamageService.ApplyDamage(char, atk.damage, agent.model, kbDir, atk.knockback, atk.heavy)
+									if agent.state ~= "Attack" then
+										root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+										return
+									end
+								end
 							end
 						end
-						DamageService.ApplyDamage(char, tickDmg, agent.model, kbDir, tickKb, tickHeavy)
-						if agent.state ~= "Attack" then
-							break
+					end
+				else
+					root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+				end
+				return
+			elseif elapsed < atk.duration then
+				-- Crisp post-roll settle & punish recovery window
+				root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+				return
+			end
+			-- Fall through to attack-end transition once elapsed >= atk.duration
+		else
+			-- Track target during first 55% of windup, then lock aim so dodging works fairly
+			if elapsed < atk.windup * 0.55 and targetRoot then
+				local diff = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
+				if diff.Magnitude > 1e-4 then
+					agent.attackDir = diff.Unit
+				end
+			end
+			faceFlat(root, agent.attackDir)
+
+			if not agent.lungeApplied and elapsed >= math.max(0, atk.windup - 0.04) then
+				agent.lungeApplied = true
+				if atk.lungeSpeed > 0 then
+					root.AssemblyLinearVelocity = agent.attackDir * atk.lungeSpeed + Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+				end
+			end
+
+			-- Authoritative server hitbox query (single strike or multi-hit spin ticks)
+			local hitTimes = atk.hitTimes
+			local hitDamages = atk.hitDamages
+			local totalHits = if hitTimes then #hitTimes else 1
+			while agent.hitIndex < totalHits do
+				local nextIdx = agent.hitIndex + 1
+				local triggerAt = if hitTimes then hitTimes[nextIdx] else atk.hitTime
+				if elapsed < triggerAt then
+					break
+				end
+				agent.hitIndex = nextIdx
+				if nextIdx == 1 then
+					agent.model:SetAttribute("EnemyTelegraph", "")
+				end
+				local isFinalTick = (nextIdx == totalHits)
+				local tickDmg = if hitDamages and hitDamages[nextIdx] then hitDamages[nextIdx] else atk.damage
+				local tickKb = if isFinalTick then atk.knockback else 6
+				local tickHeavy = atk.heavy and isFinalTick
+
+				local originCF = CFrame.lookAt(root.Position, root.Position + agent.attackDir)
+				for _, p in Players:GetPlayers() do
+					local char = p.Character
+					local pHum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+					if char and pHum and pHum.Health > 0 and pHrp and pHrp:IsA("BasePart") then
+						if isTargetInCone(originCF, pHrp.Position, atk.reach, atk.halfAngleDeg, atk.heightTol, 1.6) then
+							local kbDir = agent.attackDir
+							if atk.halfAngleDeg >= 180 then
+								local radial = Vector3.new(pHrp.Position.X - root.Position.X, 0, pHrp.Position.Z - root.Position.Z)
+								if radial.Magnitude > 1e-4 then
+									kbDir = radial.Unit
+								end
+							end
+							DamageService.ApplyDamage(char, tickDmg, agent.model, kbDir, tickKb, tickHeavy)
+							if agent.state ~= "Attack" then
+								break
+							end
 						end
 					end
 				end
-			end
-			if agent.state ~= "Attack" then
-				return
+				if agent.state ~= "Attack" then
+					return
+				end
 			end
 		end
 
@@ -1478,15 +1634,61 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		return
 	end
 
+	if agent.state == "Burrowed" then
+		local nearP, nearD = findNearestTarget(agent)
+		if nearP and nearD <= MOSSBUD_AMBUSH_RANGE then
+			startMossbudEmerge(agent, nearP, now)
+		end
+		return
+	end
+
+	if agent.state == "Emerging" then
+		if targetRoot then
+			faceFlat(root, targetRoot.Position - root.Position)
+		end
+		if (now - agent.stateEnteredAt) >= MOSSBUD_EMERGE_DURATION then
+			if agent.target and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
+				setEnemyState(agent, "Chase")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
+			else
+				setEnemyState(agent, "Return")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 0.9, true)
+			end
+		end
+		return
+	end
+
+	if agent.state == "Burrowing" then
+		if (now - agent.stateEnteredAt) >= MOSSBUD_BURROW_DURATION then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.Anchored = true
+			root.CanCollide = false
+			hum.WalkSpeed = 0
+			hum.AutoRotate = false
+			root.CFrame = CFrame.new(agent.homePos) * CFrame.Angles(0, math.rad(agent.homeYaw), 0)
+			setEnemyState(agent, "Burrowed")
+			setEnemyAnim(agent.model, "Mossbud_Burrowed", 1, true)
+		end
+		return
+	end
+
 	if agent.state == "Return" then
-		local distHome = (root.Position - agent.homePos).Magnitude
-		if distHome <= 3.5 then
+		local flatHome = Vector3.new(root.Position.X - agent.homePos.X, 0, root.Position.Z - agent.homePos.Z).Magnitude
+		if flatHome <= 3.5 then
 			hum:MoveTo(root.Position)
 			hum.Health = hum.MaxHealth
 			table.clear(agent.contributors)
 			faceFlat(root, CFrame.Angles(0, math.rad(agent.homeYaw), 0).LookVector)
-			setEnemyState(agent, "Idle")
-			setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
+			if agent.def.archetype == "Mossbud" then
+				hum.WalkSpeed = 0
+				hum.AutoRotate = false
+				setEnemyState(agent, "Burrowing")
+				setEnemyAnim(agent.model, "Mossbud_Burrow", 1, false)
+				combatFeedback:FireAllClients("MossBurrow", agent.model, nil, 0)
+			else
+				setEnemyState(agent, "Idle")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
+			end
 			return
 		end
 		if now >= agent.nextMoveCmdAt then
@@ -1504,6 +1706,11 @@ local function stepAgent(agent: ThiefAgent, now: number)
 	end
 
 	if agent.state == "Idle" then
+		if agent.def.archetype == "Mossbud" then
+			setEnemyState(agent, "Return")
+			setEnemyAnim(agent.model, agent.animPrefix .. "Run", 0.9, true)
+			return
+		end
 		local nearP = findNearestTarget(agent)
 		if nearP then
 			agent.target = nearP
@@ -1587,7 +1794,7 @@ local started = false
 function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos: Vector3?)
 	for _, agent in agents do
 		if agent.model == targetModel then
-			if agent.state == "Dead" or agent.humanoid.Health <= 0 or not agent.model.Parent then
+			if agent.state == "Dead" or agent.state == "Burrowed" or agent.humanoid.Health <= 0 or not agent.model.Parent then
 				return
 			end
 			local now = os.clock()
@@ -1622,6 +1829,16 @@ local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boole
 		return
 	end
 	local now = os.clock()
+	if agent.state == "Burrowed" or agent.state == "Burrowing" then
+		startMossbudEmerge(agent, attacker, now)
+		return
+	end
+	if agent.state == "Emerging" then
+		if attacker and not agent.target then
+			agent.target = attacker
+		end
+		return
+	end
 
 	-- Aggro the attacker immediately if Thief was idle/returning
 	if attacker and not agent.target then
@@ -1678,13 +1895,17 @@ function ThiefService.Start()
 			agent.contributors[attacker] = (agent.contributors[attacker] or 0) + amount
 		end
 		if allowHitstun == false then
-			-- Normal M1 step 1/2 hits wake & aggro idle/returning enemy without interrupting active attacks!
+			-- Normal M1 step 1/2 hits wake & aggro idle/returning/burrowed enemy without interrupting active attacks!
 			local attackerHrp: BasePart? = nil
 			if attacker then
 				local char = attacker.Character
 				local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 				if hrp and hrp:IsA("BasePart") and not WorldZones.IsSafePosition(hrp.Position) then
 					attackerHrp = hrp
+					if agent.state == "Burrowed" or agent.state == "Burrowing" then
+						startMossbudEmerge(agent, attacker, os.clock())
+						return
+					end
 					if not agent.target then
 						agent.target = attacker
 						if agent.state == "Idle" or agent.state == "Return" then
@@ -1771,18 +1992,18 @@ function ThiefService.Start()
 	end)
 
 	local pop = EnemyConfig.PrairiePopulation
-	local slimeDef = EnemyConfig.Defs.PrairieSlime
-	if slimeDef then
-		for _ = 1, pop.PrairieSlime do
+	local mossbudDef = EnemyConfig.Defs.Mossbud
+	if mossbudDef then
+		for _ = 1, pop.Mossbud do
 			local pos, yaw = pickRandomMeadowPosition(96)
-			spawnEnemy(slimeDef, pos, yaw)
+			spawnEnemy(mossbudDef, pos, yaw)
 		end
 	end
 
-	RunService.Heartbeat:Connect(function()
+	RunService.Heartbeat:Connect(function(dt: number)
 		local now = os.clock()
 		for _, agent in agents do
-			stepAgent(agent, now)
+			stepAgent(agent, now, dt)
 		end
 	end)
 end

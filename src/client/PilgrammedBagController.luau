@@ -1192,14 +1192,14 @@ function PilgrammedBagController.Start(
 			})
 			table.insert(items, {
 				id = "slime_gel",
-				name = "Slime Gel",
+				name = "Moss Petal",
 				count = math.floor(slimeGel),
 				tier = 2,
-				color = Color3.fromRGB(132, 238, 118),
-				iconChar = "◆",
-				iconTint = Color3.fromRGB(86, 208, 82),
-				description = "Bouncy emerald jelly dropped by Prairie Slimes.",
-				subNote = string.format("Sell value: 8G each at Blacksmith\nDefeat Prairie Slimes in The Prairie  •  Owned: x%d", math.floor(slimeGel)),
+				color = Color3.fromRGB(224, 128, 118),
+				iconChar = "✿",
+				iconTint = Color3.fromRGB(190, 104, 98),
+				description = "A vivid crimson petal plucked from an ambushing Prairie Mossbud.",
+				subNote = string.format("Sell value: 8G each at Blacksmith\nDefeat Mossbuds hiding in The Prairie  •  Owned: x%d", math.floor(slimeGel)),
 			})
 			table.insert(items, {
 				id = "health_potion",
