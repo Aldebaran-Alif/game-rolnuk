@@ -204,7 +204,33 @@ local function makePart(
 	return p
 end
 
--- Build authentic Pilgrammed tree geometry (Photos 8, 13, 14, 15: flared root, sturdy trunk, Y-branches, broad flat canopy, hanging red Apples!)
+-- Build non-blocky stylized RPG tree geometry using clean MeshPart templates from
+-- ReplicatedStorage.PrairieFoliageTemplates (PrairieTree_1/2/3), with organic rounded fallback!
+-- Permanent tapered cylindrical stump remains on the ground while the stylized Trunk + Canopy + hanging Apples fall cleanly.
+local STYLIZED_LEAF_TINTS = {
+	Color3.fromRGB(78, 128, 56), -- lush meadow green
+	Color3.fromRGB(64, 114, 50), -- deep woodland green
+	Color3.fromRGB(96, 142, 62), -- sunlit prairie sage-green
+}
+local STYLIZED_BARK_TINTS = {
+	Color3.fromRGB(92, 66, 46),
+	Color3.fromRGB(78, 56, 40),
+	Color3.fromRGB(102, 74, 52),
+}
+
+local function getStylizedTreeTemplate(variantIdx: number): Model?
+	local folder = ReplicatedStorage:FindFirstChild("PrairieFoliageTemplates")
+	if not folder then
+		return nil
+	end
+	local idx = ((variantIdx - 1) % 3) + 1
+	local tmpl = folder:FindFirstChild("PrairieTree_" .. tostring(idx))
+	if tmpl and tmpl:IsA("Model") then
+		return tmpl
+	end
+	return nil
+end
+
 local function populateTreeGeometry(node: TreeNode)
 	-- Clear any previous stump or upper assembly
 	for _, ch in node.model:GetChildren() do
@@ -218,20 +244,57 @@ local function populateTreeGeometry(node: TreeNode)
 	local trunkW = spec.trunkW
 	local upperH = spec.trunkH - stumpH
 	local canW = spec.canopyW
-	local cf = CFrame.new(node.basePos) * CFrame.Angles(0, node.yawRad, 0)
-	local cutCF = cf * CFrame.new(0, stumpH, 0)
+	-- Sink base slightly (-0.45) so stumps & roots hug rolling smooth terrain slopes with zero gap!
+	local cf = CFrame.new(node.basePos - Vector3.new(0, 0.45, 0)) * CFrame.Angles(0, node.yawRad, 0)
+	local cutCF = cf * CFrame.new(0, stumpH + 0.45, 0)
 
 	node.stumpH = stumpH
-	node.trunkRadius = trunkW * 0.65
+	node.trunkRadius = math.max(1.15, trunkW * 0.62)
 	node.cutCF = cutCF
 	node.maxHp = spec.maxHp
 	node.hp = spec.maxHp
 	node.state = "Alive"
 
-	-- Permanent Ground Stump + Flared Root Base (remains when tree falls!)
-	makePart(node.model, "StumpBase", Vector3.new(trunkW * 1.38, stumpH * 0.55, trunkW * 1.38), cf * CFrame.new(0, stumpH * 0.275, 0), BARK_DARK, Enum.Material.Wood, true, true)
-	local stump = makePart(node.model, "StumpTrunk", Vector3.new(trunkW * 1.04, stumpH, trunkW * 1.04), cf * CFrame.new(0, stumpH * 0.5, 0), BARK_MAIN, Enum.Material.Wood, true, true)
-	makePart(node.model, "StumpCutRing", Vector3.new(trunkW * 0.86, 0.14, trunkW * 0.86), cf * CFrame.new(0, stumpH - 0.04, 0), STUMP_TOP, Enum.Material.WoodPlanks, false, false)
+	local barkCol = STYLIZED_BARK_TINTS[(node.id % #STYLIZED_BARK_TINTS) + 1]
+	local leafCol = STYLIZED_LEAF_TINTS[(node.id % #STYLIZED_LEAF_TINTS) + 1]
+
+	-- Permanent Non-Blocky Tapered Cylindrical Ground Stump + Root Flare (remains when tree falls!)
+	local stumpRad = math.max(1.05, trunkW * 0.66)
+	local rootFlare = makePart(
+		node.model,
+		"StumpRootFlare",
+		Vector3.new(stumpH * 0.62, stumpRad * 2.15, stumpRad * 2.15),
+		cf * CFrame.new(0, stumpH * 0.30, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		BARK_DARK,
+		Enum.Material.Wood,
+		true,
+		true
+	)
+	rootFlare.Shape = Enum.PartType.Cylinder
+
+	local stump = makePart(
+		node.model,
+		"StumpTrunk",
+		Vector3.new(stumpH + 0.45, stumpRad * 1.68, stumpRad * 1.68),
+		cf * CFrame.new(0, (stumpH + 0.45) * 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		barkCol,
+		Enum.Material.Wood,
+		true,
+		true
+	)
+	stump.Shape = Enum.PartType.Cylinder
+
+	local cutRing = makePart(
+		node.model,
+		"StumpCutRing",
+		Vector3.new(0.14, stumpRad * 1.44, stumpRad * 1.44),
+		cf * CFrame.new(0, stumpH + 0.43, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		STUMP_TOP,
+		Enum.Material.WoodPlanks,
+		false,
+		false
+	)
+	cutRing.Shape = Enum.PartType.Cylinder
 	node.model.PrimaryPart = stump
 
 	-- Upper Felling Assembly (tips & falls over cleanly around cutCF!)
@@ -240,59 +303,86 @@ local function populateTreeGeometry(node: TreeNode)
 	upper.Parent = node.model
 	node.upperFolder = upper
 
-	local function addUpper(name: string, size: Vector3, relCF: CFrame, col: Color3, mat: Enum.Material, collide: boolean?, shadow: boolean?)
-		local p = makePart(upper, name, size, cutCF * relCF, col, mat, collide, shadow)
-		table.insert(node.upperParts, { part = p, relCF = relCF })
+	local tmpl = getStylizedTreeTemplate(node.id)
+	local appleAnchorY = upperH - 1.0 * s
+	local appleSpreadRad = canW * 0.34
+
+	if tmpl then
+		local cl = tmpl:Clone()
+		-- Scale stylized tree naturally across the 4 tiers (Small ~15.5, Medium ~21.5, Large ~27.5, Giant ~34.5 studs)
+		local targetHeight = math.clamp(spec.trunkH * 1.56, 14.5, 36.0)
+		cl:ScaleTo(targetHeight / 20.0)
+		-- Place slightly into stump base so seamless stylized trunk emerges directly out of ground!
+		local tiltX = math.rad(((node.id * 17) % 7) - 3)
+		local tiltZ = math.rad(((node.id * 29) % 7) - 3)
+		local treeWorldCF = cf * CFrame.new(0, 0.15, 0) * CFrame.Angles(tiltX, 0, tiltZ)
+		cl:PivotTo(treeWorldCF)
+
+		local canopyPart: BasePart? = nil
+		for _, desc in cl:GetChildren() do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				local isCanopy = string.find(string.lower(desc.Name), "canopy", 1, true) ~= nil
+				if isCanopy then
+					desc.CanCollide = false
+					desc.CanQuery = false
+					desc.CanTouch = false
+					desc.CastShadow = true
+					desc.Material = Enum.Material.LeafyGrass
+					desc.Color = leafCol
+					canopyPart = desc
+				else
+					desc.CanCollide = true
+					desc.CanQuery = true
+					desc.CanTouch = false
+					desc.CastShadow = true
+					desc.Material = Enum.Material.Wood
+					desc.Color = barkCol
+				end
+				desc.Parent = upper
+				table.insert(node.upperParts, {
+					part = desc,
+					relCF = cutCF:ToObjectSpace(desc.CFrame),
+				})
+			end
+		end
+		if canopyPart then
+			local relCanopy = cutCF:ToObjectSpace(canopyPart.CFrame).Position
+			appleAnchorY = relCanopy.Y - canopyPart.Size.Y * 0.30
+			appleSpreadRad = math.min(canopyPart.Size.X, canopyPart.Size.Z) * 0.30
+		end
+		cl:Destroy()
+	else
+		-- Clean organic non-blocky procedural fallback (cylindrical trunk + layered rounded Ball canopy clusters!)
+		local function addUpper(name: string, size: Vector3, relCF: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType, collide: boolean?, shadow: boolean?)
+			local p = makePart(upper, name, size, cutCF * relCF, col, mat, collide, shadow)
+			p.Shape = shape
+			table.insert(node.upperParts, { part = p, relCF = relCF })
+		end
+
+		addUpper("TrunkUpper", Vector3.new(upperH, trunkW * 0.92, trunkW * 0.92), CFrame.new(0, upperH * 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)), barkCol, Enum.Material.Wood, Enum.PartType.Cylinder, true, true)
+		local crownY = upperH + 1.8 * s
+		local puffs = {
+			{ x = 0, y = crownY + 2.2 * s, z = 0, r = canW * 0.52, col = leafCol },
+			{ x = canW * 0.28, y = crownY, z = canW * 0.14, r = canW * 0.42, col = LEAF_A },
+			{ x = -canW * 0.28, y = crownY + 0.4 * s, z = -canW * 0.16, r = canW * 0.44, col = LEAF_B },
+			{ x = 0.08 * canW, y = crownY + 0.2 * s, z = -canW * 0.28, r = canW * 0.38, col = LEAF_C },
+			{ x = -0.10 * canW, y = crownY - 0.2 * s, z = canW * 0.28, r = canW * 0.38, col = leafCol },
+		}
+		for idx, pf in puffs do
+			addUpper("CanopyPuff_" .. tostring(idx), Vector3.new(pf.r, pf.r * 0.78, pf.r), CFrame.new(pf.x, pf.y, pf.z), pf.col, Enum.Material.LeafyGrass, Enum.PartType.Ball, false, true)
+		end
+		appleAnchorY = crownY - canW * 0.18
 	end
 
-	-- Main upper trunk rising cleanly from cut line
-	addUpper("TrunkUpper", Vector3.new(trunkW, upperH, trunkW), CFrame.new(0, upperH * 0.5, 0), BARK_MAIN, Enum.Material.Wood, true, true)
-
-	-- Iconic Pilgrammed flared Y-branches supporting the broad canopy (Photos 8, 13, 14!)
-	local branchY = upperH * 0.78
-	local branchLen = canW * 0.30
-	local branchW = trunkW * 0.52
-	addUpper(
-		"BranchA",
-		Vector3.new(branchW, branchLen, branchW),
-		CFrame.new(branchLen * 0.36, branchY + branchLen * 0.24, 0) * CFrame.Angles(0, 0, math.rad(-34)),
-		BARK_DARK,
-		Enum.Material.Wood,
-		false,
-		true
-	)
-	addUpper(
-		"BranchB",
-		Vector3.new(branchW, branchLen, branchW),
-		CFrame.new(-branchLen * 0.34, branchY + branchLen * 0.22, branchLen * 0.14) * CFrame.Angles(math.rad(16), 0, math.rad(34)),
-		BARK_DARK,
-		Enum.Material.Wood,
-		false,
-		true
-	)
-
-	-- Broad, flat-layered blocky Pilgrammed Leaf Canopy (Photos 8, 13, 14, 15!)
-	local shadeVariant = node.id % 3
-	local colMain = if shadeVariant == 0 then LEAF_A elseif shadeVariant == 1 then LEAF_B else LEAF_C
-	local colTop = if shadeVariant == 0 then LEAF_C elseif shadeVariant == 1 then LEAF_A else LEAF_B
-	local canH = 3.2 * s
-
-	addUpper("CanopyMain", Vector3.new(canW, canH, canW * 0.94), CFrame.new(0, upperH + canH * 0.22, 0), colMain, Enum.Material.Grass, false, true)
-	addUpper("CanopyMid", Vector3.new(canW * 0.78, canH * 0.85, canW * 0.82), CFrame.new(0.45 * s, upperH + canH * 0.92, -0.35 * s), colTop, Enum.Material.Grass, false, true)
-	if spec.name == "Large" or spec.name == "Giant" then
-		-- Extra overhanging side crown & upper tier on Large/Giant Great Oaks!
-		addUpper("CanopyCrown", Vector3.new(canW * 0.48, canH * 0.72, canW * 0.48), CFrame.new(-0.35 * s, upperH + canH * 1.56, 0.25 * s), LEAF_C, Enum.Material.Grass, false, true)
-	end
-
-	-- Hanging bright red Apples peeking cleanly beneath the leaf canopy underside!
+	-- Hanging bright red Apples peeking cleanly beneath the organic stylized canopy underside!
 	local appleVisCount = if spec.name == "Giant" then 4 elseif spec.name == "Large" then 3 elseif spec.name == "Medium" then 2 else 1
-	local appleSz = math.clamp(0.85 * s, 0.72, 1.35)
+	local appleSz = math.clamp(0.88 * s, 0.72, 1.32)
 	for a = 1, appleVisCount do
 		local ang = (a / appleVisCount) * math.pi * 2 + (node.id * 0.7)
-		local rad = canW * 0.35
-		local ax = math.cos(ang) * rad
-		local az = math.sin(ang) * rad
-		local ay = upperH - canH * 0.38 - appleSz * 0.35
+		local ax = math.cos(ang) * appleSpreadRad
+		local az = math.sin(ang) * appleSpreadRad
+		local ay = appleAnchorY - appleSz * 0.25
 		local ap = makePart(upper, "HangingApple" .. tostring(a), Vector3.new(appleSz, appleSz, appleSz), cutCF * CFrame.new(ax, ay, az), APPLE_RED, Enum.Material.SmoothPlastic, false, false)
 		ap.Shape = Enum.PartType.Ball
 		table.insert(node.upperParts, { part = ap, relCF = CFrame.new(ax, ay, az) })

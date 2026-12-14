@@ -1375,7 +1375,26 @@ function StarterWorldBuilder.BuildAndBind()
 	local plazaMirrorPrompt = buildMirrorModel(villageFolder, WorldZones.Mirrors.havenbrook_plaza_mirror, 8.0)
 	WorldTravelService.BindMirrorPrompt("havenbrook_plaza_mirror", plazaMirrorPrompt)
 
-	local prairieMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.bandit_overlook_mirror, 12.0)
+	local prairieMirrorDef = WorldZones.Mirrors.bandit_overlook_mirror
+	local prairieMirrorY = PrairieTerrainBuilder.SampleWalkableGround(
+		prairieMirrorDef.interactPos.X,
+		prairieMirrorDef.interactPos.Z
+	) or 10.0
+	prairieMirrorDef.interactPos = Vector3.new(
+		prairieMirrorDef.interactPos.X,
+		prairieMirrorY + 4.0,
+		prairieMirrorDef.interactPos.Z
+	)
+	local warpBaseY = PrairieTerrainBuilder.SampleWalkableGround(
+		prairieMirrorDef.warpCFrame.Position.X,
+		prairieMirrorDef.warpCFrame.Position.Z
+	) or prairieMirrorY
+	prairieMirrorDef.warpCFrame = CFrame.new(
+		prairieMirrorDef.warpCFrame.Position.X,
+		warpBaseY + 3.6,
+		prairieMirrorDef.warpCFrame.Position.Z
+	) * CFrame.Angles(0, math.rad(145), 0)
+	local prairieMirrorPrompt = buildMirrorModel(worldRoot, prairieMirrorDef, prairieMirrorY)
 	WorldTravelService.BindMirrorPrompt("bandit_overlook_mirror", prairieMirrorPrompt)
 
 	local bayMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.big_bay_mirror, 2.1, 90)

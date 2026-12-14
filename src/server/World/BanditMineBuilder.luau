@@ -487,23 +487,28 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	details.Parent = mineModel
 
 	-- ============================================================================
-	-- 0. EXTERIOR CLIFF FACADE & MOUNTAIN CROWN (fuses seamlessly to Prairie & Forest!)
+	-- 0. EXTERIOR CLIFF FACADE & WOODED HILLSIDE CROWN (fuses seamlessly to Smooth Prairie!)
+	-- Soft stepped grassy ridge (topY 49 instead of sheer 76-stud gray box) + deep -6 foundations (zero edge gap!)
 	-- ============================================================================
-	box(shell, "ExtCliff_GalleryCrown", 308, 358, 48.0, 75.0, -310, -152, CLIFF_EXT, Enum.Material.Slate, true)
-	box(shell, "ExtCliff_GalleryCrownTurf", 307.4, 358.6, 75.0, 76.4, -310.6, -151.4, CLIFF_GRASS, Enum.Material.Grass, true)
-	box(shell, "ExtCliff_BranchSpurRoof", 356, 408, 42.0, 52.0, -308, -196, CLIFF_EXT, Enum.Material.Slate, true)
-	box(shell, "ExtCliff_BranchSpurTurf", 355.5, 408.5, 52.0, 53.3, -308.5, -195.5, CLIFF_GRASS, Enum.Material.Grass, true)
+	box(shell, "ExtCliff_GalleryCrown", 312, 358, 44.0, 49.5, -310, -152, CLIFF_EXT, Enum.Material.Slate, true)
+	box(shell, "ExtCliff_GalleryCrownTurf", 311.4, 358.6, 49.5, 51.0, -310.6, -151.4, CLIFF_GRASS, Enum.Material.Grass, true)
+	box(shell, "ExtCliff_BranchSpurRoof", 356, 408, 42.0, 50.0, -308, -196, CLIFF_EXT, Enum.Material.Slate, true)
+	box(shell, "ExtCliff_BranchSpurTurf", 355.5, 408.5, 50.0, 51.3, -308.5, -195.5, CLIFF_GRASS, Enum.Material.Grass, true)
 	box(shell, "ExtCliff_BranchSpurWallE", 398, 408, 16.0, 42.0, -308, -196, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_BranchSpurWallS", 356, 408, 16.0, 42.0, -202, -196, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_BranchSpurWallN", 356, 408, 16.0, 42.0, -308, -300, CLIFF_EXT, Enum.Material.Slate, true)
-	box(shell, "ExtCliff_WestMouthNorth", 306, 314, 4.0, 48.0, -312, -182, CLIFF_EXT, Enum.Material.Slate, true)
-	box(shell, "ExtCliff_WestMouthSouth", 306, 314, 4.0, 48.0, -162, -152, CLIFF_EXT, Enum.Material.Slate, true)
-	box(shell, "ExtCliff_WestMouthHeader", 306, 314, 28.0, 48.0, -182, -162, CLIFF_EXT, Enum.Material.Slate, true)
+	-- Deeply rooted (-6.0) exterior mine flank walls + grassy mid-ledge shelf so zero void gap shows against Smooth Prairie!
+	box(shell, "ExtCliff_WestMouthNorth", 306, 314, -6.0, 36.0, -312, -182, CLIFF_EXT, Enum.Material.Slate, true)
+	box(shell, "ExtCliff_WestMouthNorthTurf", 305.4, 314.6, 36.0, 37.3, -312.4, -181.6, CLIFF_GRASS, Enum.Material.Grass, true)
+	box(shell, "ExtCliff_WestMouthSouth", 306, 314, -6.0, 34.0, -162, -152, CLIFF_EXT, Enum.Material.Slate, true)
+	box(shell, "ExtCliff_WestMouthSouthTurf", 305.4, 314.6, 34.0, 35.3, -162.4, -151.6, CLIFF_GRASS, Enum.Material.Grass, true)
+	box(shell, "ExtCliff_WestMouthHeader", 306, 314, 28.0, 36.0, -182, -162, CLIFF_EXT, Enum.Material.Slate, true)
+	box(shell, "ExtCliff_WestMouthHeaderTurf", 305.4, 314.6, 36.0, 37.3, -182.2, -161.8, CLIFF_GRASS, Enum.Material.Grass, true)
 	-- Solid outer mountain walls enclosing the NW Mega-Cliff (Ravine + Upper Shaft, X = 310..414, Z = -468..-310, strictly above Deep Level ceiling -14.5!)
 	box(shell, "ExtCliff_NWShellWest", 308, 316, -14.5, 56.0, -468, -310, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_NWShellNorth", 308, 414, -14.5, 56.0, -468, -454, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_NWShellEast", 406, 414, 16.0, 56.0, -454, -308, CLIFF_EXT, Enum.Material.Slate, true)
-	box(shell, "ExtCliff_MouthFoundation", 304, 344, 4.0, 14.0, -186, -156, ROCK_SHELL, Enum.Material.Rock, true)
+	box(shell, "ExtCliff_MouthFoundation", 296, 344, -6.0, 14.0, -188, -154, ROCK_SHELL, Enum.Material.Rock, true)
 
 	-- ============================================================================
 	-- 1. PINTU MASUK: BANDIT MINE & KING'S DEN ARCHWAY (X = 286..316, Z = -182..-162, Y = 14 -> 18)

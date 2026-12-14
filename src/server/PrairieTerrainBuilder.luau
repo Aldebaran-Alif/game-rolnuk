@@ -335,6 +335,10 @@ local NON_WALKABLE_NAMES: { [string]: boolean } = {
 	BigBaySeaFloor = true,
 }
 
+local prairieHeightAt: (x: number, z: number) -> number
+
+-- Raycast walkable terrain/plateau surface at (x, z), rejecting cliffs, walls, roofs & ocean floor!
+-- Falls back analytically to exact Smooth Prairie heightfield on frame 0 before Terrain physics broadphase flushes.
 function PrairieTerrainBuilder.SampleWalkableGround(x: number, z: number): number?
 	local tf = terrainFolderRef
 	if not (tf and tf.Parent) then
@@ -348,18 +352,33 @@ function PrairieTerrainBuilder.SampleWalkableGround(x: number, z: number): numbe
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { tf }
+	params.FilterDescendantsInstances = { tf, workspace.Terrain }
 	local hit = workspace:Raycast(Vector3.new(x, 180, z), Vector3.new(0, -205, 0), params)
-	if not (hit and hit.Instance) then
-		return nil
+	if hit and hit.Instance then
+		if hit.Instance == workspace.Terrain then
+			if hit.Material == Enum.Material.Water or hit.Normal.Y < 0.70 or hit.Position.Y < 1.2 then
+				return nil
+			end
+			return hit.Position.Y
+		end
+		if not NON_WALKABLE_NAMES[hit.Instance.Name] and hit.Instance:GetAttribute("IsCliffWall") ~= true then
+			if hit.Normal.Y >= 0.78 and hit.Position.Y >= 1.2 then
+				return hit.Position.Y
+			end
+		end
 	end
-	if NON_WALKABLE_NAMES[hit.Instance.Name] or hit.Instance:GetAttribute("IsCliffWall") == true then
-		return nil
+	-- Analytical Smooth Prairie fallback (matches calibrated Terrain voxel top to within +-0.15 studs on frame 0!)
+	if prairieHeightAt and x >= 52 and x <= 308 and z >= -428 and z <= 444 then
+		local insideMineCutout = (x >= 288 and z <= -152)
+		local insideWaterfallBluff = (x <= 86 and z >= -248 and z <= -112)
+		if not insideMineCutout and not insideWaterfallBluff then
+			local h = prairieHeightAt(x, z)
+			if h >= 1.2 then
+				return h
+			end
+		end
 	end
-	if hit.Normal.Y < 0.78 or hit.Position.Y < 1.2 then
-		return nil
-	end
-	return hit.Position.Y
+	return nil
 end
 
 -- ============================================================================
@@ -423,25 +442,33 @@ local function buildBanditCamp(parent: Instance, name: string, pos: Vector3, wit
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
 	local cf = CFrame.new(pos)
+	-- Deep stone foundation skirt sunk 3.2 studs into smooth rolling hillside so zero corners ever float!
 	if withWatchtower then
+		makePart(m, "TowerFoundation", Vector3.new(14.2, 4.8, 14.2), cf * CFrame.new(0, -0.8, 0), COBBLE_DARK, Enum.Material.Rock)
 		makePart(m, "TowerBase", Vector3.new(13, 1.6, 13), cf * CFrame.new(0, 0.8, 0), COBBLE_DARK, Enum.Material.Cobblestone)
 		makePart(m, "WallN", Vector3.new(11.6, 18, 1.4), cf * CFrame.new(0, 10.6, -5.2), COBBLE_MAIN, Enum.Material.Cobblestone)
 		makePart(m, "WallW", Vector3.new(1.4, 15, 11.6), cf * CFrame.new(-5.2, 9.1, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
 		makePart(m, "WallE", Vector3.new(1.4, 12, 11.6), cf * CFrame.new(5.2, 7.6, 0), COBBLE_MAIN, Enum.Material.Cobblestone)
 		makePart(m, "WallS_L", Vector3.new(3.6, 10, 1.4), cf * CFrame.new(-4.0, 6.6, 5.2), COBBLE_MAIN, Enum.Material.Cobblestone)
 		makePart(m, "WallS_R", Vector3.new(3.6, 7.5, 1.4), cf * CFrame.new(4.0, 5.35, 5.2), COBBLE_MAIN, Enum.Material.Cobblestone)
-		makePart(m, "RubbleA", Vector3.new(3.2, 1.8, 2.8), cf * CFrame.new(7.5, 0.9, 5.2) * CFrame.Angles(0, 0.5, 0), COBBLE_DARK, Enum.Material.Rock)
-		makePart(m, "RubbleB", Vector3.new(2.2, 1.4, 2.2), cf * CFrame.new(9.2, 0.7, 2.6) * CFrame.Angles(0, -0.3, 0), COBBLE_MAIN, Enum.Material.Rock)
+		makePart(m, "RubbleA", Vector3.new(3.2, 2.2, 2.8), cf * CFrame.new(7.5, 0.7, 5.2) * CFrame.Angles(0, 0.5, 0), COBBLE_DARK, Enum.Material.Rock)
+		makePart(m, "RubbleB", Vector3.new(2.2, 1.8, 2.2), cf * CFrame.new(9.2, 0.5, 2.6) * CFrame.Angles(0, -0.3, 0), COBBLE_MAIN, Enum.Material.Rock)
 	end
 
-	local tentCF = cf * CFrame.new(-12, 0, 8) * CFrame.Angles(0, math.rad(28), 0)
+	local tentWorld = pos + Vector3.new(-12, 0, 8)
+	local tentY = PrairieTerrainBuilder.SampleWalkableGround(tentWorld.X, tentWorld.Z) or pos.Y
+	local tentCF = CFrame.new(tentWorld.X, tentY - 0.35, tentWorld.Z) * CFrame.Angles(0, math.rad(28), 0)
 	makeWedge(m, "TentL", Vector3.new(8.5, 5.4, 4.4), tentCF * CFrame.new(-2.2, 2.7, 0) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(152, 54, 48), Enum.Material.Fabric)
 	makeWedge(m, "TentR", Vector3.new(8.5, 5.4, 4.4), tentCF * CFrame.new(2.2, 2.7, 0) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(132, 46, 42), Enum.Material.Fabric)
 
-	addCampfire(m, "CampFire", pos + Vector3.new(-4, 0, 12))
+	local firePos = pos + Vector3.new(-4, 0, 12)
+	local fireY = PrairieTerrainBuilder.SampleWalkableGround(firePos.X, firePos.Z) or pos.Y
+	addCampfire(m, "CampFire", Vector3.new(firePos.X, fireY - 0.15, firePos.Z))
 
 	for bx = -10, 8, 6 do
-		makePart(m, "Barricade", Vector3.new(4.8, 2.6, 0.7), cf * CFrame.new(bx, 1.3, 20) * CFrame.Angles(math.rad(-14), 0, 0), TIMBER_DARK, Enum.Material.WoodPlanks)
+		local barPos = pos + Vector3.new(bx, 0, 20)
+		local barY = PrairieTerrainBuilder.SampleWalkableGround(barPos.X, barPos.Z) or pos.Y
+		makePart(m, "Barricade", Vector3.new(4.8, 3.2, 0.7), CFrame.new(barPos.X, barY + 1.1, barPos.Z) * CFrame.Angles(math.rad(-14), 0, 0), TIMBER_DARK, Enum.Material.WoodPlanks)
 	end
 	m.Parent = parent
 end
@@ -865,47 +892,64 @@ local TREE_SITES: { TreeSite } = {
 	{ x = 76, z = -162, forcedTier = "Large" },
 	{ x = 104, z = -188, forcedTier = "Giant" },
 	{ x = 68, z = -224, forcedTier = "Medium" },
-	{ x = 112, z = -238, forcedTier = "Small" },
-	-- Northern Prairie & Approach toward Big Bay (-Z)
-	{ x = 142, z = -154, forcedTier = "Large" },
-	{ x = 144, z = -210, forcedTier = "Giant" },
-	{ x = 128, z = -268, forcedTier = "Medium" },
-	{ x = 236, z = -156, forcedTier = "Large" },
-	{ x = 248, z = -218, forcedTier = "Medium" },
-	{ x = 246, z = -272, forcedTier = "Giant" },
-	{ x = 278, z = -196, forcedTier = "Small" },
-	{ x = 282, z = -256, forcedTier = "Large" },
-	{ x = 368, z = -254, forcedTier = "Medium" },
-	-- Central Great Prairie (X = 64..280)
-	{ x = 66, z = -88, forcedTier = "Medium" },
-	{ x = 82, z = -54, forcedTier = "Large" },
-	{ x = 104, z = -34, forcedTier = "Small" },
-	{ x = 74, z = -18, forcedTier = "Medium" },
-	{ x = 72, z = 46, forcedTier = "Giant" },
-	{ x = 86, z = 72, forcedTier = "Medium" },
-	{ x = 128, z = 64, forcedTier = "Large" },
-	{ x = 144, z = 28, forcedTier = "Small" },
-	{ x = 166, z = -22, forcedTier = "Large" },
-	{ x = 124, z = -98, forcedTier = "Medium" },
-	{ x = 228, z = -48, forcedTier = "Medium" },
-	{ x = 248, z = -22, forcedTier = "Large" },
-	{ x = 238, z = 38, forcedTier = "Small" },
-	{ x = 272, z = -56, forcedTier = "Giant" },
-	{ x = 272, z = 46, forcedTier = "Medium" },
-	-- Expanded Deep Eastern Prairie Plains (X = 296..412, approach to Desert Archway!)
-	{ x = 318, z = -44, forcedTier = "Large" },
-	{ x = 336, z = -96, forcedTier = "Giant" },
-	{ x = 356, z = -42, forcedTier = "Medium" },
-	{ x = 384, z = -78, forcedTier = "Small" },
-	{ x = 398, z = -128, forcedTier = "Large" },
-	{ x = 324, z = 46, forcedTier = "Giant" },
-	{ x = 348, z = 92, forcedTier = "Medium" },
-	{ x = 372, z = 44, forcedTier = "Large" },
-	{ x = 392, z = 88, forcedTier = "Small" },
-	{ x = 396, z = 152, forcedTier = "Medium" },
-	{ x = 342, z = 186, forcedTier = "Large" },
-	{ x = 384, z = 224, forcedTier = "Giant" },
-	{ x = 326, z = 252, forcedTier = "Medium" },
+	-- =========================================================================
+	-- NATURAL PRAIRIE GROVES (10 curated organic groves across expanded Z=-345..+365!)
+	-- Wide open wind-swept fighting meadows preserved cleanly between every grove!
+	-- =========================================================================
+	-- Grove 1: Bridge East Entrance Copse (North of bridge road)
+	{ x = 84, z = -34, forcedTier = "Large" },
+	{ x = 98, z = -48, forcedTier = "Medium" },
+	{ x = 76, z = -54, forcedTier = "Small" },
+	-- Grove 2: Bridge South Riverbank Grove
+	{ x = 82, z = 44, forcedTier = "Giant" },
+	{ x = 96, z = 58, forcedTier = "Medium" },
+	{ x = 74, z = 68, forcedTier = "Small" },
+	{ x = 112, z = 50, forcedTier = "Medium" },
+	-- Grove 3: Northwest Watchtower Hill Grove (flanking Watchtower at 142, -148)
+	{ x = 112, z = -132, forcedTier = "Giant" },
+	{ x = 122, z = -166, forcedTier = "Large" },
+	{ x = 104, z = -152, forcedTier = "Small" },
+	{ x = 166, z = -172, forcedTier = "Medium" },
+	-- Grove 4: Far North Sea-Bluff Grove (Z = -260..-340 overlooking Northern Ocean!)
+	{ x = 126, z = -278, forcedTier = "Giant" },
+	{ x = 142, z = -296, forcedTier = "Medium" },
+	{ x = 112, z = -298, forcedTier = "Small" },
+	{ x = 228, z = -286, forcedTier = "Large" },
+	{ x = 246, z = -302, forcedTier = "Medium" },
+	{ x = 236, z = -322, forcedTier = "Small" },
+	-- Grove 5: Bandit Mine Ridge Fringe (framing approach to Bandit Mine at 288, -172)
+	{ x = 244, z = -132, forcedTier = "Large" },
+	{ x = 262, z = -124, forcedTier = "Medium" },
+	{ x = 242, z = -214, forcedTier = "Giant" },
+	{ x = 264, z = -222, forcedTier = "Small" },
+	-- Grove 6: Central-East Crossroads Crest Copse (keeps mirror & highway open!)
+	{ x = 242, z = -54, forcedTier = "Giant" },
+	{ x = 258, z = -40, forcedTier = "Medium" },
+	{ x = 254, z = -68, forcedTier = "Small" },
+	{ x = 264, z = 46, forcedTier = "Large" },
+	{ x = 280, z = 60, forcedTier = "Medium" },
+	{ x = 250, z = 62, forcedTier = "Small" },
+	-- Grove 7: Vista Arch Southern Meadow Grove (framing arch at 168, 82)
+	{ x = 136, z = 114, forcedTier = "Large" },
+	{ x = 152, z = 128, forcedTier = "Medium" },
+	{ x = 124, z = 134, forcedTier = "Small" },
+	-- Grove 8: Southwest Coastal Meadow Grove
+	{ x = 86, z = 178, forcedTier = "Giant" },
+	{ x = 104, z = 194, forcedTier = "Medium" },
+	{ x = 78, z = 202, forcedTier = "Small" },
+	{ x = 116, z = 176, forcedTier = "Large" },
+	-- Grove 9: South Bandit Outpost Woodland Fringe (around Outpost at 236, 248)
+	{ x = 274, z = 216, forcedTier = "Giant" },
+	{ x = 286, z = 236, forcedTier = "Medium" },
+	{ x = 268, z = 286, forcedTier = "Large" },
+	{ x = 250, z = 296, forcedTier = "Small" },
+	-- Grove 10: Far Southern Sea-Breeze Coastal Grove (Z = +300..+375 overlooking Southern Ocean!)
+	{ x = 102, z = 312, forcedTier = "Large" },
+	{ x = 118, z = 328, forcedTier = "Medium" },
+	{ x = 92, z = 336, forcedTier = "Small" },
+	{ x = 212, z = 338, forcedTier = "Giant" },
+	{ x = 230, z = 352, forcedTier = "Medium" },
+	{ x = 198, z = 356, forcedTier = "Small" },
 	-- Southwest Coastal Bluffs below Cold Trail snowline
 	{ x = -152, z = 98, forcedTier = "Large" },
 	{ x = -124, z = 112, forcedTier = "Medium" },
@@ -913,18 +957,6 @@ local TREE_SITES: { TreeSite } = {
 	{ x = -118, z = 164, forcedTier = "Small" },
 	{ x = -144, z = 198, forcedTier = "Large" },
 	{ x = -104, z = 198, forcedTier = "Medium" },
-	-- Southern Prairie & Apple Orchard Valley approaching Forest (+Z)
-	{ x = 74, z = 118, forcedTier = "Large" },
-	{ x = 108, z = 104, forcedTier = "Medium" },
-	{ x = 144, z = 118, forcedTier = "Giant" },
-	{ x = 144, z = 178, forcedTier = "Large" },
-	{ x = 132, z = 248, forcedTier = "Medium" },
-	{ x = 236, z = 108, forcedTier = "Large" },
-	{ x = 238, z = 238, forcedTier = "Giant" },
-	{ x = 84, z = 162, forcedTier = "Giant" },
-	{ x = 118, z = 204, forcedTier = "Small" },
-	{ x = 88, z = 248, forcedTier = "Large" },
-	{ x = 278, z = 258, forcedTier = "Medium" },
 	-- Deep Central 10x Forest Choppable Groves (X = 370..1070, Z = -380..+400!)
 	{ x = 398, z = -42, forcedTier = "Large" },
 	{ x = 446, z = -126, forcedTier = "Giant" },
@@ -962,31 +994,391 @@ function PrairieTerrainBuilder.GetTreeSites(): { TreeSite }
 	return TREE_SITES
 end
 
--- Decorative Pilgrammed village tree (flared base, stout trunk, Y-branches, flat-layered wide canopy)
+-- Stylized Non-Blocky RPG Tree (uses ReplicatedStorage.PrairieFoliageTemplates MeshParts, with organic rounded fallback!)
 function PrairieTerrainBuilder.BuildTree(parent: Instance, pos: Vector3, height: number, variant: number)
+	local leafPalette = {
+		Color3.fromRGB(78, 128, 56),
+		Color3.fromRGB(64, 114, 50),
+		Color3.fromRGB(96, 142, 62),
+	}
+	local barkPalette = {
+		Color3.fromRGB(92, 66, 46),
+		Color3.fromRGB(78, 56, 40),
+		Color3.fromRGB(102, 74, 52),
+	}
+	local idx = ((math.max(1, variant) - 1) % 3) + 1
+	local leafCol = leafPalette[idx]
+	local barkCol = barkPalette[idx]
+
+	local pack = ReplicatedStorage:FindFirstChild("PrairieFoliageTemplates")
+	local tmpl = if pack then pack:FindFirstChild("PrairieTree_" .. tostring(idx)) else nil
+	if tmpl and tmpl:IsA("Model") then
+		local cl = tmpl:Clone()
+		cl.Name = "StylizedPrairieTree"
+		cl.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+		cl:ScaleTo(math.clamp(height / 18.0, 0.72, 1.85))
+		local yaw = ((pos.X * 13 + pos.Z * 7) % 360)
+		cl:PivotTo(CFrame.new(pos - Vector3.new(0, 0.45, 0)) * CFrame.Angles(0, math.rad(yaw), 0))
+		for _, desc in cl:GetDescendants() do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				local isCanopy = string.find(string.lower(desc.Name), "canopy", 1, true) ~= nil
+				if isCanopy then
+					desc.CanCollide = false
+					desc.CanQuery = false
+					desc.CanTouch = false
+					desc.CastShadow = true
+					desc.Material = Enum.Material.LeafyGrass
+					desc.Color = leafCol
+				else
+					desc.CanCollide = true
+					desc.CanQuery = true
+					desc.CanTouch = false
+					desc.CastShadow = true
+					desc.Material = Enum.Material.Wood
+					desc.Color = barkCol
+				end
+			end
+		end
+		cl.Parent = parent
+		return
+	end
+
+	-- Organic rounded procedural fallback (zero blocky flat cubes!)
 	local m = Instance.new("Model")
-	m.Name = "PilgrammedVillageTree"
+	m.Name = "StylizedPrairieTree"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local s = math.clamp(height / 13.5, 0.7, 1.45)
-	local trunkW = 2.3 * s
-	local canW = 12.6 * s
-	local canH = 3.0 * s
-	local barkMain = Color3.fromRGB(66, 46, 32)
-	local barkDark = Color3.fromRGB(50, 34, 24)
-	local leafA = Color3.fromRGB(56, 108, 56)
-	local leafB = Color3.fromRGB(46, 94, 48)
-	local leafC = Color3.fromRGB(72, 124, 64)
-	local colMain = if variant == 1 then leafA elseif variant == 2 then leafB else leafC
-	local colTop = if variant == 1 then leafC elseif variant == 2 then leafA else leafB
-
-	makePart(m, "TrunkBase", Vector3.new(trunkW * 1.38, 1.4 * s, trunkW * 1.38), CFrame.new(pos + Vector3.new(0, 0.7 * s, 0)), barkDark, Enum.Material.Wood)
-	makePart(m, "Trunk", Vector3.new(trunkW, height, trunkW), CFrame.new(pos + Vector3.new(0, height * 0.5, 0)), barkMain, Enum.Material.Wood)
-	makePart(m, "BranchL", Vector3.new(trunkW * 0.5, canW * 0.28, trunkW * 0.5), CFrame.new(pos + Vector3.new(-1.4 * s, height * 0.84, 0)) * CFrame.Angles(0, 0, math.rad(32)), barkDark, Enum.Material.Wood, false)
-	makePart(m, "BranchR", Vector3.new(trunkW * 0.5, canW * 0.28, trunkW * 0.5), CFrame.new(pos + Vector3.new(1.4 * s, height * 0.84, 0.3 * s)) * CFrame.Angles(0, 0, math.rad(-32)), barkDark, Enum.Material.Wood, false)
-	makePart(m, "CanopyMain", Vector3.new(canW, canH, canW * 0.94), CFrame.new(pos + Vector3.new(0, height + canH * 0.22, 0)), colMain, Enum.Material.Grass, false)
-	makePart(m, "CanopyTop", Vector3.new(canW * 0.72, canH * 0.82, canW * 0.74), CFrame.new(pos + Vector3.new(0.4 * s, height + canH * 0.95, -0.3 * s)), colTop, Enum.Material.Grass, false)
+	local s = math.clamp(height / 14.0, 0.7, 1.55)
+	local trunkW = 2.1 * s
+	local trunk = makePart(m, "Trunk", Vector3.new(height, trunkW, trunkW), CFrame.new(pos + Vector3.new(0, height * 0.5 - 0.4, 0)) * CFrame.Angles(0, 0, math.rad(90)), barkCol, Enum.Material.Wood)
+	trunk.Shape = Enum.PartType.Cylinder
+	local crownY = pos.Y + height * 0.92
+	for pIdx, pf in {
+		{ x = 0, y = 2.4 * s, z = 0, r = 9.4 * s, col = leafCol },
+		{ x = 3.8 * s, y = 0.2 * s, z = 1.6 * s, r = 7.4 * s, col = leafPalette[(idx % 3) + 1] },
+		{ x = -3.8 * s, y = 0.5 * s, z = -1.8 * s, r = 7.8 * s, col = leafPalette[((idx + 1) % 3) + 1] },
+		{ x = 0.6 * s, y = 0.1 * s, z = -3.6 * s, r = 6.8 * s, col = leafCol },
+	} do
+		local puff = makePart(m, "CanopyPuff_" .. tostring(pIdx), Vector3.new(pf.r, pf.r * 0.76, pf.r), CFrame.new(pos.X + pf.x, crownY + pf.y, pos.Z + pf.z), pf.col, Enum.Material.LeafyGrass, false)
+		puff.Shape = Enum.PartType.Ball
+	end
 	m.Parent = parent
+end
+
+-- Place an organic stylized meadow bush (PrairieBush_1) grounded cleanly on Smooth Terrain!
+local function placeStylizedBush(parent: Instance, pos: Vector3, scale: number, yawRad: number, shadeIdx: number)
+	local pack = ReplicatedStorage:FindFirstChild("PrairieFoliageTemplates")
+	local tmpl = if pack then pack:FindFirstChild("PrairieBush_1") else nil
+	local cols = {
+		Color3.fromRGB(72, 122, 52),
+		Color3.fromRGB(84, 134, 58),
+		Color3.fromRGB(62, 110, 48),
+	}
+	local col = cols[(shadeIdx % #cols) + 1]
+	if tmpl and tmpl:IsA("Model") then
+		local cl = tmpl:Clone()
+		cl.Name = "PrairieBush"
+		cl.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+		cl:ScaleTo(scale)
+		cl:PivotTo(CFrame.new(pos - Vector3.new(0, 0.35, 0)) * CFrame.Angles(0, yawRad, 0))
+		for _, desc in cl:GetDescendants() do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				desc.CanCollide = false
+				desc.CanQuery = false
+				desc.CanTouch = false
+				desc.CastShadow = false
+				if string.find(string.lower(desc.Name), "canopy", 1, true) then
+					desc.Material = Enum.Material.LeafyGrass
+					desc.Color = col
+				else
+					desc.Material = Enum.Material.Wood
+					desc.Color = Color3.fromRGB(82, 58, 42)
+				end
+			end
+		end
+		cl.Parent = parent
+	else
+		local p = makePart(parent, "PrairieBush", Vector3.new(3.6 * scale, 2.4 * scale, 3.6 * scale), CFrame.new(pos + Vector3.new(0, 0.8 * scale, 0)), col, Enum.Material.LeafyGrass, false, false)
+		p.Shape = Enum.PartType.Ball
+	end
+end
+
+-- ============================================================================
+-- SMOOTH WORKSPACE.TERRAIN ROLLING PRAIRIE GENERATOR (Grass + GlobalWind + Dirt Trails!)
+-- Spans X = 52..308, Z = -428..+444 (872 studs N-S open-world rolling grasslands opening to North & South Seas!)
+-- ============================================================================
+local function smoothstep(edge0: number, edge1: number, x: number): number
+	local t = math.clamp((x - edge0) / math.max(1e-5, edge1 - edge0), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function distToSegment2D(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number
+	local abx = bx - ax
+	local abz = bz - az
+	local lenSq = abx * abx + abz * abz
+	if lenSq < 1e-5 then
+		return math.sqrt((px - ax) * (px - ax) + (pz - az) * (pz - az))
+	end
+	local t = math.clamp(((px - ax) * abx + (pz - az) * abz) / lenSq, 0, 1)
+	local cx = ax + abx * t
+	local cz = az + abz * t
+	return math.sqrt((px - cx) * (px - cx) + (pz - cz) * (pz - cz))
+end
+
+local PRAIRIE_TRAIL_SEGMENTS: { { number } } = {
+	-- Main curved East-West Highway: Havenbrook Bridge (56,0) -> Crossroads (204,0) -> Forest Stairs (304,0)
+	{ 54, 0, 128, -6 },
+	{ 128, -6, 204, 0 },
+	{ 204, 0, 260, 6 },
+	{ 260, 6, 306, 0 },
+	-- North Trail: Crossroads (204,0) -> Bandit Mine Entrance (286,-172)
+	{ 204, 0, 200, -98 },
+	{ 200, -98, 224, -158 },
+	{ 224, -158, 286, -172 },
+	-- Northwest Spur: Watchtower Ruin (142,-148)
+	{ 200, -98, 162, -128 },
+	{ 162, -128, 146, -142 },
+	-- South Trail: Crossroads (204,0) -> South Bandit Outpost (236,248) -> South Sea Overlook (154,358)
+	{ 204, 0, 206, 118 },
+	{ 206, 118, 226, 234 },
+	{ 226, 234, 186, 318 },
+	{ 186, 318, 158, 354 },
+	-- North Sea Bluff Trail: North fork toward Northern Ocean Campfire (162,-324)
+	{ 200, -158, 178, -248 },
+	{ 178, -248, 164, -320 },
+}
+
+prairieHeightAt = function(x: number, z: number): number
+	-- Smooth rolling Prairie heightfield; WriteVoxels applies exact -2.0 marching-cubes calibration so top matches anchors!
+	local n1 = math.noise(x * 0.0062, z * 0.0062, 11.4)
+	local n2 = math.noise(x * 0.0155, z * 0.0155, 43.2)
+	local h = 6.2 + n1 * 4.2 + n2 * 1.45
+
+	-- Broad Central Crossroads Knoll at (204, 0) for panoramic open-world sightlines
+	local dCross = math.sqrt((x - 204) ^ 2 + (z - 0) ^ 2)
+	local crossW = 1 - smoothstep(14, 78, dCross)
+	h = h * (1 - crossW * 0.72) + 10.6 * (crossW * 0.72)
+
+	-- Gentle Watchtower Hill at (142, -148)
+	local dTower = math.sqrt((x - 142) ^ 2 + (z + 148) ^ 2)
+	local towerW = 1 - smoothstep(14, 52, dTower)
+	h = h * (1 - towerW * 0.75) + 10.2 * (towerW * 0.75)
+
+	-- Gentle South Outpost Knoll at (236, 248)
+	local dSouthCamp = math.sqrt((x - 236) ^ 2 + (z - 248) ^ 2)
+	local southCampW = 1 - smoothstep(14, 54, dSouthCamp)
+	h = h * (1 - southCampW * 0.75) + 10.0 * (southCampW * 0.75)
+
+	-- Exact Anchor 1: Havenbrook Bridge East Apron (X = 54..76, Z = -26..+26 -> Y = 4.0 flush!)
+	local bridgeX = 1 - smoothstep(58, 84, x)
+	local bridgeZ = 1 - smoothstep(12, 34, math.abs(z))
+	local bridgeW = bridgeX * bridgeZ
+	h = h * (1 - bridgeW) + 4.0 * bridgeW
+
+	-- Soft organic West Riverbank slope along Havenbrook River (X = 52..64, outside bridge deck)
+	if x < 64 and z > -110 and z < 110 then
+		local bankT = 1 - smoothstep(54, 64, x)
+		local nonBridge = smoothstep(8, 20, math.abs(z))
+		local bankW = bankT * nonBridge
+		h = h * (1 - bankW) + 1.2 * bankW
+	end
+
+	-- West edge soft drop into Sea south of River (Z > 110, X = 52..72) & north of Waterfall (Z < -246, X = 52..76)
+	if z > 108 and x < 76 then
+		local westCoastW = 1 - smoothstep(52, 76, x)
+		h = h * (1 - westCoastW) + (-3.4) * westCoastW
+	elseif z < -244 and x < 76 then
+		local nwCoastW = 1 - smoothstep(52, 76, x)
+		h = h * (1 - nwCoastW) + (-3.4) * nwCoastW
+	end
+
+	-- Exact Anchor 2: Forest West Staircase Apron (X = 282..308, Z = -34..+34 -> Y = 8.0 flush!)
+	local forestX = smoothstep(276, 300, x)
+	local forestZ = 1 - smoothstep(26, 46, math.abs(z))
+	local forestW = forestX * forestZ
+	h = h * (1 - forestW) + 8.0 * forestW
+
+	-- Exact Anchor 3: Bandit Mine Archway Hillside (X = 248..292, Z = -204..-142 -> exact Y = 14.0 at (286, -172)!)
+	local mineX = smoothstep(244, 282, x)
+	local mineZ = 1 - smoothstep(14, 38, math.abs(z + 172))
+	local mineW = mineX * mineZ
+	h = h * (1 - mineW) + 14.0 * mineW
+
+	-- Gentle East coastal/foothill taper outside Forest & Bandit Mine
+	if x > 286 and z > 320 then
+		local seEdgeW = smoothstep(286, 306, x)
+		h = h * (1 - seEdgeW) + (-3.2) * seEdgeW
+	elseif x > 286 and z < -312 then
+		local neEdgeW = smoothstep(286, 304, x)
+		h = h * (1 - neEdgeW) + (-3.2) * neEdgeW
+	end
+
+	-- Open North Ocean Shoreline (Z = -342..-420 smoothly sloping down to golden beach & Northern Sea!)
+	if z < -342 then
+		local northShore = 1 - smoothstep(-420, -342, z)
+		h = h * (1 - northShore) + (-3.6) * northShore
+	end
+
+	-- Open South Ocean Shoreline (Z = +356..+434 smoothly sloping down to golden beach & Southern Sea!)
+	if z > 356 then
+		local southShore = smoothstep(356, 434, z)
+		h = h * (1 - southShore) + (-3.6) * southShore
+	end
+
+	return h
+end
+
+local function isOnPrairieTrail(x: number, z: number): boolean
+	local dither = math.noise(x * 0.08, z * 0.08, 7.1) * 2.4
+	for _, seg in PRAIRIE_TRAIL_SEGMENTS do
+		local d = distToSegment2D(x, z, seg[1], seg[2], seg[3], seg[4])
+		if d <= (7.2 + dither) then
+			return true
+		end
+	end
+	return false
+end
+
+local function buildSmoothPrairieTerrain()
+	local terrain = workspace.Terrain
+
+	-- Gentle natural ocean-to-prairie breeze so tall Terrain Grass sways gracefully!
+	workspace.GlobalWind = Vector3.new(11, 0, 5)
+	pcall(function()
+		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(92, 134, 62))
+		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(122, 94, 66))
+		terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(214, 198, 148))
+		terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(92, 102, 110))
+	end)
+	-- Safe edit-mode/plugin guard (Decoration & GrassLength are persisted directly on the Place in Studio!)
+	pcall(function()
+		(terrain :: any).Decoration = true
+		(terrain :: any).GrassLength = 0.80
+	end)
+
+	local CELL = 4
+	local minX, maxX = 52, 308
+	local minY, maxY = -8, 24
+	local minZ, maxZ = -428, 444
+
+	-- Clear ONLY Prairie bounds first for idempotent rebuilds (strictly clear of Big Bay Terrain Water!)
+	local clearRegion = Region3.new(Vector3.new(minX, minY, minZ), Vector3.new(maxX, maxY, maxZ)):ExpandToGrid(CELL)
+	terrain:FillRegion(clearRegion, CELL, Enum.Material.Air)
+
+	-- Chunked voxel write along Z (64 x 8 x 56 = 28,672 voxels/chunk — fast & well below 4M engine limit!)
+	local CHUNK_Z = 224
+	for cz = minZ, maxZ - 1, CHUNK_Z do
+		local zEnd = math.min(cz + CHUNK_Z, maxZ)
+		local region = Region3.new(Vector3.new(minX, minY, cz), Vector3.new(maxX, maxY, zEnd)):ExpandToGrid(CELL)
+		local size = region.Size / CELL
+		local corner = region.CFrame.Position - region.Size * 0.5
+		local sx = math.floor(size.X + 0.5)
+		local sy = math.floor(size.Y + 0.5)
+		local sz = math.floor(size.Z + 0.5)
+
+		local mats: { { { Enum.Material } } } = table.create(sx)
+		local occs: { { { number } } } = table.create(sx)
+		for ix = 1, sx do
+			local wx = corner.X + (ix - 0.5) * CELL
+			local mX: { { Enum.Material } } = table.create(sy)
+			local oX: { { number } } = table.create(sy)
+			for iy = 1, sy do
+				local cellBottom = corner.Y + (iy - 1) * CELL
+				local mY: { Enum.Material } = table.create(sz)
+				local oY: { number } = table.create(sz)
+				for iz = 1, sz do
+					local wz = corner.Z + (iz - 0.5) * CELL
+					-- Keep Bandit Mine cave interior (X >= 288, Z <= -152) 100% free of Terrain voxels!
+					local insideMineCutout = (wx >= 288 and wz <= -152)
+					-- Keep Waterfall Highland bluff (X <= 86, Z = -248..-112) cleanly part-built!
+					local insideWaterfallBluff = (wx <= 86 and wz >= -248 and wz <= -112)
+					if insideMineCutout or insideWaterfallBluff then
+						mY[iz] = Enum.Material.Air
+						oY[iz] = 0
+					else
+						local h = prairieHeightAt(wx, wz)
+						-- Exact -2.0 stud calibration for Roblox 4-stud smooth marching-cubes isosurface so top matches anchors!
+						local occ = math.clamp(((h - 2.0) - cellBottom) / CELL, 0, 1)
+						oY[iz] = occ
+						if occ <= 0 then
+							mY[iz] = Enum.Material.Air
+						else
+							local depthBelowSurface = (h - 2.0) - (cellBottom + CELL * 0.5)
+							if depthBelowSurface > 4.2 then
+								mY[iz] = Enum.Material.Rock
+							elseif h <= 2.45 then
+								mY[iz] = Enum.Material.Sand
+							elseif depthBelowSurface <= 2.8 and isOnPrairieTrail(wx, wz) then
+								mY[iz] = Enum.Material.Ground
+							else
+								mY[iz] = Enum.Material.Grass
+							end
+						end
+					end
+				end
+				mX[iy] = mY
+				oX[iy] = oY
+			end
+			mats[ix] = mX
+			occs[ix] = oX
+		end
+		terrain:WriteVoxels(region, CELL, mats, occs)
+	end
+end
+
+-- Distant Open-World Horizon Islands, Misty Coastal Headlands & Sea Silhouettes (ModelStreamingMode.Persistent!)
+-- Breaks any boxed-in feeling by opening expansive sunlit ocean vistas to the North, South & Southwest!
+local function buildPrairieHorizonVistas(landmarksFolder: Folder)
+	local m = Instance.new("Model")
+	m.Name = "PrairieOpenHorizonVistas"
+	m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+
+	local mistSlate = Color3.fromRGB(76, 106, 120)
+	local mistDeep = Color3.fromRGB(58, 86, 102)
+	local mistGreen = Color3.fromRGB(58, 102, 70)
+	local mistSand = Color3.fromRGB(196, 186, 146)
+
+	local firstPart: BasePart? = nil
+	local function addHorizonIsland(name: string, cx: number, cz: number, sx: number, sz: number, peakH: number, yawDeg: number)
+		local cf = CFrame.new(cx, -2.0, cz) * CFrame.Angles(0, math.rad(yawDeg), 0)
+		local shore = makePart(m, name .. "_Shore", Vector3.new(sx, 6.0, sz), cf * CFrame.new(0, 2.5, 0), mistSand, Enum.Material.Sand, false, false)
+		if not firstPart then
+			firstPart = shore
+		end
+		makePart(m, name .. "_Base", Vector3.new(sx * 0.82, peakH * 0.52, sz * 0.78), cf * CFrame.new(0, 4.0 + peakH * 0.24, 0), mistSlate, Enum.Material.Slate, false, false)
+		makePart(m, name .. "_Turf", Vector3.new(sx * 0.78, 3.5, sz * 0.74), cf * CFrame.new(0, 4.0 + peakH * 0.50, 0), mistGreen, Enum.Material.Grass, false, false)
+		makePart(m, name .. "_Peak", Vector3.new(sx * 0.48, peakH * 0.62, sz * 0.44), cf * CFrame.new(-sx * 0.08, 4.0 + peakH * 0.72, sz * 0.05), mistDeep, Enum.Material.Slate, false, false)
+		makePart(m, name .. "_PeakTurf", Vector3.new(sx * 0.44, 3.0, sz * 0.40), cf * CFrame.new(-sx * 0.08, 4.0 + peakH * 1.02, sz * 0.05), mistGreen, Enum.Material.Grass, false, false)
+	end
+
+	-- Southern Open-Sea Horizon Archipelago (bold silhouettes readable from Central & Southern Prairie!)
+	addHorizonIsland("SouthHorizonIsleW", 12, 650, 170, 108, 66, 18)
+	addHorizonIsland("SouthHorizonIsleMid", 218, 760, 240, 138, 102, -14)
+	addHorizonIsland("SouthHorizonIsleE", 445, 695, 195, 120, 78, 24)
+	-- Scenic Southern Sea Stack Arch just offshore past the golden beach
+	makePart(m, "SouthSeaStackL", Vector3.new(20, 44, 20), CFrame.new(112, 18, 562), mistDeep, Enum.Material.Slate, false, false)
+	makePart(m, "SouthSeaStackR", Vector3.new(22, 50, 22), CFrame.new(152, 21, 570), mistDeep, Enum.Material.Slate, false, false)
+	makePart(m, "SouthSeaStackSpan", Vector3.new(58, 10, 18), CFrame.new(132, 39, 566), mistSlate, Enum.Material.Slate, false, false)
+	makePart(m, "SouthSeaStackTurf", Vector3.new(54, 2.4, 16), CFrame.new(132, 44.5, 566), mistGreen, Enum.Material.Grass, false, false)
+
+	-- Southwestern Distant Lighthouse Island (visible from Havenbrook Pier & SW Prairie!)
+	addHorizonIsland("SWLighthouseIsle", -260, 520, 145, 105, 44, -22)
+	makePart(m, "HorizonLighthouseShaft", Vector3.new(9, 36, 9), CFrame.new(-244, 40, 502), Color3.fromRGB(224, 220, 208), Enum.Material.SmoothPlastic, false, false)
+	makePart(m, "HorizonLighthouseCap", Vector3.new(11, 5, 11), CFrame.new(-244, 60, 502), Color3.fromRGB(148, 54, 48), Enum.Material.Slate, false, false)
+	makePart(m, "HorizonLighthouseGlow", Vector3.new(6.5, 4.5, 6.5), CFrame.new(-244, 55.5, 502), Color3.fromRGB(255, 228, 138), Enum.Material.Neon, false, false)
+
+	-- Northern Open-Sea Horizon Headlands (clearly readable from Watchtower, Windmill & North Sea Bluff!)
+	addHorizonIsland("NorthHorizonIsleW", -45, -670, 210, 125, 82, -16)
+	addHorizonIsland("NorthHorizonIsleMid", 178, -765, 250, 140, 108, 12)
+	makePart(m, "NorthSeaStackA", Vector3.new(24, 52, 24), CFrame.new(88, 22, -558), mistDeep, Enum.Material.Slate, false, false)
+	makePart(m, "NorthSeaStackB", Vector3.new(18, 36, 18), CFrame.new(122, 14, -572), mistSlate, Enum.Material.Slate, false, false)
+
+	if firstPart then
+		m.PrimaryPart = firstPart
+	end
+	m.Parent = landmarksFolder
 end
 
 -- ============================================================================
@@ -1181,9 +1573,9 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	buildWoodenFenceRun(natureFolder, Vector3.new(-46, 16.0, -90), Vector3.new(12, 16.0, -90))
 	buildFarmsteadPlot(landmarksFolder, "NorthWindmillFarmstead", Vector3.new(-36, 10.0, -196))
 
-	buildSteppedPlateau(terrainFolder, "WaterfallHighlandBase", 32, 128, -275, -112, -2, 12.0, GRASS_MID)
+	buildSteppedPlateau(terrainFolder, "WaterfallHighlandBase", 32, 92, -252, -112, -2, 12.0, GRASS_MID)
 	buildSteppedPlateau(terrainFolder, "WaterfallHighlandUpper", 28, 86, -248, -114, 12.0, 24.0, GRASS_HIGH, CLIFF_ROCK)
-	buildSlopeRamp(terrainFolder, "WaterfallHighlandRampE", 86, 110, -190, -162, 12.0, 24.0, "-X", GRASS_HIGH, Enum.Material.Grass)
+	buildSlopeRamp(terrainFolder, "WaterfallHighlandRampE", 86, 108, -190, -162, 10.0, 24.0, "-X", GRASS_HIGH, Enum.Material.Grass)
 	local pond = makePart(terrainFolder, "HighlandPond", Vector3.new(34, 1.4, 58), CFrame.new(50, 23.6, -150), WATER_RIVER, Enum.Material.SmoothPlastic, true, false)
 	pond.Transparency = 0.14
 
@@ -1192,80 +1584,47 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	buildSlopeRamp(terrainFolder, "SouthGateRamp", -28, -10, 72, 84, 1.4, 4.0, "-Z", COBBLE_MAIN, Enum.Material.Cobblestone)
 	buildCoastalPierAndBoat(landmarksFolder)
 
-	-- ---------------------------------------------------------------- 6. THE GREAT PRAIRIE — Leading straight into CENTRAL FOREST HUB!
-	-- Spans X = +54..+316, Z = -290..+290 feeding cleanly into Forest West Canyon Staircase at X = 304..344!
-	buildSteppedPlateau(terrainFolder, "PrairieEastBase", 54, 316, -290, 290, -2, 4.0, GRASS_LOW)
+	-- ---------------------------------------------------------------- 6. MODERNIZED OPEN-WORLD SMOOTH-TERRAIN THE PRAIRIE!
+	-- Rolling Smooth workspace.Terrain (Grass + Decoration + GlobalWind + Painted Dirt Trails + North/South Sea Shores!)
+	-- Spans X = +52..+308, Z = -428..+444 opening freely onto the Northern & Southern Oceans + softened Forest foothills!
+	buildSmoothPrairieTerrain()
 
-	-- Iconic low Pilgrammed blocky grass step shelves (zero overlap with Hills A/B!)
-	buildSteppedPlateau(terrainFolder, "PrairieStepPadNW", 62, 98, -10, 18, 4.0, 5.8, GRASS_MID)
-	buildSlopeRamp(terrainFolder, "StepPadNWRamp", 56, 62, -4, 12, 4.0, 5.8, "+X", DIRT_ROAD, Enum.Material.Ground)
-	buildSteppedPlateau(terrainFolder, "PrairieStepPadSW", 58, 74, 28, 72, 4.0, 5.6, GRASS_MID)
-	buildSteppedPlateau(terrainFolder, "PrairieStepPadNE", 60, 96, -100, -76, 4.0, 5.8, GRASS_HIGH)
+	-- Build Bandit Mine & Bandit King's Den (carved cleanly inside NE ridge at X = 288, Y = 14.0, Z = -172!)
+	BanditMineBuilder.Build(terrainFolder, landmarksFolder)
 
-	-- Hill A: Near-East Rolling Knoll (Y = 8.0)
-	buildSteppedPlateau(terrainFolder, "PrairieHillA", 70, 116, -72, -24, 4.0, 8.0, GRASS_MID)
-	buildSlopeRamp(terrainFolder, "HillARampS", 78, 106, -24, -10, 4.0, 8.0, "-Z", GRASS_MID, Enum.Material.Grass)
-	buildSlopeRamp(terrainFolder, "HillARampW", 58, 70, -56, -34, 4.0, 8.0, "+X", GRASS_MID, Enum.Material.Grass)
+	-- Open-World Distant Ocean Horizon Silhouettes (Islands, Sea Stacks & SW Lighthouse!)
+	buildPrairieHorizonVistas(landmarksFolder)
 
-	-- Hill B: South-Central Rolling Twin-Tier Ridge (Y = 8.0 -> 12.0)
-	buildSteppedPlateau(terrainFolder, "PrairieHillB_Low", 76, 152, 24, 86, 4.0, 8.0, GRASS_MID)
-	buildSlopeRamp(terrainFolder, "HillBRampN", 88, 126, 10, 24, 4.0, 8.0, "+Z", GRASS_MID, Enum.Material.Grass)
-	buildSteppedPlateau(terrainFolder, "PrairieHillB_High", 104, 146, 46, 82, 8.0, 12.0, GRASS_HIGH)
-	buildSlopeRamp(terrainFolder, "HillBRampTop", 88, 104, 52, 74, 8.0, 12.0, "+X", GRASS_HIGH, Enum.Material.Grass)
-
-	-- Hill C: Central-East Stepped Highway Plateau (Y = 8.0) with Pilgrammed wide stone steps (Photo 7!)
-	buildSteppedPlateau(terrainFolder, "PrairieHillC", 128, 178, -36, 22, 4.0, 8.0, GRASS_MID)
-	buildSlopeRamp(terrainFolder, "HillCRampW", 112, 128, -14, 14, 4.0, 8.0, "+X", COBBLE_MAIN, Enum.Material.Slate)
-	for s = 1, 5 do
-		local t = s / 6
-		makePart(landmarksFolder, "HillCStep_" .. tostring(s), Vector3.new(2.8, 0.35, 28.4), CFrame.new(112 + 16 * t, 4.0 + 4.0 * t, 0), COBBLE_DARK, Enum.Material.Slate, false)
+	-- Grounded Prairie Landmarks spaced generously across the expanded rolling hills (all snapped via SampleWalkableGround!)
+	local function groundAt(x: number, z: number, fallback: number): number
+		return PrairieTerrainBuilder.SampleWalkableGround(x, z) or fallback
 	end
-	buildSlopeRamp(terrainFolder, "HillCRampS", 136, 166, 22, 34, 4.0, 8.0, "-Z", GRASS_MID, Enum.Material.Grass)
 
-	-- Iconic Misty Prairie Natural Stone Archway framing the distant horizon (Photo 4 far-right!)
+	-- 6A. Central 3-Way Prairie Crossroads Signpost on the gentle central crest (204, 0)
+	buildCrossroadsSignpost(landmarksFolder, Vector3.new(204, groundAt(204, 0, 10.2) - 0.25, 0))
+
+	-- 6B. Natural Stone Vista Arch on the sunny Southern slope (168, 82) framing the open South Sea & Horizon Isles!
+	local archLegNY = groundAt(168, 66, 7.2)
+	local archLegSY = groundAt(168, 98, 7.2)
+	local archBaseY = math.min(archLegNY, archLegSY)
 	local pArch = Instance.new("Model")
 	pArch.Name = "PrairieVistaArch"
 	pArch.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	makePart(pArch, "ArchLegN", Vector3.new(8.5, 22.0, 8.5), CFrame.new(162, 19.0, 32), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(pArch, "ArchLegS", Vector3.new(9.5, 24.0, 9.5), CFrame.new(162, 20.0, 62), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(pArch, "ArchSpan", Vector3.new(9.0, 6.2, 36.0), CFrame.new(162, 31.2, 47), CLIFF_ROCK, Enum.Material.Rock)
-	makePart(pArch, "ArchTopTurf", Vector3.new(9.4, 1.5, 36.6), CFrame.new(162, 34.8, 47), GRASS_HIGH, Enum.Material.Grass)
+	makePart(pArch, "ArchLegN", Vector3.new(8.5, 25.0, 8.5), CFrame.new(168, archBaseY + 9.5, 66), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(pArch, "ArchLegS", Vector3.new(9.5, 26.0, 9.5), CFrame.new(168, archBaseY + 10.0, 98), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(pArch, "ArchSpan", Vector3.new(9.0, 6.2, 38.0), CFrame.new(168, archBaseY + 23.2, 82), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(pArch, "ArchTopTurf", Vector3.new(9.4, 1.5, 38.6), CFrame.new(168, archBaseY + 26.8, 82), GRASS_HIGH, Enum.Material.Grass)
 	pArch.Parent = landmarksFolder
 
-	-- Hill D: Northwestern Bandit Camp & Ruined Watchtower Plateau (Y = 12.0)
-	buildSteppedPlateau(terrainFolder, "PrairieBanditRidge", 116, 174, -114, -56, 4.0, 12.0, GRASS_HIGH, CLIFF_EARTH)
-	buildSlopeRamp(terrainFolder, "BanditRidgeRampW", 100, 116, -70, -56, 8.0, 12.0, "+X", GRASS_HIGH, Enum.Material.Grass)
-	buildSlopeRamp(terrainFolder, "BanditRidgeRampS", 132, 162, -56, -36, 8.0, 12.0, "-Z", GRASS_MID, Enum.Material.Grass)
-	buildBanditCamp(landmarksFolder, "BanditWatchtowerRuin", Vector3.new(146, 12.0, -86), true)
+	-- 6C. Northwestern Bandit Watchtower Ruin (pushed out to 142, -148 for generous breathing room!)
+	buildBanditCamp(landmarksFolder, "BanditWatchtowerRuin", Vector3.new(142, groundAt(142, -148, 10.0), -148), true)
 
-	-- Hill E: Central Crossroads Mesa (Y = 12.0) -> Prairie Overlook Mirror + 3-Way Crossroads Signpost!
-	buildSteppedPlateau(terrainFolder, "PrairieEastOverlook", 176, 290, -72, 62, 4.0, 12.0, GRASS_HIGH)
-	buildSlopeRamp(terrainFolder, "EastOverlookRampW", 160, 176, -16, 16, 8.0, 12.0, "+X", DIRT_ROAD, Enum.Material.Ground)
-	-- Left (-Z) Road descent toward Big Bay
-	buildSlopeRamp(terrainFolder, "EastOverlookRampN", 176, 216, -96, -72, 4.0, 12.0, "+Z", DIRT_ROAD, Enum.Material.Ground)
-	-- Right (+Z) Road descent toward The Forest
-	buildSlopeRamp(terrainFolder, "SouthForestRoadRamp1", 176, 216, 62, 82, 4.0, 12.0, "-Z", DIRT_ROAD, Enum.Material.Ground)
-	-- Forward (+X) Road descent onto Expanded Eastern Prairie Plains (Y = 8.0) toward Desert Archway!
-	buildSlopeRamp(terrainFolder, "EastPrairieDropE", 290, 312, -26, 26, 8.0, 12.0, "-X", DIRT_ROAD, Enum.Material.Ground)
-	buildCrossroadsSignpost(landmarksFolder, Vector3.new(204, 12.0, 0))
+	-- 6D. Southern Prairie Bandit Outpost (pushed out to 236, 248 in the expanded southern rolling plains!)
+	buildBanditCamp(landmarksFolder, "SouthEastBanditOutpost", Vector3.new(236, groundAt(236, 248, 10.0), 248), false)
 
-	-- NORTHERN PRAIRIE HIGHLANDS & PLAYABLE BANDIT MINE -> BANDIT KING'S DEN (X = 126..304, Z = -255..-115)
-	buildSteppedPlateau(terrainFolder, "NorthEastPlainsMid", 126, 298, -248, -130, 4.0, 8.0, GRASS_MID)
-	buildSlopeRamp(terrainFolder, "NorthBayRoadRamp1", 176, 216, -130, -112, 4.0, 8.0, "-Z", DIRT_ROAD, Enum.Material.Ground)
-	buildSteppedPlateau(terrainFolder, "BanditDenMesa", 238, 304, -228, -136, 8.0, 14.0, GRASS_HIGH, CLIFF_DARK)
-	buildSlopeRamp(terrainFolder, "BanditDenRampW", 220, 238, -186, -158, 8.0, 14.0, "+X", GRASS_HIGH, Enum.Material.Grass)
-	BanditMineBuilder.Build(terrainFolder, landmarksFolder)
-
-	-- EASTERN PRAIRIE APPROACH APRON (X = 286..314, Z = -46..+46, Y = 8.0) connecting flush to Central Forest Canyon Stairs!
-	buildSteppedPlateau(terrainFolder, "EastPrairieApproachApron", 286, 314, -46, 46, 4.0, 8.0, GRASS_MID)
-
-	-- SOUTHERN PRAIRIE ORCHARD & BANDIT OUTPOST (X = 64..304, Z = 96..240)
-	buildSteppedPlateau(terrainFolder, "SouthEastOrchardMid", 64, 304, 96, 240, 4.0, 8.0, GRASS_MID)
-	buildSlopeRamp(terrainFolder, "SouthEastOrchardRampN", 84, 118, 82, 96, 4.0, 8.0, "+Z", GRASS_MID, Enum.Material.Grass)
-	buildSlopeRamp(terrainFolder, "SouthForestRoadRamp2", 176, 216, 82, 96, 4.0, 8.0, "+Z", DIRT_ROAD, Enum.Material.Ground)
-	buildSteppedPlateau(terrainFolder, "SouthEastBanditMesa", 232, 302, 136, 206, 8.0, 12.0, GRASS_HIGH, CLIFF_EARTH)
-	buildSlopeRamp(terrainFolder, "SouthEastMesaRampW", 216, 232, 156, 184, 8.0, 12.0, "+X", GRASS_HIGH, Enum.Material.Grass)
-	buildBanditCamp(landmarksFolder, "SouthEastBanditOutpost", Vector3.new(268, 12.0, 168), false)
+	-- 6E. Scenic Coastal Overlook Campfires facing the open Northern & Southern Oceans!
+	addCampfire(landmarksFolder, "NorthSeaBluffCampfire", Vector3.new(162, groundAt(162, -324, 6.5) - 0.15, -324))
+	addCampfire(landmarksFolder, "SouthSeaOverlookCampfire", Vector3.new(154, groundAt(154, 358, 6.5) - 0.15, 358))
 
 	-- ---------------------------------------------------------------- 7. CENTRAL FOREST HUB + NORTH BIG BAY + EAST DESERT!
 	local BIG_BAY_OFFSET = Vector3.new(520, 0, -140)
@@ -1274,29 +1633,13 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	local bigBayRes = BigBayBuilder.Build(terrainFolder, landmarksFolder, natureFolder, BIG_BAY_OFFSET)
 	buildDesertRegion(terrainFolder, landmarksFolder, natureFolder, DESERT_OFFSET)
 
-	-- ---------------------------------------------------------------- 8. Continuous Packed-Dirt Highways!
-	-- Main Forward (+X) Highway: Bridge -> Prairie Crossroads -> Forest West Stairs -> (Forest Hub) -> Desert Archway!
-	makePart(terrainFolder, "PrairieRoad_Low", Vector3.new(58, 0.20, 14), CFrame.new(84, 4.06, 0), DIRT_ROAD, Enum.Material.Ground, false)
-	makePart(terrainFolder, "PrairieRoad_Mid", Vector3.new(34, 0.20, 14), CFrame.new(145, 8.06, 0), DIRT_ROAD, Enum.Material.Ground, false)
-	makePart(terrainFolder, "PrairieRoad_Crossroads", Vector3.new(112, 0.20, 16), CFrame.new(234, 12.06, 0), DIRT_ROAD, Enum.Material.Ground, false)
+	-- ---------------------------------------------------------------- 8. Outer Biome Dirt Patches (Prairie roads are painted directly into Smooth Terrain!)
 	makePart(terrainFolder, "DesertRoad_ArchPass", Vector3.new(76, 0.22, 18), CFrame.new(474 + DESERT_OFFSET.X, 12.08, 0), Color3.fromRGB(204, 166, 102), Enum.Material.Sand, false)
-	-- Prairie North/South Side Spurs (to Bandit Den & South Orchard)
-	makePart(terrainFolder, "Road_ToBanditDen", Vector3.new(14, 0.20, 112), CFrame.new(196, 8.06, -186), DIRT_ROAD, Enum.Material.Ground, false)
-	makePart(terrainFolder, "Road_ToOrchard", Vector3.new(14, 0.20, 124), CFrame.new(196, 8.06, 158), DIRT_ROAD, Enum.Material.Ground, false)
 
-	-- Scattered Pilgrammed blocky dirt patches across the expanded Prairie (Photos 1 & 5)
 	local dirtPatchCoords: { { number } } = {
-		{ 102, 4.0, 18, 9, 7, 12 },
-		{ 118, 4.0, -18, 10, 8, -18 },
-		{ 152, 8.0, 14, 8, 8, 24 },
-		{ 178, 12.0, -24, 9, 7, -8 },
-		{ 232, 12.0, 26, 11, 9, 15 },
 		{ 334, 8.0, -26, 12, 9, -10 },
 		{ 368, 8.0, 28, 13, 10, 18 },
 		{ 398, 8.0, -18, 11, 8, 6 },
-		{ 104, 8.0, 128, 12, 9, -12 },
-		{ 138, 8.0, 156, 10, 8, 20 },
-		{ 168, 8.0, -164, 11, 9, 14 },
 		{ -136, 10.0, -124, 11, 9, -14 },
 		{ -134, 8.0, 126, 10, 8, 18 },
 	}
@@ -1332,16 +1675,16 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 			or (math.abs(rx - 716) < 26 and math.abs(rz) < 445)
 			or (math.abs(rx - 868) < 22 and rz < -150 and rz > -460)
 		local inColdTrail = (rx < -148)
-		if not inVillage and not onMainRoad and not inColdTrail then
+		if not inVillage and not onMainRoad and not inColdTrail and not isOnPrairieTrail(rx, rz) then
 			local gy = PrairieTerrainBuilder.SampleWalkableGround(rx, rz)
-			if gy and gy >= 3.5 and gy <= 28 then
+			if gy and gy >= 3.2 and gy <= 28 then
 				local s = seedRng:NextNumber(2.8, 6.4)
 				local isDesert = rx > 1110
 				makePart(
 					natureFolder,
 					"Boulder_" .. tostring(i),
 					Vector3.new(s, s * 0.62, s * seedRng:NextNumber(0.85, 1.25)),
-					CFrame.new(rx, gy + s * 0.25, rz) * CFrame.Angles(0, seedRng:NextNumber(0, math.pi * 2), 0),
+					CFrame.new(rx, gy + s * 0.18, rz) * CFrame.Angles(0, seedRng:NextNumber(0, math.pi * 2), 0),
 					if isDesert then DESERT_ROCK elseif i % 2 == 0 then CLIFF_ROCK else COBBLE_MAIN,
 					if isDesert then Enum.Material.Sandstone else Enum.Material.Rock
 				)
@@ -1363,17 +1706,41 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 		if not inVillage and not inColdTrail then
 			local gy = PrairieTerrainBuilder.SampleWalkableGround(fx, fz)
 			if gy and gy >= 3.5 and gy <= 28 then
+				local inSmoothPrairie = (fx >= 52 and fx <= 308 and fz >= -428 and fz <= 444)
 				local isTuft = (i % 3 == 0)
-				makePart(
-					natureFolder,
-					if isTuft then "GrassTuft" else "Flower",
-					if isTuft then Vector3.new(1.5, 0.75, 1.5) else Vector3.new(0.85, 0.55, 0.85),
-					CFrame.new(fx, gy + 0.25, fz) * CFrame.Angles(0, seedRng:NextNumber(0, math.pi), 0),
-					if isTuft then (if fx > 335 then FOREST_HIGH else GRASS_HIGH) else flowerCols[(i % #flowerCols) + 1],
-					if isTuft then Enum.Material.Grass else Enum.Material.SmoothPlastic,
-					false,
-					false
-				)
+				if inSmoothPrairie and isTuft then
+					-- Smooth Terrain Decoration already provides dense wind-swept grass in The Prairie; place organic shrubs sparsely instead!
+					if i % 9 == 0 and not isOnPrairieTrail(fx, fz) then
+						placeStylizedBush(natureFolder, Vector3.new(fx, gy, fz), seedRng:NextNumber(0.68, 1.12), seedRng:NextNumber(0, math.pi * 2), i)
+					end
+				else
+					makePart(
+						natureFolder,
+						if isTuft then "GrassTuft" else "Flower",
+						if isTuft then Vector3.new(1.5, 0.75, 1.5) else Vector3.new(0.85, 0.55, 0.85),
+						CFrame.new(fx, gy + (if inSmoothPrairie then 0.35 else 0.25), fz) * CFrame.Angles(0, seedRng:NextNumber(0, math.pi), 0),
+						if isTuft then (if fx > 335 then FOREST_HIGH else GRASS_HIGH) else flowerCols[(i % #flowerCols) + 1],
+						if isTuft then Enum.Material.Grass else Enum.Material.SmoothPlastic,
+						false,
+						false
+					)
+				end
+			end
+		end
+	end
+
+	-- Organic stylized shrub clusters framing the 10 Prairie Tree Groves (leaves fighting clearings wide open!)
+	for idx, site in TREE_SITES do
+		if site.x >= 68 and site.x <= 296 and site.z >= -360 and site.z <= 375 and idx % 2 == 0 then
+			local ang = seedRng:NextNumber(0, math.pi * 2)
+			local dist = seedRng:NextNumber(4.5, 8.2)
+			local bx = site.x + math.cos(ang) * dist
+			local bz = site.z + math.sin(ang) * dist
+			if not isOnPrairieTrail(bx, bz) then
+				local bgy = PrairieTerrainBuilder.SampleWalkableGround(bx, bz)
+				if bgy and bgy >= 3.2 and bgy <= 18 then
+					placeStylizedBush(natureFolder, Vector3.new(bx, bgy, bz), seedRng:NextNumber(0.75, 1.25), seedRng:NextNumber(0, math.pi * 2), idx)
+				end
 			end
 		end
 	end
@@ -1431,14 +1798,15 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 			cl.CanTouch = false
 			cl.CastShadow = false
 			cl.Size = flowerTemplate.Size * scaleMul
-			cl.CFrame = CFrame.new(fx, gy + 0.36 * scaleMul, fz) * CFrame.Angles(0, yaw, 0)
+			-- Slightly higher stem offset (+0.44) so crimson Mossbud-matching blooms peek gracefully above tall swaying grass!
+			cl.CFrame = CFrame.new(fx, gy + 0.44 * scaleMul, fz) * CFrame.Angles(0, yaw, 0)
 			cl.Parent = redFlowersFolder
 		else
 			makePart(
 				redFlowersFolder,
 				"PrairieRedFlower_" .. tostring(idx),
 				Vector3.new(2.2 * scaleMul, 0.36, 2.2 * scaleMul),
-				CFrame.new(fx, gy + 0.34, fz) * CFrame.Angles(0, yaw, 0),
+				CFrame.new(fx, gy + 0.42, fz) * CFrame.Angles(0, yaw, 0),
 				redFallbackCols[(idx % #redFallbackCols) + 1],
 				Enum.Material.Grass,
 				false,
@@ -1448,36 +1816,39 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	end
 
 	local redCount = 0
-	for cluster = 1, 32 do
-		local cx = redFlowerRng:NextNumber(82, 310)
-		local cz = redFlowerRng:NextNumber(-215, 215)
-		local onMainRoad = (math.abs(cz) < 16 and cx < 320) or (math.abs(cx - 196) < 16 and math.abs(cz) < 220)
-		if not onMainRoad then
+	for _cluster = 1, 46 do
+		local cx = redFlowerRng:NextNumber(76, 290)
+		local cz = redFlowerRng:NextNumber(-335, 345)
+		if not isOnPrairieTrail(cx, cz) then
 			local countInCluster = redFlowerRng:NextInteger(1, 3)
 			for j = 1, countInCluster do
 				local ox = if j == 1 then 0 else redFlowerRng:NextNumber(-9.5, 9.5)
 				local oz = if j == 1 then 0 else redFlowerRng:NextNumber(-9.5, 9.5)
 				local fx = cx + ox
 				local fz = cz + oz
-				local gy = PrairieTerrainBuilder.SampleWalkableGround(fx, fz)
-				if gy and gy >= 3.5 and gy <= 16.5 then
-					redCount += 1
-					placeOneRedFlower(fx, fz, gy, redCount)
+				if not isOnPrairieTrail(fx, fz) then
+					local gy = PrairieTerrainBuilder.SampleWalkableGround(fx, fz)
+					if gy and gy >= 3.2 and gy <= 16.5 then
+						redCount += 1
+						placeOneRedFlower(fx, fz, gy, redCount)
+					end
 				end
 			end
 		end
 	end
 
-	-- Guiding Trail Lanterns across Prairie -> Central Forest Hub -> Big Bay / Desert / South Frontier!
+	-- Guiding Trail Lanterns across Smooth Prairie -> Central Forest Hub -> Big Bay / Desert / South Frontier!
 	for _, lp in {
-		Vector3.new(72, 4.0, 9),
-		Vector3.new(108, 4.0, -9),
-		Vector3.new(146, 8.0, -9),
-		Vector3.new(252, 12.0, -9),
-		Vector3.new(296, 8.0, 9),
-		Vector3.new(186, 12.0, -28),
-		Vector3.new(186, 8.0, -172),
-		Vector3.new(186, 8.0, 146),
+		Vector3.new(72, groundAt(72, 10, 4.0) - 0.15, 10),
+		Vector3.new(118, groundAt(118, -14, 6.0) - 0.15, -14),
+		Vector3.new(164, groundAt(164, -12, 8.0) - 0.15, -12),
+		Vector3.new(248, groundAt(248, -10, 9.0) - 0.15, -10),
+		Vector3.new(294, groundAt(294, 12, 8.0) - 0.15, 12),
+		Vector3.new(190, groundAt(190, -56, 9.5) - 0.15, -56),
+		Vector3.new(212, groundAt(212, -148, 9.5) - 0.15, -148),
+		Vector3.new(258, groundAt(258, -162, 12.0) - 0.15, -162),
+		Vector3.new(194, groundAt(194, 118, 8.0) - 0.15, 118),
+		Vector3.new(216, groundAt(216, 224, 9.0) - 0.15, 224),
 		Vector3.new(366, 16.0, -14),
 		Vector3.new(500, 16.0, -14),
 		Vector3.new(698, 22.0, -18),

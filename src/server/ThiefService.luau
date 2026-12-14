@@ -1608,7 +1608,7 @@ local function isClearOfObstacles(pos: Vector3): boolean
 	local terrainFolder = if world then world:FindFirstChild("01_Terrain") else nil
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	local exclude: { Instance } = {}
+	local exclude: { Instance } = { workspace.Terrain }
 	if terrainFolder then
 		table.insert(exclude, terrainFolder)
 	end
@@ -1656,13 +1656,13 @@ local function pickRandomMeadowPosition(minXOverride: number?): (Vector3, number
 	local b = WorldZones.BanditSpawnBounds
 	local minX = if minXOverride then math.max(b.minX, minXOverride) else b.minX
 	local mirrorPos = WorldZones.Mirrors.bandit_overlook_mirror.interactPos
-	local watchtowerPos = Vector3.new(152, 12, -86)
-	local southCampPos = Vector3.new(198, 12, 166)
-	for _ = 1, 48 do
+	local watchtowerPos = Vector3.new(142, 10, -148)
+	local southCampPos = Vector3.new(236, 10, 248)
+	for _ = 1, 54 do
 		local x = rng:NextNumber(minX, b.maxX)
 		local z = rng:NextNumber(b.minZ, b.maxZ)
 		local gy = PrairieTerrainBuilder.SampleWalkableGround(x, z)
-		if gy and gy >= 3.5 and gy <= 16.5 then
+		if gy and gy >= 3.2 and gy <= 16.5 then
 			local candidate = Vector3.new(x, gy + 3.0, z)
 			local flatMirror = Vector3.new(candidate.X - mirrorPos.X, 0, candidate.Z - mirrorPos.Z).Magnitude
 			local flatTower = Vector3.new(candidate.X - watchtowerPos.X, 0, candidate.Z - watchtowerPos.Z).Magnitude

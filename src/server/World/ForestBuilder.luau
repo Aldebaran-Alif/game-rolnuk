@@ -8,6 +8,7 @@
 --   - SOUTH (+Z, Z = +440, X = 692..744): Southern Frontier Gateway Arch for future realms + SE Forest Coast Dock
 -- Preserves all Pilgrammed Forest landmarks (Forest.png, Forest1-4.png, BjornCave.png, Simon's Cabin.png).
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PM = require(script.Parent:WaitForChild("PilgrammedMaterials"))
 local F = PM.Forest
 local B = PM.BigBay
@@ -19,29 +20,67 @@ local buildRamp = PM.BuildSlopeRamp
 
 local ForestBuilder = {}
 
--- Authentic Pilgrammed Giant Forest Tree (Forest.png & Forest1.png):
--- Stout dark trunk + Y-branches + thick stepped voxel cube canopy (7 parts -> mobile-friendly!)
+-- Non-Blocky Stylized RPG Forest Tree using ReplicatedStorage.PrairieFoliageTemplates (PrairieTree_1/2/3),
+-- tinted in rich deep woodland greens so the Forest skyline harmonizes seamlessly with The Prairie!
 local function buildPilgrammedForestTree(parent: Instance, pos: Vector3, height: number, variant: number)
+	local pack = ReplicatedStorage:FindFirstChild("PrairieFoliageTemplates")
+	local tmplIdx = ((variant - 1) % 3) + 1
+	local tmpl = if pack then pack:FindFirstChild("PrairieTree_" .. tostring(tmplIdx)) else nil
+	local leaf = if variant == 1 then Color3.fromRGB(58, 108, 50) elseif variant == 2 then Color3.fromRGB(48, 96, 48) else Color3.fromRGB(72, 118, 56)
+
+	if tmpl and tmpl:IsA("Model") then
+		local cl = tmpl:Clone()
+		cl.Name = "PilgrammedForestTree"
+		cl.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+		local targetH = math.clamp(height * 1.48, 22.0, 50.0)
+		cl:ScaleTo(targetH / 20.0)
+		local yaw = math.rad(((math.floor(pos.X * 7 + pos.Z * 13) % 360) + 360) % 360)
+		cl:PivotTo(CFrame.new(pos - Vector3.new(0, 0.55, 0)) * CFrame.Angles(0, yaw, 0))
+		for _, desc in cl:GetDescendants() do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				local isCanopy = string.find(string.lower(desc.Name), "canopy", 1, true) ~= nil
+				if isCanopy then
+					desc.CanCollide = false
+					desc.CanQuery = false
+					desc.CanTouch = false
+					desc.CastShadow = true
+					desc.Material = Enum.Material.LeafyGrass
+					desc.Color = leaf
+				else
+					desc.CanCollide = true
+					desc.CanQuery = true
+					desc.CanTouch = false
+					desc.CastShadow = true
+					desc.Material = Enum.Material.Wood
+					desc.Color = F.BarkDark
+				end
+			end
+		end
+		cl.Parent = parent
+		return
+	end
+
+	-- Organic rounded non-blocky fallback (cylindrical trunk + ball canopy clusters)
 	local m = Instance.new("Model")
 	m.Name = "PilgrammedForestTree"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-
 	local s = math.clamp(height / 20.0, 0.85, 2.0)
-	local tw = 3.6 * s
-	local cw = 22.0 * s
-	local ch = 10.5 * s
-	local leaf = if variant == 1 then F.CanopyA elseif variant == 2 then F.CanopyB else F.CanopyC
-
-	makePart(m, "TrunkBase", Vector3.new(tw * 1.45, 2.4 * s, tw * 1.45), CFrame.new(pos + Vector3.new(0, 1.2 * s, 0)), F.BarkDark, Enum.Material.Wood, true, true)
-	makePart(m, "Trunk", Vector3.new(tw, height, tw), CFrame.new(pos + Vector3.new(0, height * 0.5, 0)), F.BarkDark, Enum.Material.Wood, true, true)
-	makePart(m, "BranchL", Vector3.new(tw * 0.45, cw * 0.30, tw * 0.45), CFrame.new(pos + Vector3.new(-2.8 * s, height * 0.84, 0)) * CFrame.Angles(0, 0, math.rad(36)), F.BarkDark, Enum.Material.Wood, false, false)
-	makePart(m, "BranchR", Vector3.new(tw * 0.45, cw * 0.30, tw * 0.45), CFrame.new(pos + Vector3.new(2.8 * s, height * 0.84, 0.5 * s)) * CFrame.Angles(0, 0, math.rad(-36)), F.BarkDark, Enum.Material.Wood, false, false)
-
-	local canBaseY = pos.Y + height + ch * 0.36
-	makePart(m, "CanopyCore", Vector3.new(cw, ch, cw * 0.94), CFrame.new(pos.X, canBaseY, pos.Z), leaf, Enum.Material.SmoothPlastic, false, true)
-	makePart(m, "CanopyCrown", Vector3.new(cw * 0.72, ch * 0.42, cw * 0.70), CFrame.new(pos.X, canBaseY + ch * 0.62, pos.Z), F.CanopyC, Enum.Material.SmoothPlastic, false, true)
-	makePart(m, "CanopySkirt", Vector3.new(cw * 1.12, ch * 0.42, cw * 0.76), CFrame.new(pos.X, canBaseY - ch * 0.10, pos.Z), F.CanopyB, Enum.Material.SmoothPlastic, false, false)
-
+	local tw = 3.2 * s
+	local cw = 20.0 * s
+	local trunk = makePart(m, "Trunk", Vector3.new(height, tw, tw), CFrame.new(pos + Vector3.new(0, height * 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90)), F.BarkDark, Enum.Material.Wood, true, true)
+	trunk.Shape = Enum.PartType.Cylinder
+	local crownY = pos.Y + height + 1.5 * s
+	for idx, pf in {
+		{ x = 0, y = 2.6 * s, z = 0, r = cw * 0.56 },
+		{ x = cw * 0.28, y = 0, z = cw * 0.14, r = cw * 0.44 },
+		{ x = -cw * 0.28, y = 0.4 * s, z = -cw * 0.16, r = cw * 0.46 },
+		{ x = 0.10 * cw, y = 0.2 * s, z = -cw * 0.26, r = cw * 0.40 },
+		{ x = -0.10 * cw, y = -0.2 * s, z = cw * 0.26, r = cw * 0.40 },
+	} do
+		local puff = makePart(m, "Canopy_" .. tostring(idx), Vector3.new(pf.r, pf.r * 0.78, pf.r), CFrame.new(pos.X + pf.x, crownY + pf.y, pos.Z + pf.z), leaf, Enum.Material.LeafyGrass, false, true)
+		puff.Shape = Enum.PartType.Ball
+	end
 	m.Parent = parent
 end
 
@@ -338,13 +377,14 @@ end
 -- MASTER CENTRAL 10x FOREST BUILD ENTRYPOINT
 -- ============================================================================
 function ForestBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, natureFolder: Folder)
-	-- ---------------------------------------------------------------- 1. WEST ENTRY: Twin-Cliff Stone Staircase from The Prairie!
-	-- Climbs East (+X) from Prairie East Apron (X = 304, Y = 8.0) up into The Forest (X = 344, Y = 16.0), Z = -28..+28
+	-- ---------------------------------------------------------------- 1. WEST ENTRY: Soft Wooded Foothills & Stone Staircase from The Prairie!
+	-- Climbs East (+X) from Prairie Smooth Grass (X = 304, Y = 8.0) up into The Forest (X = 344, Y = 16.0), Z = -28..+28.
+	-- Softened from towering 76-stud sheer walls into gentle 18..26-stud wooded foothills so The Prairie feels open & breathable!
 	-- Note: Z = -320..-152 is hollowed out to house the walkable Bandit Mine & Bandit King's Den (BanditMineBuilder.luau)!
-	buildCliff(terrainFolder, "ForestWestGateCliffN", 308, 358, -152, -28, -4, 44.0, F.GrassMid, F.CliffSlate)
-	buildCliff(terrainFolder, "ForestWestGateCliffN_Top", 316, 352, -152, -40, 44.0, 76.0, F.GrassLow, F.CliffDark)
-	buildCliff(terrainFolder, "ForestWestGateCliffS", 308, 358, 28, 320, -4, 44.0, F.GrassMid, F.CliffSlate)
-	buildCliff(terrainFolder, "ForestWestGateCliffS_Top", 316, 352, 40, 310, 44.0, 76.0, F.GrassLow, F.CliffDark)
+	buildCliff(terrainFolder, "ForestWestGateCliffN", 316, 358, -152, -28, -4, 22.0, F.GrassMid, F.CliffSlate)
+	buildCliff(terrainFolder, "ForestWestGateCliffN_Top", 332, 358, -148, -48, 22.0, 28.0, F.GrassLow, F.CliffDark)
+	buildCliff(terrainFolder, "ForestWestGateCliffS", 316, 358, 28, 320, -4, 22.0, F.GrassMid, F.CliffSlate)
+	buildCliff(terrainFolder, "ForestWestGateCliffS_Top", 332, 358, 48, 304, 22.0, 28.0, F.GrassLow, F.CliffDark)
 
 	buildRamp(terrainFolder, "ForestPassStairRamp", 304, 344, -28, 28, 8.0, 16.0, "+X", F.RuinStone, Enum.Material.Cobblestone)
 	local stairs = Instance.new("Model")
@@ -435,10 +475,10 @@ function ForestBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, nat
 	-- ---------------------------------------------------------------- 4. COLOSSAL TOWERING FOGGY PERIMETER CLIFFS (Scale Illusion!)
 	-- Leaves all 4 cardinal exits wide open while surrounding every corner with 75-185 stud mega-cliffs!
 	-- North Rim Cliffs flanking Big Bay passes (Z = -450..-395, plus above Bjorn Cave at X = 420..520)
-	-- MegaCliffNW_Corner houses Bandit King's Den below Y = 56, so keep solid roof cap Y = 56..78 + solid East buffer X = 414..424!
-	buildCliff(terrainFolder, "MegaCliffNW_CornerRoof", 310, 424, -468, -310, 56, 78, F.GrassDark, F.CliffDark)
+	-- MegaCliffNW_Corner houses Bandit King's Den below Y = 56, so keep solid grassy cap Y = 56..62 + stepped eastern ridge!
+	buildCliff(terrainFolder, "MegaCliffNW_CornerRoof", 310, 424, -468, -310, 56, 62, F.GrassMid, F.CliffSlate)
 	buildCliff(terrainFolder, "MegaCliffNW_CornerEast", 414, 424, -468, -310, -4, 56, F.GrassDark, F.CliffDark)
-	buildCliff(terrainFolder, "MegaCliffNW_Peak", 318, 404, -460, -330, 78, 146, F.GrassLow, F.CliffDistant)
+	buildCliff(terrainFolder, "MegaCliffNW_Peak", 360, 424, -460, -338, 62, 82, F.GrassLow, F.CliffSlate)
 	buildCliff(terrainFolder, "MegaCliffN_AboveBjorn", 420, 526, -474, -380, 46, 118, F.GrassDark, F.CliffDark)
 	buildCliff(terrainFolder, "MegaCliffN_AboveBjornPeak", 432, 514, -468, -390, 118, 174, F.GrassLow, F.CliffDistant)
 	buildCliff(terrainFolder, "MegaCliffN_MidW", 528, 691.5, -458, -408, -4, 68, F.GrassDark, F.CliffSlate)
@@ -446,9 +486,10 @@ function ForestBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, nat
 	buildCliff(terrainFolder, "MegaCliffNE_Corner", 886.5, 1140, -468, -365, -4, 76, F.GrassDark, F.CliffDark)
 	buildCliff(terrainFolder, "MegaCliffNE_Peak", 930, 1125, -458, -380, 76, 148, F.GrassLow, F.CliffDistant)
 
-	-- South Colossal Horizon Cliff Wall flanking the Southern Frontier Gate (Z = 425..560)
-	buildCliff(terrainFolder, "MegaCliffS_West", 310, 686, 425, 540, -4, 82, F.GrassDark, F.CliffDark)
-	buildCliff(terrainFolder, "MegaCliffS_WestPeak", 340, 650, 460, 585, 82, 162, F.GrassLow, F.CliffDistant)
+	-- South Colossal Horizon Cliff Wall flanking the Southern Frontier Gate (pulled East past X=390 so Prairie South Sea stays wide open!)
+	buildCliff(terrainFolder, "MegaCliffS_WestShoulder", 342, 396, 425, 510, -4, 34, F.GrassMid, F.CliffSlate)
+	buildCliff(terrainFolder, "MegaCliffS_West", 392, 686, 425, 540, -4, 82, F.GrassDark, F.CliffDark)
+	buildCliff(terrainFolder, "MegaCliffS_WestPeak", 436, 650, 460, 585, 82, 162, F.GrassLow, F.CliffDistant)
 	buildCliff(terrainFolder, "MegaCliffS_East", 750, 1160, 425, 540, -4, 82, F.GrassDark, F.CliffSlate)
 	buildCliff(terrainFolder, "MegaCliffS_EastPeak", 790, 1120, 460, 595, 82, 174, F.GrassLow, F.CliffDistant)
 
@@ -549,8 +590,8 @@ function ForestBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, nat
 		-- Southeast Grove & Frontier
 		{ 772, 16.0, 258, 28, 3 }, { 768, 16.0, 368, 30, 2 }, { 868, 26.0, 226, 32, 1 }, { 1016, 26.0, 224, 30, 2 },
 		{ 874, 26.0, 354, 32, 3 }, { 1018, 26.0, 358, 30, 1 }, { 948, 26.0, 276, 28, 2 },
-		-- High Cliff Crown Silhouettes (perched atop the 44-82 stud perimeter cliffs for epic foggy scale!)
-		{ 334, 44.0, -110, 26, 1 }, { 334, 44.0, 110, 26, 2 }, { 370, 78.0, -370, 30, 1 },
+		-- High Cliff Crown Silhouettes (perched atop the eastern perimeter cliffs, Bandit Mine ridge & softened western wooded hills!)
+		{ 342, 28.0, -110, 22, 1 }, { 342, 28.0, 110, 22, 2 }, { 334, 51.0, -210, 22, 2 }, { 336, 51.0, -278, 24, 3 }, { 386, 82.0, -392, 26, 1 },
 		{ 610, 68.0, -432, 28, 2 }, { 980, 76.0, -418, 30, 3 }, { 510, 82.0, 475, 34, 1 },
 		{ 920, 82.0, 475, 34, 2 }, { 1122, 66.0, -180, 28, 3 }, { 1122, 66.0, 150, 28, 1 },
 	}
