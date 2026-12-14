@@ -17,6 +17,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 local SERIF_FONT = InkTheme.FONT_BOLD
@@ -222,6 +223,73 @@ local function showOrUpdateTreeBar(treeModel: Model)
 	entry.hideAt = os.clock() + 4.0
 end
 
+local function showOrUpdateOreBar(oreModel: Model)
+	local base = oreModel.PrimaryPart or oreModel:FindFirstChild("RubbleBase")
+	if not (base and base:IsA("BasePart")) then
+		return
+	end
+	local hp = (oreModel:GetAttribute("OreHp") :: number?) or 0
+	local maxHp = math.max(1, (oreModel:GetAttribute("OreMaxHp") :: number?) or 45)
+	local label = (oreModel:GetAttribute("OreDisplayName") :: string?) or "Ore Deposit"
+	local tier = (oreModel:GetAttribute("OreTier") :: string?) or "Stone"
+	local fillCol = if tier == "Iron"
+		then Color3.fromRGB(194, 210, 228)
+		elseif tier == "Copper" then Color3.fromRGB(228, 142, 74)
+		else Color3.fromRGB(164, 162, 154)
+
+	local entry = treeBars[oreModel]
+	if not entry or not entry.gui.Parent then
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "OreHpBar"
+		bb.Adornee = base
+		bb.Size = UDim2.fromOffset(146, 32)
+		bb.StudsOffset = Vector3.new(0, 4.2, 0)
+		bb.MaxDistance = 68
+		bb.AlwaysOnTop = false
+		bb.Parent = base
+
+		local bg = Instance.new("Frame")
+		bg.Position = UDim2.fromOffset(4, 18)
+		bg.Size = UDim2.new(1, -8, 0, 10)
+		bg.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+		bg.BorderSizePixel = 0
+		bg.Parent = bb
+		local rim = Instance.new("UIStroke")
+		rim.Color = Color3.fromRGB(232, 232, 238)
+		rim.Thickness = 1.4
+		rim.Parent = bg
+
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.fromScale(1, 1)
+		fill.BackgroundColor3 = fillCol
+		fill.BorderSizePixel = 0
+		fill.Parent = bg
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, 0, 0, 16)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = SERIF_FONT
+		lbl.TextSize = 12
+		lbl.TextColor3 = Color3.fromRGB(246, 240, 220)
+		lbl.Text = label
+		lbl.Parent = bb
+		local st = Instance.new("UIStroke")
+		st.Color = Color3.new(0, 0, 0)
+		st.Thickness = 1.6
+		st.Parent = lbl
+
+		entry = { gui = bb, fill = fill, lbl = lbl, hideAt = os.clock() + 4.0 }
+		treeBars[oreModel] = entry
+	end
+
+	local frac = math.clamp(hp / maxHp, 0, 1)
+	entry.fill.BackgroundColor3 = fillCol
+	entry.fill.Size = UDim2.fromScale(frac, 1)
+	entry.lbl.Text = string.format("%s (%d/%d)", label, math.floor(hp + 0.5), math.floor(maxHp + 0.5))
+	entry.gui.Enabled = hp > 0
+	entry.hideAt = os.clock() + 4.0
+end
+
 local function registerBlacksmith(inst: Instance)
 	if not inst:IsA("Model") or smiths[inst] then
 		return
@@ -406,6 +474,36 @@ function WorldAmbientVFX.Start()
 				0.55,
 				false
 			)
+		elseif kind == "OreHit" and typeof(model) == "Instance" and model:IsA("Model") and typeof(pos) == "Vector3" then
+			showOrUpdateOreBar(model)
+			if typeof(aux) == "number" then
+				spawnTreeDmgNumber(pos, math.floor(aux + 0.5))
+			end
+			local tier = (model:GetAttribute("OreTier") :: string?) or "Stone"
+			local shardCols = if tier == "Copper"
+				then { Color3.fromRGB(228, 138, 68), Color3.fromRGB(118, 110, 102), Color3.fromRGB(255, 206, 118) }
+				elseif tier == "Iron" then { Color3.fromRGB(206, 216, 230), Color3.fromRGB(96, 98, 104), Color3.fromRGB(255, 232, 168) }
+				else { Color3.fromRGB(142, 138, 130), Color3.fromRGB(96, 94, 90), Color3.fromRGB(224, 218, 202) }
+			spawnChunkyBurst(pos, 7, shardCols, { 0.20, 0.40 }, 15, 42, 0.48, false)
+			spawnChunkyBurst(pos, 3, { Color3.fromRGB(255, 226, 128), Color3.fromRGB(255, 178, 72) }, { 0.14, 0.24 }, 18, 28, 0.28, true)
+			SfxController.Play("OreMineHit", model.PrimaryPart, {
+				pitchMult = if tier == "Iron" then 0.94 elseif tier == "Copper" then 1.04 else 1.12,
+			})
+		elseif kind == "OreBreak" and typeof(model) == "Instance" and model:IsA("Model") and typeof(pos) == "Vector3" then
+			local bar = treeBars[model]
+			if bar then
+				bar.gui.Enabled = false
+			end
+			local tier = (model:GetAttribute("OreTier") :: string?) or "Stone"
+			local shardCols = if tier == "Copper"
+				then { Color3.fromRGB(228, 138, 68), Color3.fromRGB(88, 82, 76), Color3.fromRGB(255, 198, 104) }
+				elseif tier == "Iron" then { Color3.fromRGB(208, 218, 232), Color3.fromRGB(72, 76, 82), Color3.fromRGB(238, 244, 255) }
+				else { Color3.fromRGB(132, 128, 122), Color3.fromRGB(82, 80, 76), Color3.fromRGB(178, 174, 166) }
+			spawnChunkyBurst(pos, 16, shardCols, { 0.30, 0.62 }, 20, 44, 0.72, false)
+			SfxController.Play("OreMineBreak", model.PrimaryPart)
+		elseif kind == "OreWrongTool" and typeof(model) == "Instance" and model:IsA("Model") and typeof(pos) == "Vector3" then
+			spawnChunkyBurst(pos, 3, { Color3.fromRGB(172, 172, 168), Color3.fromRGB(255, 224, 152) }, { 0.14, 0.22 }, 10, 32, 0.30, true)
+			SfxController.Play("BlockClank", model.PrimaryPart, { pitchMult = 1.25, volumeMult = 0.65 })
 		elseif kind == "TreeFell" and typeof(model) == "Instance" and model:IsA("Model") and typeof(pos) == "Vector3" then
 			local bar = treeBars[model]
 			if bar then

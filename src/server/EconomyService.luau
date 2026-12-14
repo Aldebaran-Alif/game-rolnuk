@@ -25,6 +25,9 @@ local MATERIAL_SELL_PRICES: { [string]: number } = {
 	wood = 5,
 	apple = 4,
 	slime_gel = 8,
+	stone = 4,
+	copper_ore = 10,
+	iron_ore = 18,
 }
 local APPLE_HEAL_AMOUNT = 20
 local APPLE_COOLDOWN_SEC = 2.5
@@ -193,7 +196,10 @@ function EconomyService.Start()
 			local qty = if offerId == "wood"
 				then slot.materials.wood
 				elseif offerId == "apple" then slot.materials.apple
-				else slot.materials.slime_gel
+				elseif offerId == "slime_gel" then slot.materials.slime_gel
+				elseif offerId == "stone" then slot.materials.stone
+				elseif offerId == "copper_ore" then slot.materials.copper_ore
+				else slot.materials.iron_ore
 			if qty <= 0 then
 				rewardNotify:FireClient(player, "Quest", { text = "No " .. offerId .. " to sell!" })
 				return
@@ -208,15 +214,30 @@ function EconomyService.Start()
 			elseif offerId == "apple" then
 				slot.materials.apple = 0
 				player:SetAttribute("Mat_Apple", 0)
-			else
+			elseif offerId == "slime_gel" then
 				slot.materials.slime_gel = 0
 				player:SetAttribute("Mat_SlimeGel", 0)
+			elseif offerId == "stone" then
+				slot.materials.stone = 0
+				player:SetAttribute("Mat_Stone", 0)
+			elseif offerId == "copper_ore" then
+				slot.materials.copper_ore = 0
+				player:SetAttribute("Mat_CopperOre", 0)
+			else
+				slot.materials.iron_ore = 0
+				player:SetAttribute("Mat_IronOre", 0)
 			end
 			slot.gold += payout
 			player:SetAttribute("Gold", slot.gold)
 			PlayerDataService.MarkDirty(player)
 			PlayerDataService.PushProfileState(player)
-			local label = if offerId == "wood" then "Wood" elseif offerId == "apple" then "Apples" else "Moss Petals"
+			local label = if offerId == "wood"
+				then "Wood"
+				elseif offerId == "apple" then "Apples"
+				elseif offerId == "slime_gel" then "Moss Petals"
+				elseif offerId == "stone" then "Stone"
+				elseif offerId == "copper_ore" then "Copper Ore"
+				else "Iron Ore"
 			rewardNotify:FireClient(player, "Quest", { text = string.format("Sold %d %s for +%d G!", qty, label, payout) })
 			return
 		end

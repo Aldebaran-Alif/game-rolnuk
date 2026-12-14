@@ -340,8 +340,9 @@ end
 function ForestBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, natureFolder: Folder)
 	-- ---------------------------------------------------------------- 1. WEST ENTRY: Twin-Cliff Stone Staircase from The Prairie!
 	-- Climbs East (+X) from Prairie East Apron (X = 304, Y = 8.0) up into The Forest (X = 344, Y = 16.0), Z = -28..+28
-	buildCliff(terrainFolder, "ForestWestGateCliffN", 308, 358, -320, -28, -4, 44.0, F.GrassMid, F.CliffSlate)
-	buildCliff(terrainFolder, "ForestWestGateCliffN_Top", 316, 352, -310, -40, 44.0, 76.0, F.GrassLow, F.CliffDark)
+	-- Note: Z = -320..-152 is hollowed out to house the walkable Bandit Mine & Bandit King's Den (BanditMineBuilder.luau)!
+	buildCliff(terrainFolder, "ForestWestGateCliffN", 308, 358, -152, -28, -4, 44.0, F.GrassMid, F.CliffSlate)
+	buildCliff(terrainFolder, "ForestWestGateCliffN_Top", 316, 352, -152, -40, 44.0, 76.0, F.GrassLow, F.CliffDark)
 	buildCliff(terrainFolder, "ForestWestGateCliffS", 308, 358, 28, 320, -4, 44.0, F.GrassMid, F.CliffSlate)
 	buildCliff(terrainFolder, "ForestWestGateCliffS_Top", 316, 352, 40, 310, 44.0, 76.0, F.GrassLow, F.CliffDark)
 
@@ -434,7 +435,9 @@ function ForestBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder, nat
 	-- ---------------------------------------------------------------- 4. COLOSSAL TOWERING FOGGY PERIMETER CLIFFS (Scale Illusion!)
 	-- Leaves all 4 cardinal exits wide open while surrounding every corner with 75-185 stud mega-cliffs!
 	-- North Rim Cliffs flanking Big Bay passes (Z = -450..-395, plus above Bjorn Cave at X = 420..520)
-	buildCliff(terrainFolder, "MegaCliffNW_Corner", 310, 424, -468, -310, -4, 78, F.GrassDark, F.CliffDark)
+	-- MegaCliffNW_Corner houses Bandit King's Den below Y = 56, so keep solid roof cap Y = 56..78 + solid East buffer X = 414..424!
+	buildCliff(terrainFolder, "MegaCliffNW_CornerRoof", 310, 424, -468, -310, 56, 78, F.GrassDark, F.CliffDark)
+	buildCliff(terrainFolder, "MegaCliffNW_CornerEast", 414, 424, -468, -310, -4, 56, F.GrassDark, F.CliffDark)
 	buildCliff(terrainFolder, "MegaCliffNW_Peak", 318, 404, -460, -330, 78, 146, F.GrassLow, F.CliffDistant)
 	buildCliff(terrainFolder, "MegaCliffN_AboveBjorn", 420, 526, -474, -380, 46, 118, F.GrassDark, F.CliffDark)
 	buildCliff(terrainFolder, "MegaCliffN_AboveBjornPeak", 432, 514, -468, -390, 118, 174, F.GrassLow, F.CliffDistant)

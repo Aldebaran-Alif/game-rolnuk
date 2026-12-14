@@ -43,6 +43,9 @@ export type SaveSlotData = {
 		wood: number,
 		apple: number,
 		slime_gel: number,
+		stone: number,
+		copper_ore: number,
+		iron_ore: number,
 	},
 	ownedWeapons: { string },
 	ownedGear: { [string]: boolean },
@@ -158,6 +161,9 @@ local function newEmptySlot(nowUnix: number): SaveSlotData
 			wood = 0,
 			apple = 0,
 			slime_gel = 0,
+			stone = 0,
+			copper_ore = 0,
+			iron_ore = 0,
 		},
 		ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" },
 		ownedGear = {},
@@ -205,11 +211,14 @@ local function reconcileSlot(raw: any): SaveSlotData
 	s.potions = if type(s.potions) == "number" then math.max(0, math.floor(s.potions)) else 0
 	s.kills = if type(s.kills) == "number" then math.max(0, math.floor(s.kills)) else 0
 	if type(s.materials) ~= "table" then
-		s.materials = { wood = 0, apple = 0, slime_gel = 0 }
+		s.materials = { wood = 0, apple = 0, slime_gel = 0, stone = 0, copper_ore = 0, iron_ore = 0 }
 	else
 		s.materials.wood = if type(s.materials.wood) == "number" then math.max(0, math.floor(s.materials.wood)) else 0
 		s.materials.apple = if type(s.materials.apple) == "number" then math.max(0, math.floor(s.materials.apple)) else 0
 		s.materials.slime_gel = if type(s.materials.slime_gel) == "number" then math.max(0, math.floor(s.materials.slime_gel)) else 0
+		s.materials.stone = if type(s.materials.stone) == "number" then math.max(0, math.floor(s.materials.stone)) else 0
+		s.materials.copper_ore = if type(s.materials.copper_ore) == "number" then math.max(0, math.floor(s.materials.copper_ore)) else 0
+		s.materials.iron_ore = if type(s.materials.iron_ore) == "number" then math.max(0, math.floor(s.materials.iron_ore)) else 0
 	end
 	if type(s.ownedWeapons) ~= "table" or #s.ownedWeapons == 0 then
 		s.ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" }
@@ -593,6 +602,9 @@ local function activateSlot(player: Player, sess: LoadedSession, slotId: string)
 	player:SetAttribute("Mat_Wood", slot.materials.wood)
 	player:SetAttribute("Mat_Apple", slot.materials.apple)
 	player:SetAttribute("Mat_SlimeGel", slot.materials.slime_gel)
+	player:SetAttribute("Mat_Stone", slot.materials.stone)
+	player:SetAttribute("Mat_CopperOre", slot.materials.copper_ore)
+	player:SetAttribute("Mat_IronOre", slot.materials.iron_ore)
 	player:SetAttribute("SettingDamageNumbers", sess.doc.Settings.damageNumbers)
 	player:SetAttribute("SettingGuideBeam", sess.doc.Settings.guideBeam)
 	player:SetAttribute("SettingShowDps", sess.doc.Settings.showDps)

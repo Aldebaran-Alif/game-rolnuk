@@ -220,6 +220,34 @@ ZoneAudioConfig.Zones = {
 			credit = "ProSoundEffects - Convict Lake 2",
 		},
 	},
+	bandit_mine = {
+		music = {
+			soundId = TRACKS.CaveMusic,
+			volume = 0.24,
+			playbackSpeed = 0.96,
+			credit = "APMOfficial - Mysterious Cave (Remastered)",
+		},
+		ambience = {
+			soundId = TRACKS.CaveDripsAmbience,
+			volume = 0.56,
+			playbackSpeed = 0.96,
+			credit = "User Custom - Cave Ambience (95772411739290)",
+		},
+	},
+	bandit_kings_den = {
+		music = {
+			soundId = TRACKS.CaveMusic,
+			volume = 0.34,
+			playbackSpeed = 0.90,
+			credit = "APMOfficial - Mysterious Cave (Remastered)",
+		},
+		ambience = {
+			soundId = TRACKS.CaveDripsAmbience,
+			volume = 0.44,
+			playbackSpeed = 0.90,
+			credit = "User Custom - Cave Ambience (95772411739290)",
+		},
+	},
 	bjorn_cave = {
 		music = {
 			soundId = TRACKS.CaveMusic,

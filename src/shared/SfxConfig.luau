@@ -338,6 +338,58 @@ SfxConfig.Defs = {
 		},
 	},
 
+	OreMineHit = {
+		bus = "SFX",
+		rolloff = "melee",
+		cooldown = 0.06,
+		maxInstances = 4,
+		priority = 4,
+		layers = {
+			{
+				ids = {
+					"rbxassetid://9118602142", -- Crisp pickaxe-on-rock metallic clink
+					"rbxassetid://9116669793", -- Metal impact ring
+				},
+				volume = 0.56,
+				pitchMin = 1.04,
+				pitchMax = 1.20,
+				volumeJitter = 0.05,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Rock Hit Metal 4 / Metal Impact 2",
+			},
+			{
+				ids = { "rbxassetid://9120914426" }, -- Solid stone chip thud
+				volume = 0.30,
+				pitchMin = 1.18,
+				pitchMax = 1.32,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Wood Impacts 19 (Stone Chip)",
+			},
+		},
+	},
+
+	OreMineBreak = {
+		bus = "SFX",
+		rolloff = "ability",
+		cooldown = 0.10,
+		maxInstances = 3,
+		priority = 5,
+		layers = {
+			{
+				ids = { "rbxassetid://9114593452" }, -- Crisp rock/ore shatter crack
+				volume = 0.54,
+				pitchMin = 0.78,
+				pitchMax = 0.90,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Glass Breaks 20 (Ore Shatter)",
+			},
+			{
+				ids = { "rbxassetid://9125672562" }, -- Heavy boulder crumble thump
+				volume = 0.48,
+				pitchMin = 0.82,
+				pitchMax = 0.94,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Metal Impact Sledge Hammer 9 (Rock Crumble)",
+			},
+		},
+	},
+
 	MossPopOut = {
 		bus = "SFX",
 		rolloff = "ability",

@@ -17,6 +17,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PrairieTerrainBuilder = {}
+local BanditMineBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BanditMineBuilder"))
 local BigBayBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BigBayBuilder"))
 local ForestBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("ForestBuilder"))
 local MountainBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("MountainBuilder"))
@@ -872,8 +873,8 @@ local TREE_SITES: { TreeSite } = {
 	{ x = 236, z = -156, forcedTier = "Large" },
 	{ x = 248, z = -218, forcedTier = "Medium" },
 	{ x = 246, z = -272, forcedTier = "Giant" },
-	{ x = 296, z = -192, forcedTier = "Small" },
-	{ x = 312, z = -256, forcedTier = "Large" },
+	{ x = 278, z = -196, forcedTier = "Small" },
+	{ x = 282, z = -256, forcedTier = "Large" },
 	{ x = 368, z = -254, forcedTier = "Medium" },
 	-- Central Great Prairie (X = 64..280)
 	{ x = 66, z = -88, forcedTier = "Medium" },
@@ -1205,12 +1206,12 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	buildSlopeRamp(terrainFolder, "EastPrairieDropE", 290, 312, -26, 26, 8.0, 12.0, "-X", DIRT_ROAD, Enum.Material.Ground)
 	buildCrossroadsSignpost(landmarksFolder, Vector3.new(204, 12.0, 0))
 
-	-- NORTHERN PRAIRIE HIGHLANDS & BANDIT KING'S DEN (X = 126..304, Z = -255..-115)
+	-- NORTHERN PRAIRIE HIGHLANDS & PLAYABLE BANDIT MINE -> BANDIT KING'S DEN (X = 126..304, Z = -255..-115)
 	buildSteppedPlateau(terrainFolder, "NorthEastPlainsMid", 126, 298, -248, -130, 4.0, 8.0, GRASS_MID)
 	buildSlopeRamp(terrainFolder, "NorthBayRoadRamp1", 176, 216, -130, -112, 4.0, 8.0, "-Z", DIRT_ROAD, Enum.Material.Ground)
 	buildSteppedPlateau(terrainFolder, "BanditDenMesa", 238, 304, -228, -136, 8.0, 14.0, GRASS_HIGH, CLIFF_DARK)
 	buildSlopeRamp(terrainFolder, "BanditDenRampW", 220, 238, -186, -158, 8.0, 14.0, "+X", GRASS_HIGH, Enum.Material.Grass)
-	buildBanditDenGate(landmarksFolder, Vector3.new(288, 14.0, -172))
+	BanditMineBuilder.Build(terrainFolder, landmarksFolder)
 
 	-- EASTERN PRAIRIE APPROACH APRON (X = 286..314, Z = -46..+46, Y = 8.0) connecting flush to Central Forest Canyon Stairs!
 	buildSteppedPlateau(terrainFolder, "EastPrairieApproachApron", 286, 314, -46, 46, 4.0, 8.0, GRASS_MID)
