@@ -219,6 +219,9 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 			2,
 			(i - 1) % 4
 		)
+		-- Use subtle hand-inked wobbly_border_9slice.png & wobbly_fill_9slice.png with ScaleType.Stretch
+		fillImg.Image = InkTheme.ASSETS.WobblyFill
+		borderImg.Image = InkTheme.ASSETS.WobblyBorder
 		fillImg.ScaleType = Enum.ScaleType.Stretch
 		borderImg.ScaleType = Enum.ScaleType.Stretch
 		fillImg.ImageTransparency = 0.24

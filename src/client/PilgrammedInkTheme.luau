@@ -54,8 +54,8 @@ local ASSET_OVERRIDES: { [string]: string } = table.freeze({
 	WobblyBorder = "rbxassetid://115357922445194",
 	HotbarSlotFill = "rbxassetid://115103337715484",
 	HotbarSlotBorder = "rbxassetid://115961607456676",
-	BarSketchBg = "rbxassetid://83461254148051",
-	BarSketchFrame = "rbxassetid://89528537813897",
+	BarSketchBg = "rbxassetid://123715728813847",
+	BarSketchFrame = "rbxassetid://124937296269360",
 	InkCloud = "rbxassetid://108624545157927",
 	FiligreeSwirls = "rbxassetid://117120080110498",
 	TooltipInkCard = "rbxassetid://70875091213558",
@@ -1549,7 +1549,7 @@ function PilgrammedInkTheme.CreateStretchWobblySlotButton(
 	fill.Name = "WobblyFill"
 	fill.AnchorPoint = Vector2.new(0.5, 0.5)
 	fill.Position = UDim2.fromScale(0.5, 0.5)
-	fill.Size = UDim2.new(1, 10, 1, 10)
+	fill.Size = UDim2.new(1, 6, 1, 6)
 	fill.Rotation = rotDeg
 	fill.BackgroundTransparency = 1
 	fill.ImageColor3 = fillColor
@@ -1562,7 +1562,7 @@ function PilgrammedInkTheme.CreateStretchWobblySlotButton(
 	border.Name = "WobblyBorder"
 	border.AnchorPoint = Vector2.new(0.5, 0.5)
 	border.Position = UDim2.fromScale(0.5, 0.5)
-	border.Size = UDim2.new(1, 10, 1, 10)
+	border.Size = UDim2.new(1, 6, 1, 6)
 	border.Rotation = rotDeg
 	border.BackgroundTransparency = 1
 	border.ImageColor3 = resolvedBorder
@@ -1570,8 +1570,9 @@ function PilgrammedInkTheme.CreateStretchWobblySlotButton(
 	border.ZIndex = zIndex + 3
 	border.Parent = btn
 
-	local okFill = applyTextureToImage(fill, "HotbarSlotFill", nil)
-	local okBord = applyTextureToImage(border, "HotbarSlotBorder", nil)
+	-- Subtle hand-inked wobbly_border_9slice / wobbly_fill_9slice with ScaleType.Stretch (balanced Pilgrammed slot wobble)
+	local okFill = applyTextureToImage(fill, "WobblyFill", nil)
+	local okBord = applyTextureToImage(border, "WobblyBorder", nil)
 	if okFill and okBord then
 		fill.ScaleType = Enum.ScaleType.Stretch
 		border.ScaleType = Enum.ScaleType.Stretch
@@ -1608,7 +1609,7 @@ function PilgrammedInkTheme.CreateSketchBarFrame(
 	bg.Name = "SketchBarBg"
 	bg.AnchorPoint = Vector2.new(0.5, 0.5)
 	bg.Position = UDim2.fromScale(0.5, 0.5)
-	bg.Size = UDim2.new(1, 8, 1, 8)
+	bg.Size = UDim2.new(1, 6, 1, 6)
 	bg.Rotation = rot
 	bg.BackgroundTransparency = 1
 	bg.ImageColor3 = bgColor or Color3.fromRGB(14, 12, 18)
@@ -1621,7 +1622,7 @@ function PilgrammedInkTheme.CreateSketchBarFrame(
 	rim.Name = "SketchBarFrame"
 	rim.AnchorPoint = Vector2.new(0.5, 0.5)
 	rim.Position = UDim2.fromScale(0.5, 0.5)
-	rim.Size = UDim2.new(1, 8, 1, 8)
+	rim.Size = UDim2.new(1, 6, 1, 6)
 	rim.Rotation = rot
 	rim.BackgroundTransparency = 1
 	rim.ImageColor3 = borderColor or PilgrammedInkTheme.COLORS.InkWhite

@@ -133,7 +133,7 @@ local function buildPilgrammedBar(
 	outer.Active = false
 	outer.Parent = parent
 
-	-- Authentic Pilgrammed hand-sketched ink bar frame (ScaleType.Stretch — zero straight UIStroke lines!)
+	-- Neat straight Pilgrammed hand-inked bar frame (thin organic brush border, zero exaggerated wave!)
 	InkTheme.CreateSketchBarFrame(
 		outer,
 		1,
@@ -147,8 +147,8 @@ local function buildPilgrammedBar(
 
 	local track = Instance.new("Frame")
 	track.Name = "Track"
-	track.Position = UDim2.fromOffset(4, 3)
-	track.Size = UDim2.new(1, -8, 1, -6)
+	track.Position = UDim2.fromOffset(2, 2)
+	track.Size = UDim2.new(1, -4, 1, -4)
 	track.BackgroundTransparency = 1
 	track.BorderSizePixel = 0
 	track.ClipsDescendants = true
