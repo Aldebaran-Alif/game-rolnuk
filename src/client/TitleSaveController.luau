@@ -15,6 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 local FONT_BOLD = InkTheme.FONT_BOLD
@@ -768,12 +769,16 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 
 	local function selectMenuIndex(idx: number)
 		local clamped = ((idx - 1) % #MENU_SPECS) + 1
+		if clamped ~= selectedIndex then
+			SfxController.PlayUI("UIHover")
+		end
 		selectedIndex = clamped
 		local spec = MENU_SPECS[clamped]
 		subtitleTag.Text = spec.subtitle
 	end
 
 	local function activateMenuId(id: MenuId)
+		SfxController.PlayUI("UIClick")
 		if id == "Play" then
 			playSelectedSlot()
 		elseif id == "Files" then
@@ -1347,12 +1352,25 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 
 	local closeSettingsBtn = makeCloseCircle(settingsWin, 22)
 
-	local toggleList = Instance.new("Frame")
+	local toggleList = Instance.new("ScrollingFrame")
+	toggleList.Name = "SettingsList"
 	toggleList.Position = UDim2.fromOffset(16, 52)
 	toggleList.Size = UDim2.new(1, -32, 0, 380)
 	toggleList.BackgroundTransparency = 1
+	toggleList.BorderSizePixel = 0
+	toggleList.ScrollBarThickness = 5
+	toggleList.ScrollBarImageColor3 = InkTheme.COLORS.InkWhite
+	toggleList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	toggleList.CanvasSize = UDim2.new(0, 0, 0, 0)
+	toggleList.ClipsDescendants = true
 	toggleList.ZIndex = 22
 	toggleList.Parent = settingsWin
+
+	local tPad = Instance.new("UIPadding")
+	tPad.PaddingRight = UDim.new(0, 8)
+	tPad.PaddingTop = UDim.new(0, 2)
+	tPad.PaddingBottom = UDim.new(0, 4)
+	tPad.Parent = toggleList
 
 	local tLayout = Instance.new("UIListLayout")
 	tLayout.Padding = UDim.new(0, 8)
@@ -1418,6 +1436,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 
 		local k = spec.key
 		tb.Activated:Connect(function()
+			SfxController.PlayUI("UIClick")
 			local nextVal = not (currentSettings[k] == true)
 			currentSettings[k] = nextVal
 			refreshToggleButtons()
@@ -1531,12 +1550,15 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	end
 
 	minusScaleBtn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
 		applyHudScale(currentHudScale - HUD_SCALE_STEP, true)
 	end)
 	plusScaleBtn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
 		applyHudScale(currentHudScale + HUD_SCALE_STEP, true)
 	end)
 	resetScaleBtn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
 		applyHudScale(1.0, true)
 	end)
 	refreshHudScaleUi()
@@ -1685,12 +1707,23 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 
 		minusBtn.Activated:Connect(function()
 			applyVolume(curVol - AUDIO_VOL_STEP, true)
+			if volSettingKey == "sfxVolume" then
+				SfxController.Play("SwordSwing", nil, { isLocal = true, volumeMult = 0.72 })
+			else
+				SfxController.PlayUI("UIClick")
+			end
 		end)
 		plusBtn.Activated:Connect(function()
 			applyVolume(curVol + AUDIO_VOL_STEP, true)
+			if volSettingKey == "sfxVolume" then
+				SfxController.Play("SwordSwing", nil, { isLocal = true, volumeMult = 0.72 })
+			else
+				SfxController.PlayUI("UIClick")
+			end
 		end)
 		muteBtn.Activated:Connect(function()
 			applyMuted(not curMuted, true)
+			SfxController.PlayUI("UIClick")
 		end)
 		refreshRowUi()
 
@@ -1721,6 +1754,28 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		"SettingAmbienceMuted",
 		0.75,
 		Color3.fromRGB(132, 226, 166)
+	)
+	local sfxAudioUi = buildAudioVolumeRow(
+		"Audio_sfxVolume",
+		#toggleSpecs + 4,
+		"Combat SFX Volume",
+		"sfxVolume",
+		"sfxMuted",
+		"SettingSfxVolume",
+		"SettingSfxMuted",
+		0.85,
+		Color3.fromRGB(246, 174, 86)
+	)
+	local uiAudioUi = buildAudioVolumeRow(
+		"Audio_uiVolume",
+		#toggleSpecs + 5,
+		"UI SFX Volume",
+		"uiVolume",
+		"uiMuted",
+		"SettingUiVolume",
+		"SettingUiMuted",
+		0.80,
+		Color3.fromRGB(196, 168, 252)
 	)
 
 	local modalSaveBtn = Instance.new("TextButton")
@@ -1754,9 +1809,17 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	controlsRef.Parent = settingsWin
 
 	setSettingsOpen = function(open: boolean)
+		local wasOpen = settingsOpen
 		settingsOpen = open
 		settingsOverlay.Visible = open
 		LocalPlayer:SetAttribute("MenuModalOpen", open)
+		if wasOpen ~= open then
+			if open then
+				SfxController.PlayUI("MenuOpen")
+			else
+				SfxController.PlayUI("MenuClose")
+			end
+		end
 	end
 
 	toggleSettingsImpl = function()
@@ -1784,6 +1847,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		end
 	end)
 	modalSaveBtn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
 		saveSlotAction:FireServer("SaveNow")
 		if showToast then
 			showToast("Saving progress...", Color3.fromRGB(166, 224, 255))
@@ -2007,6 +2071,10 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 						musicAudioUi.applyMuted(v, false)
 					elseif k == "ambienceMuted" and typeof(v) == "boolean" then
 						ambienceAudioUi.applyMuted(v, false)
+					elseif k == "sfxMuted" and typeof(v) == "boolean" then
+						sfxAudioUi.applyMuted(v, false)
+					elseif k == "uiMuted" and typeof(v) == "boolean" then
+						uiAudioUi.applyMuted(v, false)
 					elseif typeof(v) == "boolean" then
 						currentSettings[k] = v
 					elseif k == "hudScale" and typeof(v) == "number" then
@@ -2015,6 +2083,10 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 						musicAudioUi.applyVolume(v, false)
 					elseif k == "ambienceVolume" and typeof(v) == "number" then
 						ambienceAudioUi.applyVolume(v, false)
+					elseif k == "sfxVolume" and typeof(v) == "number" then
+						sfxAudioUi.applyVolume(v, false)
+					elseif k == "uiVolume" and typeof(v) == "number" then
+						uiAudioUi.applyVolume(v, false)
 					end
 				end
 				refreshToggleButtons()
@@ -2057,6 +2129,10 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 						musicAudioUi.applyMuted(v, false)
 					elseif k == "ambienceMuted" and typeof(v) == "boolean" then
 						ambienceAudioUi.applyMuted(v, false)
+					elseif k == "sfxMuted" and typeof(v) == "boolean" then
+						sfxAudioUi.applyMuted(v, false)
+					elseif k == "uiMuted" and typeof(v) == "boolean" then
+						uiAudioUi.applyMuted(v, false)
 					elseif typeof(v) == "boolean" then
 						currentSettings[k] = v
 					elseif k == "hudScale" and typeof(v) == "number" then
@@ -2065,6 +2141,10 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 						musicAudioUi.applyVolume(v, false)
 					elseif k == "ambienceVolume" and typeof(v) == "number" then
 						ambienceAudioUi.applyVolume(v, false)
+					elseif k == "sfxVolume" and typeof(v) == "number" then
+						sfxAudioUi.applyVolume(v, false)
+					elseif k == "uiVolume" and typeof(v) == "number" then
+						uiAudioUi.applyVolume(v, false)
 					end
 				end
 				refreshToggleButtons()

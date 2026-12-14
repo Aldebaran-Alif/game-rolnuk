@@ -10,6 +10,8 @@ local AssetService = game:GetService("AssetService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
+
 local SERIF_FAMILY = Font.fromEnum(Enum.Font.Bodoni).Family
 
 local PilgrammedInkTheme = {}
@@ -984,6 +986,13 @@ function PilgrammedInkTheme.CreateWobblyCardButton(
 	sc.Scale = 1
 	sc.Parent = btn
 
+	btn.MouseEnter:Connect(function()
+		SfxController.PlayUI("UIHover")
+	end)
+	btn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
+	end)
+
 	return btn, fill, border, sc
 end
 
@@ -1304,9 +1313,13 @@ function PilgrammedInkTheme.CreateSketchCloseButton(parent: Instance, pos: UDim2
 	local popIn = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	local popOut = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	btn.MouseEnter:Connect(function()
+		SfxController.PlayUI("UIHover")
 		if not GuiService.ReducedMotionEnabled then
 			TweenService:Create(sc, popIn, { Scale = 1.12 }):Play()
 		end
+	end)
+	btn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
 	end)
 	btn.MouseLeave:Connect(function()
 		if not GuiService.ReducedMotionEnabled then
@@ -1569,6 +1582,13 @@ function PilgrammedInkTheme.CreateStretchWobblySlotButton(
 	local sc = Instance.new("UIScale")
 	sc.Scale = 1
 	sc.Parent = btn
+
+	btn.MouseEnter:Connect(function()
+		SfxController.PlayUI("UIHover")
+	end)
+	btn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
+	end)
 
 	return btn, fill, border, sc
 end

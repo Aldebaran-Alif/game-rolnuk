@@ -33,6 +33,7 @@ local TitleSaveController = require(script:WaitForChild("TitleSaveController"))
 local WorldAmbientVFX = require(script:WaitForChild("WorldAmbientVFX"))
 local WorldTravelController = require(script:WaitForChild("WorldTravelController"))
 local ZoneAudioController = require(script:WaitForChild("ZoneAudioController"))
+local SfxController = require(script:WaitForChild("SfxController"))
 local CombatClient = require(script:WaitForChild("CombatClient"))
 local EnemyClient = require(script:WaitForChild("EnemyClient"))
 
@@ -50,6 +51,7 @@ PilgrammedCustomizerController.Start(PilgrammedStatusHud.ShowToast, function()
 end)
 PilgrammedMenusController.Start(PilgrammedStatusHud.ShowToast)
 ZoneAudioController.Start()
+SfxController.Start()
 WorldTravelController.Start(PilgrammedStatusHud.ShowToast)
 WorldAmbientVFX.Start()
 QuestHudController.Start()
@@ -653,12 +655,15 @@ local function setupCharacterAnims(player: Player, character: Model)
 		if clipName == "Roll" then
 			entry.tracks.Roll:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DashLeft" then
 			entry.tracks.DashLeft:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DashRight" then
 			entry.tracks.DashRight:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DoubleJump" then
 			entry.tracks.DoubleJump:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayDoubleJump(character, root, false)
@@ -962,6 +967,7 @@ local function performGroundRoll(hum: Humanoid, root: BasePart)
 		char:SetAttribute("LocalRolling", true)
 		PilgrammedVFX.PlayRollDash(char, root, moveDir, true)
 	end
+	SfxController.Play("DashWhoosh", nil, { isLocal = true })
 	movementEvent:FireServer("RollDash", clipName)
 
 	task.delay(MovementConfig.DashDuration, function()
@@ -1035,6 +1041,7 @@ local function performAirDive(hum: Humanoid, root: BasePart)
 		char:SetAttribute("LocalDiving", true)
 		PilgrammedVFX.StartDive(char, root, moveDir, true)
 	end
+	SfxController.Play("DashWhoosh", nil, { isLocal = true, pitchMult = 1.08 })
 	movementEvent:FireServer("Dive")
 end
 

@@ -17,6 +17,7 @@ local ShopCatalog = require(Shared:WaitForChild("ShopCatalog"))
 local SkillCatalog = require(Shared:WaitForChild("SkillCatalog"))
 local StatFormula = require(Shared:WaitForChild("StatFormula"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 local FONT_BOLD = InkTheme.FONT_BOLD
@@ -247,10 +248,18 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 	}
 
 	local function setMenu(mode: ActiveMenu)
+		local prevMode = activeMenu
 		activeMenu = mode
 		local open = (mode ~= "None")
 		backdrop.Visible = open
 		LocalPlayer:SetAttribute("MenuModalOpen", open)
+		if prevMode ~= mode then
+			if open then
+				SfxController.PlayUI("MenuOpen")
+			elseif prevMode ~= "None" then
+				SfxController.PlayUI("MenuClose")
+			end
+		end
 	end
 
 	local function hasWeapon(wid: string): boolean

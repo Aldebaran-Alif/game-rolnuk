@@ -72,8 +72,12 @@ export type PlayerSettings = {
 	hudScale: number,
 	musicVolume: number,
 	ambienceVolume: number,
+	sfxVolume: number,
+	uiVolume: number,
 	musicMuted: boolean,
 	ambienceMuted: boolean,
+	sfxMuted: boolean,
+	uiMuted: boolean,
 }
 
 export type PlayerDoc = {
@@ -130,8 +134,12 @@ local function newDefaultSettings(): PlayerSettings
 		hudScale = 1.0,
 		musicVolume = 0.70,
 		ambienceVolume = 0.75,
+		sfxVolume = 0.85,
+		uiVolume = 0.80,
 		musicMuted = false,
 		ambienceMuted = false,
+		sfxMuted = false,
+		uiMuted = false,
 	}
 end
 
@@ -272,8 +280,20 @@ local function reconcileDoc(raw: any): PlayerDoc
 		else
 			st.ambienceVolume = math.clamp(math.floor(st.ambienceVolume * 20 + 0.5) / 20, 0, 1)
 		end
+		if type(st.sfxVolume) ~= "number" or st.sfxVolume ~= st.sfxVolume or math.abs(st.sfxVolume) == math.huge then
+			st.sfxVolume = 0.85
+		else
+			st.sfxVolume = math.clamp(math.floor(st.sfxVolume * 20 + 0.5) / 20, 0, 1)
+		end
+		if type(st.uiVolume) ~= "number" or st.uiVolume ~= st.uiVolume or math.abs(st.uiVolume) == math.huge then
+			st.uiVolume = 0.80
+		else
+			st.uiVolume = math.clamp(math.floor(st.uiVolume * 20 + 0.5) / 20, 0, 1)
+		end
 		if type(st.musicMuted) ~= "boolean" then st.musicMuted = false end
 		if type(st.ambienceMuted) ~= "boolean" then st.ambienceMuted = false end
+		if type(st.sfxMuted) ~= "boolean" then st.sfxMuted = false end
+		if type(st.uiMuted) ~= "boolean" then st.uiMuted = false end
 	end
 	if type(raw.Slots) ~= "table" then
 		raw.Slots = {}
@@ -566,8 +586,12 @@ local function activateSlot(player: Player, sess: LoadedSession, slotId: string)
 	player:SetAttribute("SettingHudScale", sess.doc.Settings.hudScale)
 	player:SetAttribute("SettingMusicVolume", sess.doc.Settings.musicVolume)
 	player:SetAttribute("SettingAmbienceVolume", sess.doc.Settings.ambienceVolume)
+	player:SetAttribute("SettingSfxVolume", sess.doc.Settings.sfxVolume)
+	player:SetAttribute("SettingUiVolume", sess.doc.Settings.uiVolume)
 	player:SetAttribute("SettingMusicMuted", sess.doc.Settings.musicMuted)
 	player:SetAttribute("SettingAmbienceMuted", sess.doc.Settings.ambienceMuted)
+	player:SetAttribute("SettingSfxMuted", sess.doc.Settings.sfxMuted)
+	player:SetAttribute("SettingUiMuted", sess.doc.Settings.uiMuted)
 
 	for _, fn in slotActivatedHandlers do
 		fn(player, slot, slotId)
@@ -702,7 +726,7 @@ function PlayerDataService.Start()
 			sess.dirty = true
 			PlayerDataService.PushProfileState(player)
 			return
-		elseif key == "musicVolume" or key == "ambienceVolume" then
+		elseif key == "musicVolume" or key == "ambienceVolume" or key == "sfxVolume" or key == "uiVolume" then
 			if typeof(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
 				return
 			end
@@ -710,9 +734,15 @@ function PlayerDataService.Start()
 			if key == "musicVolume" then
 				sess.doc.Settings.musicVolume = snapped
 				player:SetAttribute("SettingMusicVolume", snapped)
-			else
+			elseif key == "ambienceVolume" then
 				sess.doc.Settings.ambienceVolume = snapped
 				player:SetAttribute("SettingAmbienceVolume", snapped)
+			elseif key == "sfxVolume" then
+				sess.doc.Settings.sfxVolume = snapped
+				player:SetAttribute("SettingSfxVolume", snapped)
+			else
+				sess.doc.Settings.uiVolume = snapped
+				player:SetAttribute("SettingUiVolume", snapped)
 			end
 			sess.dirty = true
 			PlayerDataService.PushProfileState(player)
@@ -739,6 +769,12 @@ function PlayerDataService.Start()
 		elseif key == "ambienceMuted" then
 			sess.doc.Settings.ambienceMuted = value
 			player:SetAttribute("SettingAmbienceMuted", value)
+		elseif key == "sfxMuted" then
+			sess.doc.Settings.sfxMuted = value
+			player:SetAttribute("SettingSfxMuted", value)
+		elseif key == "uiMuted" then
+			sess.doc.Settings.uiMuted = value
+			player:SetAttribute("SettingUiMuted", value)
 		else
 			return
 		end

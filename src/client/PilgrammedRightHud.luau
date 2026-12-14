@@ -28,6 +28,7 @@ local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local PilgrammedBagController = require(script.Parent:WaitForChild("PilgrammedBagController"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -1522,6 +1523,7 @@ function PilgrammedRightHud.Start(
 	end
 
 	local function setActiveModal(nextModal: ActiveModal)
+		local prevModal = activeModal
 		if nextModal ~= "None" then
 			PilgrammedBagController.CloseAll()
 		end
@@ -1531,6 +1533,13 @@ function PilgrammedRightHud.Start(
 		mainWin.Visible = (nextModal == "Map" or nextModal == "Book" or nextModal == "Backpack")
 		helpWin.Visible = (nextModal == "Help")
 		LocalPlayer:SetAttribute("MenuModalOpen", isOpen)
+		if prevModal ~= nextModal then
+			if isOpen then
+				SfxController.PlayUI("MenuOpen")
+			elseif prevModal ~= "None" then
+				SfxController.PlayUI("MenuClose")
+			end
+		end
 		if isOpen then
 			renderActiveModal()
 		end
@@ -1633,6 +1642,7 @@ function PilgrammedRightHud.Start(
 		tipLbl.Parent = tip
 
 		btn.MouseEnter:Connect(function()
+			SfxController.PlayUI("UIHover")
 			tip.Visible = true
 			if GuiService.ReducedMotionEnabled then
 				hoverHalo.BackgroundTransparency = 0.72
@@ -1656,6 +1666,7 @@ function PilgrammedRightHud.Start(
 			if LocalPlayer:GetAttribute("ActiveSaveSlot") == nil then
 				return
 			end
+			SfxController.PlayUI("UIClick")
 			if specId == "Settings" then
 				if activeModal ~= "None" then
 					setActiveModal("None")

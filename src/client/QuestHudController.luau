@@ -18,6 +18,7 @@ local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local ElderTonCutsceneController = require(script.Parent:WaitForChild("ElderTonCutsceneController"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 local PILGRAMMED_FONT = InkTheme.FONT_BOLD
@@ -404,6 +405,13 @@ function QuestHudController.Start()
 		bannerPlaying = true
 
 		local accentCol, ornamentCol = getBannerAccent(nextItem)
+		if nextItem.kind == "Completed" then
+			SfxController.PlayUI("QuestCompleted")
+		elseif nextItem.kind == "Started" then
+			SfxController.PlayUI("QuestStarted")
+		else
+			SfxController.PlayUI("QuestUpdated")
+		end
 		qBannerHeader.Text = nextItem.header
 		qBannerHeader.TextColor3 = accentCol
 		qBannerTitle.Text = nextItem.title

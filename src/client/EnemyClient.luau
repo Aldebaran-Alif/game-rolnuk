@@ -23,6 +23,7 @@ local CombatClient = require(script.Parent:WaitForChild("CombatClient"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 local PilgrammedStatusHud = require(script.Parent:WaitForChild("PilgrammedStatusHud"))
 local PilgrammedVFX = require(script.Parent:WaitForChild("PilgrammedVFX"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -538,6 +539,10 @@ local function trackEnemy(model: Instance)
 		end
 	end))
 
+	table.insert(st.conns, hum.Died:Connect(function()
+		SfxController.Play("EnemyDeath", root)
+	end))
+
 	table.insert(st.conns, model.Destroying:Connect(function()
 		cleanupEnemy(model)
 	end))
@@ -580,6 +585,7 @@ function EnemyClient.Start()
 
 		if kind == "Dodge" then
 			PilgrammedVFX.PlayDodgeFlash(targetModel, root, isLocal)
+			SfxController.Play("DashWhoosh", root, { isLocal = isLocal, pitchMult = 1.18, volumeMult = 0.85 })
 			spawnPopup(root, "DODGE!", Color3.fromRGB(160, 244, 255), 22, 2.6, 0.72)
 		elseif kind == "LowMana" then
 			if isLocal then
@@ -588,6 +594,7 @@ function EnemyClient.Start()
 		elseif kind == "Parry" then
 			CombatClient.PlayParrySuccess(targetModel)
 			PilgrammedVFX.PlayParryFlash(root, isLocal)
+			SfxController.Play("ParryClang", root, { isLocal = isLocal })
 			spawnPopup(root, "PARRY!", Color3.fromRGB(255, 228, 92), 25, 3.0, 0.85)
 			if isLocal then
 				triggerHeavyCameraShake(0.45, 0.16)
@@ -595,6 +602,7 @@ function EnemyClient.Start()
 		elseif kind == "SlimeSlam" then
 			local rad = if typeof(amount) == "number" then math.max(5, amount / 10) else 10.5
 			PilgrammedVFX.PlaySlimeSlamImpact(root.Position, rad)
+			SfxController.Play("SlimeSlam", root)
 			local myChar = LocalPlayer.Character
 			local myHrp = if myChar then myChar:FindFirstChild("HumanoidRootPart") else nil
 			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - root.Position).Magnitude <= 26 then
@@ -603,6 +611,7 @@ function EnemyClient.Start()
 		elseif kind == "Stagger" then
 			local headInst = targetModel:FindFirstChild("Head")
 			local dur = if typeof(amount) == "number" then math.max(0.8, amount / 10) else 2.2
+			SfxController.Play("EnemyStagger", root, { isLocal = (sourceModel == LocalPlayer.Character) })
 			if headInst and headInst:IsA("BasePart") then
 				PilgrammedVFX.PlayStaggerStars(headInst, dur)
 				spawnPopup(headInst, "STAGGERED!", Color3.fromRGB(255, 214, 72), 21, 2.5, 0.95)
@@ -623,6 +632,7 @@ function EnemyClient.Start()
 		elseif kind == "Block" then
 			local dmg = if typeof(amount) == "number" then math.floor(amount + 0.5) else 0
 			PilgrammedVFX.PlayBlockSparks(root.Position + Vector3.new(0, 0.4, 0), false)
+			SfxController.Play("BlockClank", root, { isLocal = isLocal or (sourceModel == LocalPlayer.Character) })
 			spawnPopup(root, "BLOCKED -" .. tostring(dmg), Color3.fromRGB(166, 216, 255), 18, 2.0, 0.65)
 			if isLocal and typeof(kbDir) == "Vector3" and typeof(kbPower) == "number" and kbPower > 0 then
 				local flat = Vector3.new(kbDir.X, 0, kbDir.Z)
@@ -634,6 +644,7 @@ function EnemyClient.Start()
 			local dmg = if typeof(amount) == "number" then math.floor(amount + 0.5) else 0
 			CombatClient.OnGuardBroken(targetModel)
 			PilgrammedVFX.PlayBlockSparks(root.Position + Vector3.new(0, 0.4, 0), true)
+			SfxController.Play("GuardBreak", root, { isLocal = isLocal or (sourceModel == LocalPlayer.Character) })
 			spawnPopup(root, "GUARD BREAK! -" .. tostring(dmg), Color3.fromRGB(255, 138, 56), 22, 2.8, 0.85)
 			playPlayerHeavyHitAnim(targetModel)
 			if isLocal then
@@ -649,6 +660,25 @@ function EnemyClient.Start()
 			local dmg = if typeof(amount) == "number" then math.floor(amount + 0.5) else 0
 			PilgrammedVFX.PlayHitSparks(root.Position, isLocal or heavy)
 			local dealtByLocal = (sourceModel == LocalPlayer.Character) and (not isLocal)
+			if isLocal then
+				SfxController.Play("PlayerHurt", nil, { isLocal = true, volumeMult = if heavy then 1.18 else 1.0 })
+			elseif dealtByLocal then
+				local wasPredicted = SfxController.ConsumePredictedHit(targetModel)
+				if critKind == "Crit" or critKind == "SuperCrit" then
+					SfxController.Play("HitCrit", nil, {
+						isLocal = true,
+						pitchMult = if critKind == "SuperCrit" then 1.08 else 1.0,
+					})
+				elseif not wasPredicted then
+					SfxController.Play("HitNormal", nil, {
+						isLocal = true,
+						volumeMult = if heavy then 1.15 else 1.0,
+						pitchMult = if heavy then 0.92 else 1.0,
+					})
+				end
+			else
+				SfxController.Play("HitNormal", root)
+			end
 			if dealtByLocal and dmg > 0 then
 				PilgrammedStatusHud.RecordDamage(dmg)
 			end

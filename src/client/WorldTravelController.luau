@@ -16,6 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 local ZoneAudioController = require(script.Parent:WaitForChild("ZoneAudioController"))
 
 local LocalPlayer = Players.LocalPlayer
@@ -210,7 +211,10 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 
 	local mClose = InkTheme.CreateSketchCloseButton(mirrorModal, UDim2.new(1, -8, 0, 10), 42, 16)
 	mClose.Activated:Connect(function()
-		mirrorModal.Visible = false
+		if mirrorModal.Visible then
+			mirrorModal.Visible = false
+			SfxController.PlayUI("MenuClose")
+		end
 	end)
 
 	local mList = Instance.new("ScrollingFrame")
@@ -331,6 +335,9 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 			end
 		end
 
+		if not mirrorModal.Visible then
+			SfxController.PlayUI("MenuOpen")
+		end
 		mirrorModal.Visible = true
 	end
 

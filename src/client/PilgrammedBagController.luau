@@ -31,6 +31,7 @@ local StatFormula = require(Shared:WaitForChild("StatFormula"))
 local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -1745,6 +1746,7 @@ function PilgrammedBagController.Start(
 
 	-- ================================================================ 5. View Management & Single-Modal Sync
 	local function setActiveView(nextView: ActiveView)
+		local prevView = activeView
 		if nextView ~= "None" and closeExternalModalsCb then
 			closeExternalModalsCb()
 		end
@@ -1753,6 +1755,13 @@ function PilgrammedBagController.Start(
 		backdrop.Visible = isOpen
 		bagWin.Visible = (nextView == "MaterialsBag")
 		wepWin.Visible = (nextView == "WeaponBackpack")
+		if prevView ~= nextView then
+			if isOpen then
+				SfxController.PlayUI("MenuOpen")
+			elseif prevView ~= "None" then
+				SfxController.PlayUI("MenuClose")
+			end
+		end
 		if not isOpen then
 			hideTooltip()
 		end

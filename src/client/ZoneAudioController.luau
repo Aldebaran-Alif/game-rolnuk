@@ -50,6 +50,8 @@ local musicBus: SoundGroup? = nil
 local ambienceBus: SoundGroup? = nil
 local musicPair: DeckPair? = nil
 local ambiencePair: DeckPair? = nil
+local musicDuckMult = 1.0
+local musicDuckToken = 0
 
 local activeFades: { [Sound]: FadeJob } = {}
 local fadeConn: RBXScriptConnection? = nil
@@ -70,11 +72,27 @@ local function syncBusVolumes()
 	local aMuted = LocalPlayer:GetAttribute("SettingAmbienceMuted") == true
 
 	if musicBus then
-		musicBus.Volume = computeBusGain(mSlider, mMuted)
+		musicBus.Volume = computeBusGain(mSlider, mMuted) * musicDuckMult
 	end
 	if ambienceBus then
 		ambienceBus.Volume = computeBusGain(aSlider, aMuted)
 	end
+end
+
+function ZoneAudioController.DuckMusic(mult: number, durationSec: number)
+	if not musicBus then
+		return
+	end
+	musicDuckToken += 1
+	local myTok = musicDuckToken
+	musicDuckMult = math.clamp(mult, 0.25, 1.0)
+	syncBusVolumes()
+	task.delay(math.clamp(durationSec, 0.1, 1.0), function()
+		if musicDuckToken == myTok then
+			musicDuckMult = 1.0
+			syncBusVolumes()
+		end
+	end)
 end
 
 local function ensureFadeLoop()
