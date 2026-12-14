@@ -79,11 +79,11 @@ SfxConfig.Defs = {
 		priority = 4,
 		layers = {
 			{
-				ids = { "rbxassetid://9118602142" }, -- Crisp metallic blade-ready glint
-				volume = 0.34,
-				pitchMin = 1.44,
-				pitchMax = 1.48,
-				source = "Creator Store, Roblox-licensed, ProSoundEffects - Rock Hit Metal 4",
+				ids = { "rbxassetid://93659563963083" }, -- User Custom Heavy Attack SFX (0.53s)
+				volume = 0.72,
+				pitchMin = 0.98,
+				pitchMax = 1.03,
+				source = "User Custom - Heavy Attack SFX (93659563963083)",
 			},
 		},
 	},
