@@ -503,7 +503,7 @@ local function buildWaterfall(parent: Instance)
 	m.Name = "PrairieWaterfall"
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	makePart(m, "FallsCliffBack", Vector3.new(34, 26, 20), CFrame.new(45, 11, -112), CLIFF_ROCK, Enum.Material.Rock)
+	makePart(m, "FallsCliffBack", Vector3.new(33.2, 25.4, 20), CFrame.new(45, 10.7, -112), CLIFF_ROCK, Enum.Material.Rock)
 	makePart(m, "FallsCliffL", Vector3.new(10, 22, 14), CFrame.new(32, 9, -98), CLIFF_DARK, Enum.Material.Rock)
 	makePart(m, "FallsCliffR", Vector3.new(10, 22, 14), CFrame.new(58, 9, -98), CLIFF_DARK, Enum.Material.Rock)
 	makePart(m, "FallsGrassTop", Vector3.new(36, 1.6, 22), CFrame.new(45, 24.8, -112), GRASS_HIGH, Enum.Material.Grass)
@@ -1013,13 +1013,13 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	seaWest.Transparency = 0.06
 	local seaEast = makePart(terrainFolder, "CoastalSea_FarEast", Vector3.new(1472, 2, 1476), CFrame.new(1864, -1.35, -1262), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
 	seaEast.Transparency = 0.06
-	local seaNorth = makePart(terrainFolder, "CoastalSea_FarNorth", Vector3.new(824, 2, 1012), CFrame.new(740, -1.35, -1494), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
+	local seaNorth = makePart(terrainFolder, "CoastalSea_FarNorth", Vector3.new(776, 2, 1012), CFrame.new(740, -1.35, -1494), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
 	seaNorth.Transparency = 0.06
 	local river = makePart(terrainFolder, "RiverWater", Vector3.new(26, 2.0, 232), CFrame.new(45, -1.3, 12), WATER_RIVER, Enum.Material.SmoothPlastic, true, false)
 	river.Transparency = 0.06
 
 	-- ---------------------------------------------------------------- 2. COLD TRAIL — Snowy Cliff Overlook fused to Dead Man's Grotto!
-	buildSteppedPlateau(terrainFolder, "WestValleyBase", -196, -94, -245, 220, -2, 4.0, GRASS_LOW)
+	buildSteppedPlateau(terrainFolder, "WestValleyBase", -196, -98, -245, 220, -2, 4.0, GRASS_LOW)
 	-- Snowy high-cliff balcony right outside Dead Man's Grotto exit (Y = 29.0 -> climbs North to The Mountain & drops South to Village!)
 	buildSteppedPlateau(terrainFolder, "CaveHighCliffBalcony", -202, -164, -38, 36, 4.0, 29.0, COLD_SNOW, CLIFF_DARK, Enum.Material.Slate, Enum.Material.Snow)
 	-- Mid-Cliff Snowy Switchback Terrace (Y = 19.0) descending cleanly into grassy foothills (Y = 9 -> 4)!
@@ -1029,7 +1029,7 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	buildSteppedPlateau(terrainFolder, "WestMidTier", -150, -122, -62, 66, 4.0, 9.0, GRASS_MID)
 	buildSlopeRamp(terrainFolder, "WestRamp2to1", -122, -102, -22, 22, 4.0, 9.0, "-X", GRASS_LOW, Enum.Material.Grass)
 
-	buildSteppedPlateau(terrainFolder, "WestNorthMeadow", -192, -92, -245, -84, 4.0, 10.0, GRASS_MID)
+	buildSteppedPlateau(terrainFolder, "WestNorthMeadow", -192, -94.2, -245, -84, 4.0, 10.0, GRASS_MID)
 	buildSlopeRamp(terrainFolder, "WestNorthRampS", -144, -112, -84, -62, 4.0, 10.0, "-Z", GRASS_MID, Enum.Material.Grass)
 	buildSteppedPlateau(terrainFolder, "WestNorthKnoll", -176, -126, -236, -172, 10.0, 14.0, GRASS_HIGH)
 	buildSlopeRamp(terrainFolder, "WestNorthKnollRamp", -158, -134, -172, -156, 10.0, 14.0, "-Z", GRASS_HIGH, Enum.Material.Grass)
@@ -1045,9 +1045,9 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	-- Cold Trail frosted slate path leading from Dead Man's Grotto exit through the snowy cliff arch down to the switchback!
 	local FROST_TRAIL = Color3.fromRGB(118, 134, 146)
 	makePart(terrainFolder, "Road_WestCliffBalcony", Vector3.new(26, 0.22, 14), CFrame.new(-181, 29.06, 3), FROST_TRAIL, Enum.Material.Slate, false)
-	makePart(terrainFolder, "Road_WestCliffTurn", Vector3.new(14, 0.22, 30), CFrame.new(-174, 29.06, 21), FROST_TRAIL, Enum.Material.Slate, false)
+	makePart(terrainFolder, "Road_WestCliffTurn", Vector3.new(14, 0.22, 26), CFrame.new(-174, 29.06, 23), FROST_TRAIL, Enum.Material.Slate, false)
 	makePart(terrainFolder, "Road_WestMid", Vector3.new(28, 0.22, 58), CFrame.new(-136, 9.06, 24), DIRT_ROAD, Enum.Material.Ground, false)
-	buildSlopeRamp(terrainFolder, "Road_WestRamp2to1", -122, -102, -7, 7, 4.08, 9.08, "-X", DIRT_ROAD, Enum.Material.Ground)
+	buildSlopeRamp(terrainFolder, "Road_WestRamp2to1", -121.8, -102.2, -7, 7, 4.10, 9.10, "-X", DIRT_ROAD, Enum.Material.Ground)
 	makePart(terrainFolder, "Road_WestGateApproach", Vector3.new(16, 0.22, 14), CFrame.new(-98, 4.06, 0), DIRT_ROAD, Enum.Material.Ground, false)
 
 	-- Iconic Cold Trail Stone Cliff Archway spanning over the snowy switchback path (Photo 1!)

@@ -74,6 +74,7 @@ local ALLOWED_ACTIONS: { [string]: boolean } = {
 	WallClimbStart = true,
 	WallClimbEnd = true,
 	WallJump = true,
+	LongIdle = true,
 }
 
 local ALLOWED_ROLL_CLIPS: { [string]: boolean } = {
@@ -201,10 +202,16 @@ movementEvent.OnServerEvent:Connect(function(player: Player, action: unknown, pa
 	end
 
 	-- 4. Action handlers
-	if action == "Sprint" then
+	if action == "LongIdle" then
 		if typeof(payload) ~= "boolean" then
 			return
 		end
+		character:SetAttribute(MovementConfig.AttrLongIdleSitting, payload)
+	elseif action == "Sprint" then
+		if typeof(payload) ~= "boolean" then
+			return
+		end
+		character:SetAttribute(MovementConfig.AttrLongIdleSitting, false)
 		player:SetAttribute(MovementConfig.AttrSprinting, payload)
 		character:SetAttribute(MovementConfig.AttrSprinting, payload)
 		local bonusWalk = (player:GetAttribute("BonusWalkSpeed") :: number?) or 0
@@ -322,6 +329,7 @@ local function resetCharacterAttrs(player: Player, character: Model, state: Play
 	character:SetAttribute(MovementConfig.AttrSprinting, false)
 	character:SetAttribute(MovementConfig.AttrWallClimbing, false)
 	character:SetAttribute(MovementConfig.AttrDiving, false)
+	character:SetAttribute(MovementConfig.AttrLongIdleSitting, false)
 	character:SetAttribute(MovementConfig.AttrInvulnerableUntil, 0)
 	character:SetAttribute("MaxMana", (player:GetAttribute("MaxMana") :: number?) or 90)
 	character:SetAttribute("Mana", (player:GetAttribute("Mana") :: number?) or 90)

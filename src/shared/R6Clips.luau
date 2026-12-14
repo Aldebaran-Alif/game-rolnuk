@@ -15,6 +15,7 @@ local C0_ROT: { [string]: CFrame } = {
 	["Left Arm"] = R6_L,
 	["Right Leg"] = R6_R,
 	["Left Leg"] = R6_L,
+	Handle = CFrame.identity,
 }
 
 local CHILD_JOINTS = { "Head", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }
@@ -163,6 +164,7 @@ local function buildBakedSequence(
 		torsoPose.EasingDirection = Enum.PoseEasingDirection.InOut
 		torsoPose.Parent = rootPose
 
+		local rightArmPose: Pose? = nil
 		for _, childJoint in CHILD_JOINTS do
 			local vals = pose[childJoint] or { 0, 0, 0 }
 			local p = Instance.new("Pose")
@@ -172,6 +174,19 @@ local function buildBakedSequence(
 			p.EasingStyle = Enum.PoseEasingStyle.Linear
 			p.EasingDirection = Enum.PoseEasingDirection.InOut
 			p.Parent = torsoPose
+			if childJoint == "Right Arm" then
+				rightArmPose = p
+			end
+		end
+
+		if pose.Handle and rightArmPose then
+			local hp = Instance.new("Pose")
+			hp.Name = "Handle"
+			hp.Weight = 1
+			hp.CFrame = poseTransform("Handle", pose.Handle)
+			hp.EasingStyle = Enum.PoseEasingStyle.Linear
+			hp.EasingDirection = Enum.PoseEasingDirection.InOut
+			hp.Parent = rightArmPose
 		end
 	end
 
@@ -605,6 +620,113 @@ local function createHeavyHitClip(): KeyframeSequence
 	end)
 end
 
+-- ================================================================ 12. R6_SitPlantEnter (96 frames = 1.60s one-shot, Action)
+-- 60-second idle transition: flips weapon point-down -> drives blade firmly into the ground (frame 34)
+-- -> smoothly sits down onto the earth while keeping right hand resting on the planted hilt!
+local function createSitPlantEnterClip(): KeyframeSequence
+	local TOTAL = 96
+	local xs = { 0, 18, 34, 46, 76, 96 }
+	local tPitch = { -2.4, 4.0, -14.0, -12.0, -7.0, -6.0 }
+	local tYaw = { -4.5, -14.0, 8.0, 6.0, 2.0, 0.0 }
+	local tRoll = { 0.0, 4.0, -5.0, -4.0, -1.5, -1.0 }
+	local tPy = { -0.05, 0.02, -0.32, -0.52, -1.52, -1.52 }
+
+	local hPitch = { 2.4, -4.0, -14.0, -12.0, -5.0, -4.0 }
+	local hYaw = { 3.5, 8.0, -8.0, -6.0, -2.0, 0.0 }
+
+	local rArmX = { 10.0, 88.0, 56.0, 62.0, 74.0, 74.0 }
+	local rArmY = { 6.0, 8.0, 4.0, 4.0, 4.0, 4.0 }
+	local rArmZ = { 16.0, 18.0, 12.0, 11.0, 10.0, 10.0 }
+
+	local lArmX = { 8.0, 14.0, -10.0, 8.0, 34.0, 34.0 }
+	local lArmY = { -3.0, -6.0, -8.0, 4.0, 12.0, 12.0 }
+	local lArmZ = { -11.0, -16.0, -20.0, -18.0, -16.0, -16.0 }
+
+	local rLegX = { -3.5, -2.0, 12.0, 32.0, 78.0, 78.0 }
+	local rLegY = { 3.0, 2.0, -4.0, -12.0, -22.0, -22.0 }
+	local rLegZ = { 3.2, 4.0, 8.0, 14.0, 20.0, 20.0 }
+
+	local lLegX = { 4.5, 4.0, 14.0, 38.0, 84.0, 84.0 }
+	local lLegY = { 3.0, 2.0, 4.0, 10.0, 16.0, 16.0 }
+	local lLegZ = { -3.2, -4.0, -10.0, -16.0, -24.0, -24.0 }
+
+	-- Handle blade (-Z) flips from idle (+6) to straight-down planted (-84 world pitch) by frame 34
+	local hBlendX = { 0, 18, 34, 96 }
+	local hTargetWorldPitch = { 16, -54, -84, -84 }
+	local hYawKeys = { 32, 10, 0, 0 }
+	local hRollKeys = { -6, -3, 0, 0 }
+
+	return buildBakedSequence("R6_SitPlantEnter", false, Enum.AnimationPriority.Action, TOTAL, 1, function(f: number): FramePose
+		local tp = evalMonotoneScalar(xs, tPitch, f)
+		local ty = evalMonotoneScalar(xs, tYaw, f)
+		local tr = evalMonotoneScalar(xs, tRoll, f)
+		local py = evalMonotoneScalar(xs, tPy, f)
+
+		local rax = evalMonotoneScalar(xs, rArmX, f)
+		local ray = evalMonotoneScalar(xs, rArmY, f)
+		local raz = evalMonotoneScalar(xs, rArmZ, f)
+
+		local desiredBladePitch = evalMonotoneScalar(hBlendX, hTargetWorldPitch, f)
+		local handlePitch = desiredBladePitch - (tp + rax)
+		local handleYaw = evalMonotoneScalar(hBlendX, hYawKeys, f)
+		local handleRoll = evalMonotoneScalar(hBlendX, hRollKeys, f)
+
+		return {
+			Torso = { tp, ty, tr, 0, py, 0 },
+			Head = { evalMonotoneScalar(xs, hPitch, f), evalMonotoneScalar(xs, hYaw, f), -tr * 0.5 },
+			["Right Arm"] = { rax, ray, raz },
+			["Left Arm"] = {
+				evalMonotoneScalar(xs, lArmX, f),
+				evalMonotoneScalar(xs, lArmY, f),
+				evalMonotoneScalar(xs, lArmZ, f),
+			},
+			["Right Leg"] = {
+				evalMonotoneScalar(xs, rLegX, f),
+				evalMonotoneScalar(xs, rLegY, f),
+				evalMonotoneScalar(xs, rLegZ, f),
+			},
+			["Left Leg"] = {
+				evalMonotoneScalar(xs, lLegX, f),
+				evalMonotoneScalar(xs, lLegY, f),
+				evalMonotoneScalar(xs, lLegZ, f),
+			},
+			Handle = { handlePitch, handleYaw, handleRoll },
+		}
+	end)
+end
+
+-- ================================================================ 13. R6_SitPlantLoop (180 frames = 3.00s looped, Action)
+-- Calm seated resting loop: deep relaxed breathing, subtle head look-around, right hand resting on
+-- the planted sword hilt while Handle pitch dynamically compensates so the blade stays locked in the dirt!
+local function createSitPlantLoopClip(): KeyframeSequence
+	local PERIOD = 180
+	return buildBakedSequence("R6_SitPlantLoop", true, Enum.AnimationPriority.Action, PERIOD, 1, function(f: number): FramePose
+		local theta = TWO_PI * (f / PERIOD)
+		local wBreath = math.sin(theta)
+		local wHead = math.sin(TWO_PI * ((f - 18) / PERIOD))
+		local wLook = math.sin(theta * 0.5)
+
+		local tp = -6.0 - 1.6 * wBreath
+		local ty = 0.8 * wLook
+		local tr = -1.0 + 0.6 * wBreath
+		local py = -1.52 - 0.025 * wBreath
+
+		-- Right Arm subtly counter-pitches against chest breath so hand & hilt stay anchored in earth
+		local rax = 74.0 + 1.4 * wBreath
+		local handlePitch = -84.0 - (tp + rax)
+
+		return {
+			Torso = { tp, ty, tr, 0, py, 0 },
+			Head = { -4.0 + 2.2 * wHead, 6.5 * wLook, -tr * 0.45 },
+			["Right Arm"] = { rax, 4.0, 10.0 },
+			["Left Arm"] = { 34.0 - 1.5 * wBreath, 12.0, -16.0 - 0.8 * wBreath },
+			["Right Leg"] = { 78.0 - tp * 0.15, -22.0, 20.0 },
+			["Left Leg"] = { 84.0 - tp * 0.15, 16.0, -24.0 },
+			Handle = { handlePitch, 0, 0 },
+		}
+	end)
+end
+
 export type ClipName =
 	"Idle"
 	| "Walk"
@@ -618,6 +740,8 @@ export type ClipName =
 	| "DoubleJump"
 	| "WallClimb"
 	| "HeavyHit"
+	| "SitPlantEnter"
+	| "SitPlantLoop"
 
 local R6Clips = {}
 local cache: { [ClipName]: KeyframeSequence } = {}
@@ -662,6 +786,10 @@ function R6Clips.Get(name: ClipName): KeyframeSequence
 		ks = createDoubleJumpClip()
 	elseif name == "HeavyHit" then
 		ks = createHeavyHitClip()
+	elseif name == "SitPlantEnter" then
+		ks = createSitPlantEnterClip()
+	elseif name == "SitPlantLoop" then
+		ks = createSitPlantLoopClip()
 	else
 		ks = createWallClimbClip()
 	end
@@ -684,6 +812,8 @@ function R6Clips.PreloadAll()
 	R6Clips.Get("DoubleJump")
 	R6Clips.Get("WallClimb")
 	R6Clips.Get("HeavyHit")
+	R6Clips.Get("SitPlantEnter")
+	R6Clips.Get("SitPlantLoop")
 end
 
 return R6Clips

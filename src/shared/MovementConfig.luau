@@ -79,6 +79,10 @@ local MovementConfig = {
 	AttrActionSeq = "MovementClipSeq",
 	AttrInvulnerableUntil = "InvulnerableUntil",
 	AttrLocked = "MovementLocked",
+	AttrLongIdleSitting = "LongIdleSitting",
+
+	-- Long idle sit & weapon-plant delay (seconds of standing still)
+	LongIdleSitDelay = 60,
 
 	-- Server rate limiting
 	RateLimitWindow = 2.0,
@@ -106,6 +110,8 @@ local MovementConfig = {
 		Dive = "",
 		DoubleJump = "",
 		WallClimb = "",
+		SitPlantEnter = "",
+		SitPlantLoop = "",
 	},
 
 	-- Optional custom decal asset IDs ("rbxassetid://...") for the 2 cooldown icons.

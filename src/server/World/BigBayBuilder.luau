@@ -516,7 +516,7 @@ local function buildDojosApproach(parent: Instance)
 	local yMid = yFloor + hallH * 0.5
 
 	-- Floor, Ceiling, Back (West), North & South walls
-	makePart(m, "DojoFloor", Vector3.new(80, 2.0, 54), CFrame.new(cx, yFloor - 1.0, cz), C.DojoFloor, Enum.Material.Slate, true, true)
+	makePart(m, "DojoFloor", Vector3.new(80, 2.0, 54), CFrame.new(cx, yFloor - 0.92, cz), C.DojoFloor, Enum.Material.Slate, true, true)
 	makePart(m, "DojoCeiling", Vector3.new(80, 3.0, 56), CFrame.new(cx, yFloor + hallH + 1.5, cz), C.DojoSlate, Enum.Material.Slate, true, true)
 	makePart(m, "DojoWallWest", Vector3.new(3.0, hallH + 2, 56), CFrame.new(-39.5, yMid, cz), C.DojoSlate, Enum.Material.Slate, true, true)
 	makePart(m, "DojoWallNorth", Vector3.new(80, hallH + 2, 3.0), CFrame.new(cx, yMid, cz - 27.5), C.DojoSlate, Enum.Material.Slate, true, true)
@@ -661,7 +661,7 @@ function BigBayBuilder.Build(
 	-- Upper beach terrace (Y = 2.4, tucked flush into SW/West/East cliff skirts so zero water peeks at corners)
 	makePart(terrainFolder, "BigBayBeachUpper", Vector3.new(286, 6.4, 66), CFrame.new(237, -0.8, -377), C.SandMain, Enum.Material.Sand, true, true)
 	-- Lower shoreline crescent (Y = 1.4 -> crisp 1-stud Pilgrammed step down from Y = 2.4, smoothly walkable!)
-	makePart(terrainFolder, "BigBayBeachCenterLow", Vector3.new(248, 5.4, 34), CFrame.new(240, -1.3, -422), C.SandMain, Enum.Material.Sand, true, true)
+	makePart(terrainFolder, "BigBayBeachCenterLow", Vector3.new(164, 5.4, 34), CFrame.new(231, -1.3, -422), C.SandMain, Enum.Material.Sand, true, true)
 	-- West beach arm hosting Jared's House & Boardwalk (X = 96..148, Z = -476..-400, Y = 1.4)
 	makePart(terrainFolder, "BigBayBeachWestArm", Vector3.new(54, 5.4, 78), CFrame.new(122, -1.3, -438), C.SandMain, Enum.Material.Sand, true, true)
 	-- East beach arm curving toward the Northern Headland (X = 314..394, Z = -486..-396, Y = 1.4)
@@ -725,9 +725,9 @@ function BigBayBuilder.Build(
 	buildRamp(terrainFolder, "BayHeadlandRamp2", 356, 378, -502, -484, 10.0, 18.0, "-Z", C.CliffSlate, Enum.Material.Slate)
 
 	-- Iconic beige sand patch inlay on top of the grassy headland (exact Bay2.png Mondo Squid arena!)
-	makePart(terrainFolder, "HeadlandSandRingA", Vector3.new(26, 0.18, 22), CFrame.new(374, 18.05, -526), C.SandMain, Enum.Material.Sand, false, false)
-	makePart(terrainFolder, "HeadlandSandRingB", Vector3.new(16, 0.18, 30), CFrame.new(374, 18.05, -526), C.SandMain, Enum.Material.Sand, false, false)
-	makePart(terrainFolder, "HeadlandGrassCenter", Vector3.new(10, 0.22, 10), CFrame.new(374, 18.06, -526), C.TurfDark, Enum.Material.Grass, false, false)
+	makePart(terrainFolder, "HeadlandSandRingA", Vector3.new(26, 0.18, 22), CFrame.new(374, 17.99, -526), C.SandMain, Enum.Material.Sand, false, false)
+	makePart(terrainFolder, "HeadlandSandRingB", Vector3.new(16, 0.18, 30), CFrame.new(374, 18.06, -526), C.SandMain, Enum.Material.Sand, false, false)
+	makePart(terrainFolder, "HeadlandGrassCenter", Vector3.new(10, 0.22, 10), CFrame.new(374, 18.14, -526), C.TurfDark, Enum.Material.Grass, false, false)
 
 	-- Orange Volcano Portal east of the headland (big_bay.md)
 	local portal = Instance.new("Model")
