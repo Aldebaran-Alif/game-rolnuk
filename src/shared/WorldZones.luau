@@ -297,12 +297,12 @@ WorldZones.Zones = {
 		accentColor = Color3.fromRGB(255, 204, 104),
 	},
 	{
-		-- Subterranean Bandit Mine carved inside the NE Prairie cliff ridge: warm-dark stone readability with rich torchlight contrast!
+		-- Upper Subterranean Bandit Mine & First Chasm Bridge (carved inside NE Prairie cliff ridge, strictly west of Forest surface!)
 		id = "bandit_mine",
 		displayName = "Bandit Mine",
 		subtitle = "Torchlit tunnels carved deep beneath the eastern ridge.",
-		cf = CFrame.new(348, 33, -259),
-		halfSize = Vector3.new(58, 21, 105),
+		cf = CFrame.new(347.5, 20, -305),
+		halfSize = Vector3.new(58.5, 34, 151),
 		priority = 38,
 		margin = 3,
 		safeZone = false,
@@ -335,12 +335,51 @@ WorldZones.Zones = {
 		accentColor = Color3.fromRGB(255, 198, 124),
 	},
 	{
-		-- Subterranean Circular Boss Arena at the heart of Bandit Mine (ready for Bandit King boss!)
+		-- Lower Subterranean Bandit Mine Depths: Deep Crossroads, Mining Cavern (Stoneman), Bandit Outpost & King's Gauntlet!
+		-- Strictly below Y = -14.0 (zero overlap with Forest, Bjorn Cave, or Big Bay above!)
+		id = "bandit_mine_depths",
+		displayName = "Bandit Mine Depths",
+		subtitle = "Winding subterranean shafts rich in ore and bandit hideouts.",
+		cf = CFrame.new(421, -31, -461),
+		halfSize = Vector3.new(111, 17, 107),
+		priority = 38,
+		margin = 3,
+		safeZone = false,
+		allowMirror = false,
+		ambientColor = Color3.fromRGB(34, 26, 20),
+		outdoorAmbient = Color3.fromRGB(18, 14, 12),
+		colorShiftTop = Color3.fromRGB(26, 18, 13),
+		colorShiftBottom = Color3.fromRGB(11, 8, 7),
+		brightness = 0.21,
+		exposure = -0.17,
+		envDiffuse = 0.14,
+		envSpecular = 0.10,
+		fogEnd = 320,
+		clockTime = 22.0,
+		atmoDensity = 0.44,
+		atmoOffset = 0.00,
+		atmoHaze = 1.92,
+		atmoGlare = 0.00,
+		atmoColor = Color3.fromRGB(36, 26, 18),
+		atmoDecay = Color3.fromRGB(15, 11, 9),
+		ccBrightness = -0.01,
+		ccSaturation = -0.06,
+		ccContrast = 0.13,
+		ccTintColor = Color3.fromRGB(248, 230, 210),
+		bloomIntensity = 0.35,
+		bloomSize = 22,
+		bloomThreshold = 1.15,
+		sunRaysIntensity = 0.00,
+		sunRaysSpread = 0.40,
+		accentColor = Color3.fromRGB(255, 186, 110),
+	},
+	{
+		-- Deep Subterranean Circular Boss Arena at the innermost chamber of Bandit Mine (ready for Bandit King boss!)
 		id = "bandit_kings_den",
 		displayName = "Bandit King's Den",
 		subtitle = "The subterranean stronghold of the Prairie bandits.",
-		cf = CFrame.new(363, 34.5, -409),
-		halfSize = Vector3.new(49, 20.5, 47),
+		cf = CFrame.new(362, -31, -613),
+		halfSize = Vector3.new(54, 17, 51),
 		priority = 39,
 		margin = 3,
 		safeZone = false,
@@ -777,15 +816,41 @@ WorldZones.BanditSpawnBounds = {
 	minSpacing = 24,
 }
 
--- Subterranean Bandit King's Den circular arena metadata (ready for future Bandit King boss spawner!)
+-- Subterranean Bandit King's Den circular arena & side-branch spawn zones (ready for Bandit King, Stoneman, Thief/Brute guards!)
 WorldZones.BanditBossArena = {
 	id = "bandit_kings_den",
 	displayName = "Bandit King's Den",
 	entrancePos = Vector3.new(288, 14.0, -172),
-	arenaEntryPos = Vector3.new(362, 19.0, -366),
-	center = Vector3.new(362, 19.0, -404),
-	thronePos = Vector3.new(362, 22.2, -434),
-	radius = 38.0,
+	deepHubPos = Vector3.new(418, -30.0, -440),
+	arenaEntryPos = Vector3.new(362, -42.0, -568),
+	center = Vector3.new(362, -42.0, -610),
+	thronePos = Vector3.new(362, -38.8, -644),
+	radius = 42.0,
+}
+
+WorldZones.BanditMineSubArenas = {
+	mining_cavern = {
+		id = "mining_cavern",
+		displayName = "Deep Mining Cavern",
+		center = Vector3.new(492, -34.0, -440),
+		minX = 468,
+		maxX = 516,
+		minZ = -468,
+		maxZ = -412,
+		groundY = -34.0,
+		plannedEnemies = { "stoneman" },
+	},
+	bandit_outpost = {
+		id = "bandit_outpost",
+		displayName = "Subterranean Bandit Outpost",
+		center = Vector3.new(364, -28.0, -392),
+		minX = 346,
+		maxX = 390,
+		minZ = -418,
+		maxZ = -368,
+		groundY = -28.0,
+		plannedEnemies = { "Thief", "ArmoredThief" },
+	},
 }
 
 -- Dedicated Enlarged Mountain Combat Arenas ready for future Ice Assassin & Ice Golem spawners!

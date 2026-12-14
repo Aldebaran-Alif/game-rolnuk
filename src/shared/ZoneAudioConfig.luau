@@ -234,6 +234,20 @@ ZoneAudioConfig.Zones = {
 			credit = "User Custom - Cave Ambience (95772411739290)",
 		},
 	},
+	bandit_mine_depths = {
+		music = {
+			soundId = TRACKS.CaveMusic,
+			volume = 0.28,
+			playbackSpeed = 0.93,
+			credit = "APMOfficial - Mysterious Cave (Remastered)",
+		},
+		ambience = {
+			soundId = TRACKS.CaveDripsAmbience,
+			volume = 0.52,
+			playbackSpeed = 0.93,
+			credit = "User Custom - Cave Ambience (95772411739290)",
+		},
+	},
 	bandit_kings_den = {
 		music = {
 			soundId = TRACKS.CaveMusic,

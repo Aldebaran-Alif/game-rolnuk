@@ -1008,9 +1008,52 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 
 	-- ---------------------------------------------------------------- 1. Vast Continental Ocean & River Gorge Water
 	-- Overlap 12 studs under shifted Big Bay Terrain Water basin (X = 340..1140, Z = -1000..-524) so zero seam shows!
-	makePart(terrainFolder, "SeaFloor", Vector3.new(4400, 2, 4000), CFrame.new(400, -13.5, 0), Color3.fromRGB(164, 156, 118), Enum.Material.Sand, true, false)
-	local seaMain = makePart(terrainFolder, "CoastalSea_Main", Vector3.new(4400, 2, 2536), CFrame.new(400, -1.6, 732), WATER_OCEAN, Enum.Material.SmoothPlastic, true, false)
-	seaMain.Transparency = 0.08
+	-- Cut a hidden shaft opening strictly underneath solid MegaCliffNW_Corner (X = 314..418, Z = -456..-336)
+	-- so Bandit Mine's deep descent tunnel passes cleanly below SeaFloor without any water/sand slice inside the cave!
+	local function buildSlabWithHole(
+		namePrefix: string,
+		x1: number,
+		x2: number,
+		z1: number,
+		z2: number,
+		yCenter: number,
+		thickness: number,
+		hx1: number,
+		hx2: number,
+		hz1: number,
+		hz2: number,
+		col: Color3,
+		mat: Enum.Material,
+		transparency: number
+	)
+		local strips = {
+			{ suf = "W", sx1 = x1, sx2 = hx1, sz1 = z1, sz2 = z2 },
+			{ suf = "E", sx1 = hx2, sx2 = x2, sz1 = z1, sz2 = z2 },
+			{ suf = "N", sx1 = hx1, sx2 = hx2, sz1 = z1, sz2 = hz1 },
+			{ suf = "S", sx1 = hx1, sx2 = hx2, sz1 = hz2, sz2 = z2 },
+		}
+		for _, st in strips do
+			local w = st.sx2 - st.sx1
+			local d = st.sz2 - st.sz1
+			if w > 0.5 and d > 0.5 then
+				local p = makePart(
+					terrainFolder,
+					namePrefix .. "_" .. st.suf,
+					Vector3.new(w, thickness, d),
+					CFrame.new((st.sx1 + st.sx2) * 0.5, yCenter, (st.sz1 + st.sz2) * 0.5),
+					col,
+					mat,
+					true,
+					false
+				)
+				if transparency > 0 then
+					p.Transparency = transparency
+				end
+			end
+		end
+	end
+	buildSlabWithHole("SeaFloor", -1800, 2600, -2000, 2000, -13.5, 2, 314, 418, -456, -336, Color3.fromRGB(164, 156, 118), Enum.Material.Sand, 0)
+	buildSlabWithHole("CoastalSea_Main", -1800, 2600, -536, 2000, -1.6, 2, 314, 418, -456, -336, WATER_OCEAN, Enum.Material.SmoothPlastic, 0.08)
 	local seaWest = makePart(terrainFolder, "CoastalSea_FarWest", Vector3.new(2152, 2, 1476), CFrame.new(-724, -1.35, -1262), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
 	seaWest.Transparency = 0.06
 	local seaEast = makePart(terrainFolder, "CoastalSea_FarEast", Vector3.new(1472, 2, 1476), CFrame.new(1864, -1.35, -1262), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)

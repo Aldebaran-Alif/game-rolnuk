@@ -1,19 +1,28 @@
 --!strict
--- Subterranean Pilgrammed-Style Bandit Mine & Bandit King's Den Builder (pilgrammed-world / make-map):
---   Carved seamlessly behind the Prairie's NE Bandit Den Archway (X = 288, Y = 14.0, Z = -172)
---   inside the towering Forest West Ridge & NW Mega-Cliff massif (strictly above Y = 16.5 east of X = 340
---   so zero overlap with ForestCentralCoreFloor Y = -4..16 or CoastalSea Y = -1.6!).
+-- Subterranean Pilgrammed-Style Bandit Mine & Deep Bandit King's Den Builder (pilgrammed-world / make-map):
+--   Preserves the warm-lit timbered Pilgrammed cavern aesthetic while expanding the dungeon into a true
+--   deep multi-level exploration route so the Boss Arena is pushed far underground & completely hidden
+--   from the entrance and first wooden bridge!
 --
---   Walkthrough Flow (zero Z-fighting, zero void seams, smooth R6 walking/jumping):
---     1. Bandit Den Entrance Portal (X = 286..316, Z = -182..-162, Y = 14.0 -> 18.0)
---     2. Main Mine Gallery (X = 316..348, Z = -186..-292, undulating stepped elevation Y = 18 -> 23 -> 26 -> 29)
---        + Mining Branch 1: Eastern Copper Pocket (X = 348..388, Z = -204..-236, Y = 23 -> 26)
---        + Mining Branch 2: Deep Iron Vein Alcove (X = 348..396, Z = -260..-296, Y = 29 -> 31)
---     3. Chasm Suspension Bridge & Descending Passage (X = 314..384, Z = -292..-364, Y = 29 -> 24 -> 19)
---        + Walkable Ravine Floor (Y = 17.5) with rock escape ramp back up to Y = 24 (zero soft-locks!)
---     4. Bandit King's Den Circular Boss Arena (center X = 362, Z = -404, floor Y = 19.0, radius 40 studs)
---        + 16-sided stepped cavern walls & domed ceiling (Y = 38..52), 6 blazing stone braziers,
---          raised Bandit King's Throne Dais, glittering treasure hoards, crates/barrels & deep Iron Ore alcoves!
+--   Complete Walkthrough Flow (0 Z-fighting, 0 void seams, smooth R6 walking/jumping):
+--     UPPER MINE (Carved inside Forest West Ridge & NW Mega-Cliff, Y = 14..31):
+--       1. Bandit Den Archway & Entry Ramp (X = 286..316, Z = -182..-162, Y = 14 -> 18)
+--       2. Main Upper Mine Gallery (X = 316..348, Z = -294..-158, Y = 18 -> 23 -> 26 -> 29)
+--          + Upper Branch 1: Eastern Copper Pocket (X = 348..392, Z = -234..-204, Y = 23 -> 26)
+--          + Upper Branch 2: Upper Iron Alcove (X = 348..398, Z = -296..-260, Y = 29 -> 31)
+--       3. First Chasm Suspension Bridge & Ravine (X = 316..384, Z = -346..-294, Bridge Y = 29 -> 24, Ravine Y = 17.5 + escape ramp)
+--          * Solid stepped cliff wall closes straight North sightline at Z = -346 so Boss Den is NEVER visible here!
+--     DEEP MINE DEPTHS (Descending cleanly below SeaFloor Y = -14.5 into deep bedrock Y = -28..-42):
+--       4. Winding 2-Leg Deep Mine Shaft Descent:
+--          - Leg 1 North (X = 316.5..339.5, Z = -346..-452, Y = 24 -> 11 -> -4)
+--          - Leg 2 East  (X = 339.5..400,   Z = -452..-432, Y = -4 -> -15 -> -30)
+--       5. Deep Mine Crossroads Hub (X = 400..436, Z = -458..-422, Y = -30.0) — 3-way junction!
+--       6. Branch A — Deep Mining Cavern (Stoneman Spawn-Ready! X = 436..522, Z = -472..-408, Y = -30 -> -34, rich Copper & Iron veins)
+--       7. Branch B — Bandit Outpost / Guardroom Warehouse (Thief/Brute Ready! South->West into X = 342..392, Z = -422..-364, Y = -30 -> -28)
+--       8. King's Gauntlet (Winding Banner-Lit Boss Approach: North -> West -> North, Y = -30 -> -34 -> -38 -> -42)
+--       9. Deep Bandit King's Den Circular Boss Arena (center X = 362, Z = -610, floor Y = -42.0, radius 44 studs / 88-stud diameter!)
+--          + 16-sided stepped stone walls, 26-stud domed cavern ceiling (-42 -> -16), stalactites, 6 perimeter braziers,
+--            raised Bandit King's Throne Dais, crimson banners, overflowing gold hoards & deep Iron Ore alcoves!
 
 local CollectionService = game:GetService("CollectionService")
 
@@ -42,12 +51,14 @@ local IRON_DARK = Color3.fromRGB(54, 58, 64)
 local GOLD_COIN = Color3.fromRGB(204, 156, 44)
 local GOLD_BRIGHT = Color3.fromRGB(224, 178, 56)
 local BANNER_RED = Color3.fromRGB(156, 38, 36)
+local CLOTH_BEDROLL = Color3.fromRGB(122, 68, 56)
 local FLAME_CORE = Color3.fromRGB(255, 168, 64)
 local LANTERN_GLOW = Color3.fromRGB(255, 212, 118)
 local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Bodoni).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
+-- 36 curated server-authoritative ore deposits distributed from entrance to Deep Boss Den
 local ORE_SITES: { OreSite } = {
-	-- Entrance Vestibule & Lower Gallery (Starter Stone deposits)
+	-- 1. Entrance Vestibule & Upper Main Gallery (Starter Stone + early Copper)
 	{ pos = Vector3.new(321, 18.0, -163.5), tier = "Stone", yawDeg = 20 },
 	{ pos = Vector3.new(342, 18.0, -179.5), tier = "Stone", yawDeg = -40 },
 	{ pos = Vector3.new(320.5, 18.0, -193), tier = "Stone", yawDeg = 65 },
@@ -55,30 +66,49 @@ local ORE_SITES: { OreSite } = {
 	{ pos = Vector3.new(320.5, 23.0, -222), tier = "Stone", yawDeg = 35 },
 	{ pos = Vector3.new(320.5, 26.0, -242), tier = "Stone", yawDeg = 80 },
 	{ pos = Vector3.new(343.5, 29.0, -280), tier = "Stone", yawDeg = -55 },
-
-	-- Main Gallery + Branch 1: Eastern Copper Pocket (Y = 23..26)
 	{ pos = Vector3.new(321, 23.0, -206), tier = "Copper", yawDeg = 15 },
+	{ pos = Vector3.new(343, 26.0, -246), tier = "Copper", yawDeg = -90 },
+	{ pos = Vector3.new(320.5, 29.0, -271), tier = "Copper", yawDeg = 50 },
+
+	-- 2. Upper Branch 1: Eastern Copper Pocket (Y = 23..26)
 	{ pos = Vector3.new(358, 23.0, -209), tier = "Copper", yawDeg = -25 },
 	{ pos = Vector3.new(380, 26.0, -210.5), tier = "Copper", yawDeg = 135 },
 	{ pos = Vector3.new(382, 26.0, -229.5), tier = "Copper", yawDeg = -145 },
 	{ pos = Vector3.new(372, 26.0, -231.5), tier = "Stone", yawDeg = 45 },
-	{ pos = Vector3.new(343, 26.0, -246), tier = "Copper", yawDeg = -90 },
-	{ pos = Vector3.new(320.5, 29.0, -271), tier = "Copper", yawDeg = 50 },
 
-	-- Branch 2: Deep Eastern Iron Vein Alcove (Y = 29..31)
+	-- 3. Upper Branch 2: Upper Iron Alcove (Y = 29..31)
 	{ pos = Vector3.new(360, 29.0, -265.5), tier = "Copper", yawDeg = 25 },
 	{ pos = Vector3.new(386, 31.0, -267.5), tier = "Iron", yawDeg = -120 },
 	{ pos = Vector3.new(390, 31.0, -284.5), tier = "Iron", yawDeg = 155 },
 	{ pos = Vector3.new(374, 31.0, -291), tier = "Copper", yawDeg = 70 },
 
-	-- Chasm Floor Secret Veins (Y = 17.5, accessible via ravine rock ramp!)
+	-- 4. First Chasm Ravine Floor Secret Veins (Y = 17.5)
 	{ pos = Vector3.new(372, 17.5, -304), tier = "Iron", yawDeg = -60 },
 	{ pos = Vector3.new(368, 17.5, -324), tier = "Iron", yawDeg = 115 },
 
-	-- Bandit King's Den Outer Alcoves (Deep Iron Ore veins at Y = 19.0)
-	{ pos = Vector3.new(330, 19.0, -396), tier = "Iron", yawDeg = 35 },
-	{ pos = Vector3.new(394, 19.0, -396), tier = "Iron", yawDeg = -45 },
-	{ pos = Vector3.new(388, 19.0, -424), tier = "Iron", yawDeg = -135 },
+	-- 5. Deep Mine Shaft Descent Landings & Crossroads Hub
+	{ pos = Vector3.new(335.5, 11.0, -388), tier = "Copper", yawDeg = -75 },
+	{ pos = Vector3.new(321.5, -4.0, -447), tier = "Stone", yawDeg = 40 },
+	{ pos = Vector3.new(405, -30.0, -453), tier = "Stone", yawDeg = 120 },
+
+	-- 6. Branch A — Deep Mining Cavern (Stoneman Spawn-Ready! Rich Copper + Iron Cluster, Y = -34.0)
+	{ pos = Vector3.new(472, -34.0, -415), tier = "Copper", yawDeg = 25 },
+	{ pos = Vector3.new(492, -34.0, -414), tier = "Copper", yawDeg = -35 },
+	{ pos = Vector3.new(513, -34.0, -422), tier = "Iron", yawDeg = -100 },
+	{ pos = Vector3.new(515, -34.0, -440), tier = "Iron", yawDeg = 180 },
+	{ pos = Vector3.new(512, -34.0, -458), tier = "Iron", yawDeg = 140 },
+	{ pos = Vector3.new(492, -34.0, -465), tier = "Iron", yawDeg = 70 },
+	{ pos = Vector3.new(472, -34.0, -464), tier = "Copper", yawDeg = 10 },
+	{ pos = Vector3.new(456, -30.0, -428), tier = "Copper", yawDeg = -55 },
+
+	-- 7. Branch B — Bandit Outpost / Supply Warehouse Alcove (Y = -28.0)
+	{ pos = Vector3.new(348, -28.0, -371), tier = "Copper", yawDeg = 35 },
+	{ pos = Vector3.new(348, -28.0, -414), tier = "Iron", yawDeg = 110 },
+
+	-- 8. Deep Bandit King's Den Outer Boss Arena Alcoves (Y = -42.0)
+	{ pos = Vector3.new(325, -42.0, -604), tier = "Iron", yawDeg = 35 },
+	{ pos = Vector3.new(399, -42.0, -604), tier = "Iron", yawDeg = -45 },
+	{ pos = Vector3.new(392, -42.0, -634), tier = "Iron", yawDeg = -135 },
 }
 
 function BanditMineBuilder.GetOreSites(): { OreSite }
@@ -228,7 +258,6 @@ local function attachSignLabel(parent: BasePart, face: Enum.NormalId, text: stri
 	st.Parent = lbl
 end
 
--- Warm flickering wall torch guiding players cleanly through the mine
 local function addWallTorch(parent: Instance, pos: Vector3, normalDir: Vector3, brightness: number?, range: number?)
 	local look = Vector3.new(normalDir.X, 0, normalDir.Z)
 	if look.Magnitude < 1e-4 then
@@ -250,13 +279,12 @@ local function addWallTorch(parent: Instance, pos: Vector3, normalDir: Vector3, 
 	local pl = Instance.new("PointLight")
 	pl.Color = Color3.fromRGB(255, 178, 86)
 	pl.Brightness = brightness or 1.85
-	pl.Range = range or 34
+	pl.Range = range or 36
 	pl.Shadows = false
 	pl.Parent = ember
 	CollectionService:AddTag(pl, "PilgrammedWarmFlame")
 end
 
--- Hanging warm brass mine lantern suspended from timber support crossbeams
 local function addHangingLantern(parent: Instance, anchorPos: Vector3, dropLen: number, brightness: number?, range: number?)
 	makePart(parent, "LanternChain", Vector3.new(0.16, dropLen, 0.16), CFrame.new(anchorPos - Vector3.new(0, dropLen * 0.5, 0)), IRON_DARK, Enum.Material.Metal, false)
 	local bulbPos = anchorPos - Vector3.new(0, dropLen + 0.5, 0)
@@ -267,13 +295,12 @@ local function addHangingLantern(parent: Instance, anchorPos: Vector3, dropLen: 
 	local pl = Instance.new("PointLight")
 	pl.Color = Color3.fromRGB(255, 198, 108)
 	pl.Brightness = brightness or 1.65
-	pl.Range = range or 32
+	pl.Range = range or 34
 	pl.Shadows = false
 	pl.Parent = glow
 	CollectionService:AddTag(pl, "PilgrammedWarmFlame")
 end
 
--- Heavy Pilgrammed mine timber support arch (two stout posts + crossbeam + diagonal knee braces + optional hanging lantern)
 local function addMineSupportArch(
 	parent: Instance,
 	centerPos: Vector3,
@@ -290,13 +317,12 @@ local function addMineSupportArch(
 	makePart(parent, "SupportPostR", Vector3.new(postW, clearHeight, postW), cf * CFrame.new(halfW, clearHeight * 0.5, 0), TIMBER_DARK, Enum.Material.Wood, true)
 	makePart(parent, "SupportBeam", Vector3.new(spanWidth + 1.2, 1.55, 1.65), cf * CFrame.new(0, clearHeight + 0.55, 0), TIMBER_MID, Enum.Material.WoodPlanks, true)
 
-	-- Diagonal timber knee braces
-	local braceLen = 4.2
+	local braceLen = 4.0
 	makePart(
 		parent,
 		"BraceL",
 		Vector3.new(0.85, braceLen, 0.85),
-		cf * CFrame.new(-halfW + 1.5, clearHeight - 1.5, 0) * CFrame.Angles(0, 0, math.rad(-42)),
+		cf * CFrame.new(-halfW + 1.45, clearHeight - 1.45, 0) * CFrame.Angles(0, 0, math.rad(-42)),
 		TIMBER_MID,
 		Enum.Material.Wood,
 		false
@@ -305,7 +331,7 @@ local function addMineSupportArch(
 		parent,
 		"BraceR",
 		Vector3.new(0.85, braceLen, 0.85),
-		cf * CFrame.new(halfW - 1.5, clearHeight - 1.5, 0) * CFrame.Angles(0, 0, math.rad(42)),
+		cf * CFrame.new(halfW - 1.45, clearHeight - 1.45, 0) * CFrame.Angles(0, 0, math.rad(42)),
 		TIMBER_MID,
 		Enum.Material.Wood,
 		false
@@ -313,11 +339,10 @@ local function addMineSupportArch(
 
 	if withLantern then
 		local lPos = (cf * CFrame.new(0, clearHeight - 0.2, 0)).Position
-		addHangingLantern(parent, lPos, 1.8, 1.75, 34)
+		addHangingLantern(parent, lPos, 1.6, 1.75, 36)
 	end
 end
 
--- Weathered wooden crate & barrel cluster props
 local function addCrateBarrelCluster(parent: Instance, pos: Vector3, yawDeg: number)
 	local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
 	makePart(parent, "MineCrateA", Vector3.new(2.5, 2.4, 2.5), cf * CFrame.new(0, 1.2, 0), TIMBER_MID, Enum.Material.WoodPlanks, true)
@@ -330,7 +355,6 @@ local function addCrateBarrelCluster(parent: Instance, pos: Vector3, yawDeg: num
 	band.Shape = Enum.PartType.Cylinder
 end
 
--- Wooden minecart prop (optionally tilted/overturned for environmental storytelling!)
 local function addMinecart(parent: Instance, pos: Vector3, yawDeg: number, tilted: boolean?)
 	local tiltRad = if tilted then math.rad(28) else 0
 	local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), tiltRad)
@@ -349,7 +373,58 @@ local function addMinecart(parent: Instance, pos: Vector3, yawDeg: number, tilte
 	end
 end
 
--- Grand Boss Den stone brazier with roaring orange fire & warm cave light pool
+-- Crimson Bandit King war banner (marks guardrooms & Boss Gauntlet approach!)
+local function addBanditBanner(parent: Instance, pos: Vector3, yawDeg: number, height: number?)
+	local h = height or 11.0
+	local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	makePart(parent, "BannerPole", Vector3.new(0.5, h, 0.5), cf * CFrame.new(0, h * 0.5, 0), TIMBER_DARK, Enum.Material.Wood, true)
+	makePart(parent, "BannerCross", Vector3.new(3.6, 0.42, 0.42), cf * CFrame.new(0, h - 0.6, 0), IRON_DARK, Enum.Material.Metal, false)
+	makePart(parent, "BannerCloth", Vector3.new(2.9, h * 0.58, 0.22), cf * CFrame.new(0, h * 0.64, 0.20), BANNER_RED, Enum.Material.Fabric, false)
+	makePart(parent, "BannerTrim", Vector3.new(2.9, 0.52, 0.26), cf * CFrame.new(0, h * 0.36, 0.22), GOLD_COIN, Enum.Material.Metal, false)
+end
+
+-- Bandit wooden war/loot table with tabletop warm lantern & wooden stools (for Bandit Outpost branch!)
+local function addBanditTable(parent: Instance, pos: Vector3, yawDeg: number)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	makePart(parent, "TableTop", Vector3.new(8.2, 0.52, 4.0), cf * CFrame.new(0, 3.0, 0), TIMBER_PLANK, Enum.Material.WoodPlanks, true)
+	for _, lx in { -3.5, 3.5 } do
+		for _, lz in { -1.5, 1.5 } do
+			makePart(parent, "TableLeg", Vector3.new(0.55, 2.8, 0.55), cf * CFrame.new(lx, 1.4, lz), TIMBER_DARK, Enum.Material.Wood, true)
+		end
+	end
+	-- Warm brass lantern & stacked loot coin pouch on table
+	local lCore = makePart(parent, "TableLantern", Vector3.new(0.62, 0.85, 0.62), cf * CFrame.new(-1.8, 3.68, 0.2), LANTERN_GLOW, Enum.Material.Neon, false)
+	makePart(parent, "TableLanternCap", Vector3.new(0.86, 0.22, 0.86), cf * CFrame.new(-1.8, 4.18, 0.2), IRON_DARK, Enum.Material.Metal, false)
+	local pl = Instance.new("PointLight")
+	pl.Color = Color3.fromRGB(255, 194, 102)
+	pl.Brightness = 1.65
+	pl.Range = 32
+	pl.Shadows = false
+	pl.Parent = lCore
+	CollectionService:AddTag(pl, "PilgrammedWarmFlame")
+	-- Map parchment & gold bars on the bandit planning table
+	makePart(parent, "BanditMap", Vector3.new(2.8, 0.08, 2.0), cf * CFrame.new(1.0, 3.30, 0) * CFrame.Angles(0, 0.14, 0), Color3.fromRGB(224, 206, 168), Enum.Material.SmoothPlastic, false)
+	makePart(parent, "LootGoldBar", Vector3.new(0.95, 0.35, 0.52), cf * CFrame.new(2.8, 3.44, -0.6) * CFrame.Angles(0, -0.3, 0), GOLD_BRIGHT, Enum.Material.Metal, false)
+	-- Stools around table
+	for _, sx in { -2.2, 2.2 } do
+		makePart(parent, "StoolSeat", Vector3.new(1.6, 0.35, 1.6), cf * CFrame.new(sx, 1.7, 3.1), TIMBER_MID, Enum.Material.WoodPlanks, true)
+		makePart(parent, "StoolBase", Vector3.new(0.75, 1.55, 0.75), cf * CFrame.new(sx, 0.78, 3.1), TIMBER_DARK, Enum.Material.Wood, true)
+	end
+end
+
+-- Wooden weapon rack & bedroll props for Bandit Outpost
+local function addWeaponRack(parent: Instance, pos: Vector3, yawDeg: number)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	makePart(parent, "RackPostL", Vector3.new(0.45, 5.2, 0.45), cf * CFrame.new(-2.4, 2.6, 0), TIMBER_DARK, Enum.Material.Wood, true)
+	makePart(parent, "RackPostR", Vector3.new(0.45, 5.2, 0.45), cf * CFrame.new(2.4, 2.6, 0), TIMBER_DARK, Enum.Material.Wood, true)
+	makePart(parent, "RackBarTop", Vector3.new(5.4, 0.42, 0.55), cf * CFrame.new(0, 4.4, 0), TIMBER_MID, Enum.Material.Wood, false)
+	makePart(parent, "RackBarBot", Vector3.new(5.4, 0.55, 1.2), cf * CFrame.new(0, 0.55, 0), TIMBER_DARK, Enum.Material.Wood, true)
+	for _, bx in { -1.5, 0, 1.5 } do
+		makePart(parent, "RackBlade", Vector3.new(0.28, 3.6, 0.14), cf * CFrame.new(bx, 2.8, 0.2) * CFrame.Angles(math.rad(-8), 0, 0), Color3.fromRGB(162, 170, 180), Enum.Material.Metal, false)
+		makePart(parent, "RackHilt", Vector3.new(0.95, 0.22, 0.22), cf * CFrame.new(bx, 1.5, 0.32), TIMBER_DARK, Enum.Material.Wood, false)
+	end
+end
+
 local function addGrandBrazier(parent: Instance, pos: Vector3)
 	makePart(parent, "BrazierPedestal", Vector3.new(3.6, 1.4, 3.6), CFrame.new(pos + Vector3.new(0, 0.7, 0)), ROCK_SHELL, Enum.Material.Slate, true)
 	makePart(parent, "BrazierStem", Vector3.new(2.4, 2.4, 2.4), CFrame.new(pos + Vector3.new(0, 2.6, 0)), ROCK_WALL, Enum.Material.Rock, true)
@@ -364,25 +439,22 @@ local function addGrandBrazier(parent: Instance, pos: Vector3)
 
 	local pl = Instance.new("PointLight")
 	pl.Color = Color3.fromRGB(255, 168, 72)
-	pl.Brightness = 2.65
+	pl.Brightness = 2.55
 	pl.Range = 54
 	pl.Shadows = false
 	pl.Parent = core
 	CollectionService:AddTag(pl, "PilgrammedWarmFlame")
 end
 
--- Glittering gold coin & treasure chest hoard for Bandit King's Den
 local function addTreasureHoard(parent: Instance, pos: Vector3, yawDeg: number)
 	local cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
 	makePart(parent, "GoldMoundBase", Vector3.new(7.4, 1.1, 5.4), cf * CFrame.new(0, 0.55, 0), GOLD_COIN, Enum.Material.Metal, false)
 	makePart(parent, "GoldMoundTop", Vector3.new(4.8, 1.0, 3.6), cf * CFrame.new(0.3, 1.5, -0.2) * CFrame.Angles(0, 0.25, 0), GOLD_BRIGHT, Enum.Material.Metal, false)
-	-- Banded wooden treasure chest resting on the coins
 	makePart(parent, "ChestBody", Vector3.new(3.2, 1.8, 2.1), cf * CFrame.new(-1.1, 1.8, 0.2) * CFrame.Angles(0, 0.22, 0), TIMBER_DARK, Enum.Material.WoodPlanks, true)
 	makePart(parent, "ChestLid", Vector3.new(3.3, 0.72, 2.2), cf * CFrame.new(-1.1, 2.95, 0.2) * CFrame.Angles(0, 0.22, 0), TIMBER_MID, Enum.Material.Wood, true)
 	makePart(parent, "ChestClasp", Vector3.new(0.45, 0.65, 2.28), cf * CFrame.new(-1.1, 2.55, 0.2) * CFrame.Angles(0, 0.22, 0), GOLD_BRIGHT, Enum.Material.Metal, false)
 end
 
--- Layered Pilgrammed stepped rock rib lining cave walls (always proud of shell wall to avoid coplanar Z-fighting!)
 local function addRockRib(
 	parent: Instance,
 	name: string,
@@ -416,26 +488,21 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 
 	-- ============================================================================
 	-- 0. EXTERIOR CLIFF FACADE & MOUNTAIN CROWN (fuses seamlessly to Prairie & Forest!)
-	--    Covers X = 306..414, Z = -468..-152 with a hollow interior, zero gaps to void!
 	-- ============================================================================
-	-- Upper mountain crown capping the Main Gallery (Y = 48..76, matching ForestWestGateCliffN_Top!)
 	box(shell, "ExtCliff_GalleryCrown", 308, 358, 48.0, 75.0, -310, -152, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_GalleryCrownTurf", 307.4, 358.6, 75.0, 76.4, -310.6, -151.4, CLIFF_GRASS, Enum.Material.Grass, true)
-	-- East Forest-facing cliff skirt covering Branches 1 & 2 (X = 358..406, Z = -310..-196, Y = 16.0..48.0)
 	box(shell, "ExtCliff_BranchSpurRoof", 356, 408, 42.0, 52.0, -308, -196, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_BranchSpurTurf", 355.5, 408.5, 52.0, 53.3, -308.5, -195.5, CLIFF_GRASS, Enum.Material.Grass, true)
 	box(shell, "ExtCliff_BranchSpurWallE", 398, 408, 16.0, 42.0, -308, -196, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_BranchSpurWallS", 356, 408, 16.0, 42.0, -202, -196, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_BranchSpurWallN", 356, 408, 16.0, 42.0, -308, -300, CLIFF_EXT, Enum.Material.Slate, true)
-	-- Solid West Prairie-facing cliff facade flanking the cave mouth (X = 306..314, leaving Z = -182..-162, Y = 14..28 OPEN!)
 	box(shell, "ExtCliff_WestMouthNorth", 306, 314, 4.0, 48.0, -312, -182, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_WestMouthSouth", 306, 314, 4.0, 48.0, -162, -152, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_WestMouthHeader", 306, 314, 28.0, 48.0, -182, -162, CLIFF_EXT, Enum.Material.Slate, true)
-	-- Solid outer perimeter walls enclosing the NW Mega-Cliff (Ravine + Boss Den, X = 310..414, Z = -468..-310, Y = 15..56)
-	box(shell, "ExtCliff_NWShellWest", 308, 316, -2.0, 56.0, -468, -310, CLIFF_EXT, Enum.Material.Slate, true)
-	box(shell, "ExtCliff_NWShellNorth", 308, 414, -2.0, 56.0, -468, -454, CLIFF_EXT, Enum.Material.Slate, true)
+	-- Solid outer mountain walls enclosing the NW Mega-Cliff (Ravine + Upper Shaft, X = 310..414, Z = -468..-310, strictly above Deep Level ceiling -14.5!)
+	box(shell, "ExtCliff_NWShellWest", 308, 316, -14.5, 56.0, -468, -310, CLIFF_EXT, Enum.Material.Slate, true)
+	box(shell, "ExtCliff_NWShellNorth", 308, 414, -14.5, 56.0, -468, -454, CLIFF_EXT, Enum.Material.Slate, true)
 	box(shell, "ExtCliff_NWShellEast", 406, 414, 16.0, 56.0, -454, -308, CLIFF_EXT, Enum.Material.Slate, true)
-	-- Under-floor rock foundation below entrance ramp (Prairie side Y = 4..14)
 	box(shell, "ExtCliff_MouthFoundation", 304, 344, 4.0, 14.0, -186, -156, ROCK_SHELL, Enum.Material.Rock, true)
 
 	-- ============================================================================
@@ -445,13 +512,11 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	makePart(details, "DenPillarN", Vector3.new(5.2, 16.0, 5.2), gateCF * CFrame.new(0, 8.0, -9.5), CLIFF_EXT, Enum.Material.Rock, true)
 	makePart(details, "DenPillarS", Vector3.new(5.2, 16.0, 5.2), gateCF * CFrame.new(0, 8.0, 9.5), CLIFF_EXT, Enum.Material.Rock, true)
 	makePart(details, "DenLintel", Vector3.new(6.2, 4.8, 24.4), gateCF * CFrame.new(0.4, 16.2, 0), CLIFF_EXT, Enum.Material.Rock, true)
-	-- Weathered timber mine mouth frame inside the stone arch
 	addMineSupportArch(details, Vector3.new(291.5, 14.0, -172), 16.5, 11.8, 90, true)
 
 	local sign = makePart(details, "DenSign", Vector3.new(0.5, 2.6, 15.6), gateCF * CFrame.new(-3.2, 16.2, 0), TIMBER_DARK, Enum.Material.Wood, false)
 	attachSignLabel(sign, Enum.NormalId.Left, "BANDIT MINE & KING'S DEN", Color3.fromRGB(255, 174, 102))
 
-	-- Flanking entrance stone braziers & spilled ore cart welcoming explorers
 	for _, bz in { -11.5, 11.5 } do
 		makePart(details, "EntryBrazierBase", Vector3.new(2.6, 3.2, 2.6), gateCF * CFrame.new(-4.0, 1.6, bz), ROCK_SHELL, Enum.Material.Slate, true)
 		local flame = makePart(details, "EntryBrazierFire", Vector3.new(1.6, 1.0, 1.6), gateCF * CFrame.new(-4.0, 3.55, bz), FLAME_CORE, Enum.Material.Neon, false)
@@ -472,14 +537,12 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addCrateBarrelCluster(details, Vector3.new(283.5, 14.0, -162.5), -35)
 	addMinecart(details, Vector3.new(298, 14.0, -180.5), 18, true)
 
-	-- Entry Vestibule Tunnel (X = 288..318, Z = -182..-162, floor ramps smoothly Y = 14.0 -> 18.0!)
 	box(floors, "EntryFloorStart", 286, 296, 12.6, 14.0, -183, -161, ROCK_FLOOR, Enum.Material.Rock, true)
 	buildRamp(floors, "EntryRampUp", 295.5, 316.5, -182.5, -161.5, 14.0, 18.0, "+X", ROCK_DIRT, Enum.Material.Slate)
 	box(shell, "EntryWallN", 288, 316, 13.0, 31.0, -185, -182, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "EntryWallS", 288, 316, 13.0, 31.0, -162, -159, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "EntryCeilA", 288, 304, 27.6, 31.5, -185, -159, ROCK_CEIL, Enum.Material.Slate, true)
 	box(shell, "EntryCeilB", 303, 318, 29.8, 34.0, -185, -159, ROCK_SHELL, Enum.Material.Rock, true)
-	-- Stepped Pilgrammed rock ledges along entry walls
 	addRockRib(shell, "EntryRibN1", 294, 306, 14.0, 21.0, -182, -180.6, ROCK_STEP)
 	addRockRib(shell, "EntryRibS1", 298, 312, 15.0, 23.0, -163.4, -162, ROCK_STEP)
 	addMineSupportArch(details, Vector3.new(305, 16.0, -172), 18.0, 11.4, 90, false)
@@ -487,52 +550,37 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addWallTorch(details, Vector3.new(310, 22.0, -181.6), Vector3.new(0, 0, 1))
 
 	-- ============================================================================
-	-- 2. LORONG TAMBANG UTAMA YANG LUAS (X = 316..348, Z = -186..-292)
-	--    Multi-elevation stepped mine corridor (Y = 18 -> 23 -> 26 -> 29) turning North (-Z)!
+	-- 2. UPPER MAIN MINE GALLERY + UPPER BRANCHES 1 & 2 (X = 316..398, Z = -296..-158, Y = 18..31)
 	-- ============================================================================
-	-- Landing Hall (X = 316..348, Z = -196..-158, Y = 18.0)
 	box(floors, "MainGalleryFloor_0", 315.5, 349.0, 16.4, 18.0, -196.5, -157.5, ROCK_FLOOR, Enum.Material.Rock, true)
 	box(shell, "MainGallerySouthWall", 314, 352, 16.0, 38.0, -159, -155, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "MainGalleryEastWall_0", 347.5, 356, 16.0, 42.0, -206, -155, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "MainGalleryWestWall_0", 311, 316.5, 16.0, 48.0, -294, -182, ROCK_WALL, Enum.Material.Rock, true)
-	-- Layered stepped ceiling vaults (staggered heights for dramatic organic cave silhouette!)
 	box(shell, "MainGalleryCeil_0", 312, 353, 33.0, 48.0, -202, -155, ROCK_CEIL, Enum.Material.Slate, true)
 	box(shell, "MainGalleryCeil_1", 312, 353, 37.0, 48.0, -248, -201, ROCK_SHELL, Enum.Material.Rock, true)
 	box(shell, "MainGalleryCeil_2", 312, 353, 41.5, 48.0, -296, -247, ROCK_CEIL, Enum.Material.Slate, true)
 
-	-- Stepped Floor Ramp 1: Y = 18.0 -> 23.0 (Z = -196..-212)
 	buildRamp(floors, "GalleryRamp_18to23", 316, 348.5, -212.5, -196.0, 18.0, 23.0, "-Z", ROCK_DIRT, Enum.Material.Slate)
-	-- Mid Plateau 1: Y = 23.0 (Z = -212..-236, opens East into Branch 1 Copper Pocket!)
 	box(floors, "MainGalleryFloor_1", 315.5, 349.0, 16.4, 23.0, -236.5, -212.0, ROCK_FLOOR, Enum.Material.Rock, true)
-	-- East wall between Branch 1 (Z=-206..-232) and Branch 2 (Z=-262..-290)
 	box(shell, "MainGalleryEastWall_Mid", 347.5, 358, 16.0, 44.0, -262, -232, ROCK_WALL, Enum.Material.Rock, true)
-	-- Header rock above Branch 1 opening (Z = -232..-206, Y = 35..44)
 	box(shell, "Branch1HeaderRock", 347.5, 358, 35.0, 46.0, -234, -204, ROCK_CEIL, Enum.Material.Slate, true)
 
-	-- Stepped Floor Ramp 2: Y = 23.0 -> 26.0 (Z = -236..-248)
 	buildRamp(floors, "GalleryRamp_23to26", 316, 348.5, -248.5, -236.0, 23.0, 26.0, "-Z", ROCK_DIRT, Enum.Material.Slate)
-	-- Upper Shelf 2: Y = 26.0 (Z = -248..-262)
 	box(floors, "MainGalleryFloor_2", 315.5, 349.0, 16.4, 26.0, -262.5, -248.0, ROCK_FLOOR, Enum.Material.Rock, true)
-	-- Stepped Floor Ramp 3: Y = 26.0 -> 29.0 (Z = -262..-274)
 	buildRamp(floors, "GalleryRamp_26to29", 316, 348.5, -274.5, -262.0, 26.0, 29.0, "-Z", ROCK_DIRT, Enum.Material.Slate)
-	-- High Gallery Overlook: Y = 29.0 (Z = -274..-294, opens East into Branch 2 Iron Vein & North onto Chasm Bridge!)
 	box(floors, "MainGalleryFloor_3", 315.5, 349.0, 16.4, 29.0, -294.5, -274.0, ROCK_FLOOR, Enum.Material.Rock, true)
-	-- Header rock above Branch 2 opening (Z = -290..-262, Y = 41..48)
 	box(shell, "Branch2HeaderRock", 347.5, 358, 41.0, 48.0, -292, -260, ROCK_CEIL, Enum.Material.Slate, true)
 
-	-- Organic stepped Pilgrammed wall ledges & ceiling ribs inside Main Gallery (zero coplanar overlap!)
 	addRockRib(shell, "GalRibW1", 316.5, 319.2, 18.0, 27.5, -196, -184, ROCK_STEP)
 	addRockRib(shell, "GalRibW2", 316.5, 318.8, 23.0, 31.0, -232, -214, ROCK_SHELL)
 	addRockRib(shell, "GalRibW3", 316.5, 319.4, 26.0, 36.0, -266, -248, ROCK_STEP)
 	addRockRib(shell, "GalRibW4", 316.5, 319.0, 29.0, 39.0, -290, -276, ROCK_SHELL)
 	addRockRib(shell, "GalRibE1", 344.8, 347.5, 18.0, 29.0, -192, -166, ROCK_STEP)
 	addRockRib(shell, "GalRibE2", 345.0, 347.5, 25.0, 35.0, -258, -236, ROCK_STEP)
-	-- Stepped ceiling strata beams (visual depth overhead!)
 	addRockRib(shell, "GalCeilStrata1", 316.5, 347.5, 31.2, 33.4, -184, -176, ROCK_STEP)
 	addRockRib(shell, "GalCeilStrata2", 316.5, 347.5, 35.0, 37.4, -222, -214, ROCK_STEP)
 	addRockRib(shell, "GalCeilStrata3", 316.5, 347.5, 39.2, 41.8, -266, -258, ROCK_STEP)
 
-	-- Wooden Mine Support Arches + Hanging Lanterns + Wall Torches + Rusted Rails + Props along Main Gallery!
 	addMineSupportArch(details, Vector3.new(332, 18.0, -188), 26.0, 12.2, 0, true)
 	addMineSupportArch(details, Vector3.new(332, 23.0, -218), 26.0, 12.2, 0, true)
 	addMineSupportArch(details, Vector3.new(332, 26.0, -252), 26.0, 12.4, 0, true)
@@ -544,25 +592,20 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addWallTorch(details, Vector3.new(316.8, 33.5, -268), Vector3.new(1, 0, 0))
 	addWallTorch(details, Vector3.new(316.8, 34.5, -288), Vector3.new(1, 0, 0))
 
-	-- Minecart rail ties & rusted iron tracks running along the gallery floor
 	for rz = -192, -166, 6 do
 		makePart(details, "RailTieA", Vector3.new(4.2, 0.14, 0.55), CFrame.new(332, 18.08, rz), TIMBER_DARK, Enum.Material.Wood, false)
 	end
 	makePart(details, "RailSteelL0", Vector3.new(0.22, 0.18, 28), CFrame.new(330.4, 18.18, -179), IRON_DARK, Enum.Material.Metal, false)
 	makePart(details, "RailSteelR0", Vector3.new(0.22, 0.18, 28), CFrame.new(333.6, 18.18, -179), IRON_DARK, Enum.Material.Metal, false)
-
 	addCrateBarrelCluster(details, Vector3.new(343.5, 18.0, -162.5), -110)
 	addMinecart(details, Vector3.new(332, 18.0, -166), 6, false)
 	addCrateBarrelCluster(details, Vector3.new(321.0, 23.0, -231), 24)
 	addCrateBarrelCluster(details, Vector3.new(342.5, 26.0, -255), -65)
 
-	-- ============================================================================
-	-- 2A. CABANG MINING 1: EASTERN COPPER POCKET (X = 348..392, Z = -234..-204, Y = 23 -> 26)
-	-- ============================================================================
+	-- Upper Branch 1: Eastern Copper Pocket
 	box(floors, "Branch1FloorLow", 348.0, 362.5, 16.5, 23.0, -234.5, -204.5, ROCK_FLOOR, Enum.Material.Rock, true)
 	buildRamp(floors, "Branch1RampUp", 362.0, 374.0, -233.5, -205.5, 23.0, 26.0, "+X", ROCK_DIRT, Enum.Material.Slate)
 	box(floors, "Branch1FloorHigh", 373.5, 392.5, 16.5, 26.0, -234.5, -204.5, ROCK_FLOOR, Enum.Material.Rock, true)
-	-- Solid inner walls & stepped ceiling enclosing Branch 1 (zero void gaps!)
 	box(shell, "Branch1WallN", 348, 396, 16.5, 42.0, -238, -234, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "Branch1WallS", 348, 396, 16.5, 42.0, -204.5, -201, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "Branch1WallE", 392, 398, 16.5, 42.0, -238, -201, ROCK_WALL, Enum.Material.Rock, true)
@@ -574,13 +617,10 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addMinecart(details, Vector3.new(385.5, 26.0, -219), 82, true)
 	addCrateBarrelCluster(details, Vector3.new(357, 23.0, -230), 15)
 
-	-- ============================================================================
-	-- 2B. CABANG MINING 2: DEEP IRON VEIN ALCOVE (X = 348..398, Z = -296..-260, Y = 29 -> 31)
-	-- ============================================================================
+	-- Upper Branch 2: Upper Iron Alcove
 	box(floors, "Branch2FloorLow", 348.0, 368.5, 16.5, 29.0, -296.5, -260.5, ROCK_FLOOR, Enum.Material.Rock, true)
 	buildRamp(floors, "Branch2RampUp", 368.0, 378.0, -295.5, -261.5, 29.0, 31.0, "+X", ROCK_DIRT, Enum.Material.Slate)
 	box(floors, "Branch2FloorHigh", 377.5, 398.5, 16.5, 31.0, -296.5, -260.5, ROCK_FLOOR, Enum.Material.Rock, true)
-	-- Solid inner walls & ceiling enclosing Branch 2
 	box(shell, "Branch2WallN", 348, 402, 16.5, 44.0, -300, -296, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "Branch2WallS", 348, 402, 16.5, 44.0, -261, -257, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "Branch2WallE", 398, 404, 16.5, 44.0, -300, -257, ROCK_WALL, Enum.Material.Rock, true)
@@ -591,40 +631,34 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addCrateBarrelCluster(details, Vector3.new(388, 31.0, -276), -140)
 
 	-- ============================================================================
-	-- 3. JEMBATAN & JALUR MENURUN: SUBTERRANEAN RAVINE & BRIDGE (X = 316..384, Z = -294..-366)
-	--    Bridge slopes down smoothly Y = 29.0 -> 24.0; Ravine floor Y = 17.5 has rock ramp up to Y = 24!
-	--    Then descending stone ramp slopes Y = 24.0 -> 19.0 straight into Bandit King's Den!
+	-- 3. FIRST CHASM WOODEN BRIDGE & RAVINE (X = 316..384, Z = -348..-294, Bridge Y = 29 -> 24)
+	--    Solid rock wall at Z = -348 blocks straight-ahead view; mine turns down into Deep Shafts!
 	-- ============================================================================
-	-- Ravine enclosing shell (West wall X=314..317, East wall X=384..406, Ceil Y=50..56)
-	box(shell, "RavineWallW", 313, 317.5, 16.5, 54.0, -368, -292, ROCK_WALL, Enum.Material.Rock, true)
-	box(shell, "RavineWallE", 384, 406, 16.5, 54.0, -368, -294, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "RavineWallW", 313, 317.5, 16.5, 54.0, -350, -292, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "RavineWallE", 384, 406, 16.5, 54.0, -352, -294, ROCK_WALL, Enum.Material.Rock, true)
 	box(shell, "RavineWallS_East", 348, 386, 16.5, 54.0, -298, -292, ROCK_WALL, Enum.Material.Rock, true)
-	box(shell, "RavineCeil", 313, 406, 50.5, 56.5, -368, -292, ROCK_CEIL, Enum.Material.Slate, true)
-	-- Stepped ravine rock strata for epic vertical scale!
-	addRockRib(shell, "RavineRibW1", 317.5, 321.0, 17.5, 34.0, -338, -304, ROCK_STEP)
-	addRockRib(shell, "RavineRibE1", 380.0, 384.0, 17.5, 38.0, -342, -302, ROCK_STEP)
+	-- Solid sightline blocker at North of Ravine Landing (leaves ONLY X = 317..339.5 open to Deep Shaft!)
+	box(shell, "RavineWallN_SightBlocker", 339.5, 406, 16.5, 54.0, -354, -346.5, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "RavineShaftHeader", 313, 342, 38.0, 56.0, -354, -345.5, ROCK_CEIL, Enum.Material.Slate, true)
+	box(shell, "RavineCeil", 313, 406, 50.5, 56.5, -352, -292, ROCK_CEIL, Enum.Material.Slate, true)
+	addRockRib(shell, "RavineRibW1", 317.5, 321.0, 17.5, 34.0, -334, -304, ROCK_STEP)
+	addRockRib(shell, "RavineRibE1", 380.0, 384.0, 17.5, 38.0, -340, -302, ROCK_STEP)
+	addRockRib(shell, "RavineRibN1", 342.0, 378.0, 24.0, 36.0, -346.5, -344.2, ROCK_STEP)
 
-	-- Ravine Floor strictly above ForestCentralCoreFloor (Y = 17.5, solid slab 16.2..17.5)
-	box(floors, "RavineFloorBed", 316, 386, 16.2, 17.5, -340, -293, ROCK_SHELL, Enum.Material.Rock, true)
-	-- Glowing subterranean mineral pool accent in west corner of ravine (non-lethal decorative puddle)
+	box(floors, "RavineFloorBed", 316, 386, 16.2, 17.5, -342, -293, ROCK_SHELL, Enum.Material.Rock, true)
 	local pool = makePart(details, "RavineWaterPool", Vector3.new(18, 0.25, 22), CFrame.new(330, 17.58, -314), Color3.fromRGB(46, 108, 128), Enum.Material.SmoothPlastic, false)
 	pool.Transparency = 0.25
-
-	-- Walkable rock escape ramp from Ravine Floor (Y = 17.5) up to North Bridge Landing (Y = 24.0) so player is NEVER stuck!
 	buildRamp(floors, "RavineEscapeRamp", 356, 378, -342, -316, 17.5, 24.0, "-Z", ROCK_STEP, Enum.Material.Rock)
 
-	-- Sturdy Descending Timber Bridge spanning Ravine: Z = -294 (Y = 29.0) -> Z = -334 (Y = 24.0), X = 326..342 (16 studs wide!)
 	local bridgeLen = 40.0
 	local bridgeRise = 5.0
 	local bridgeHyp = math.sqrt(bridgeLen * bridgeLen + bridgeRise * bridgeRise)
-	local bridgePitch = math.atan2(bridgeRise, bridgeLen) -- slopes down toward -Z
-	local bridgeMidPos = Vector3.new(334, 26.5, -314)
-	-- Smooth invisible collision deck + visible weathered wooden planks & guide rails
+	local bridgePitch = math.atan2(bridgeRise, bridgeLen)
 	makePart(
 		floors,
 		"ChasmBridgeDeck",
 		Vector3.new(15.6, 0.9, bridgeHyp + 0.6),
-		CFrame.new(bridgeMidPos) * CFrame.Angles(-bridgePitch, 0, 0),
+		CFrame.new(334, 26.5, -314) * CFrame.Angles(-bridgePitch, 0, 0),
 		TIMBER_PLANK,
 		Enum.Material.WoodPlanks,
 		true
@@ -643,13 +677,11 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 			local py = 29.0 - bridgeRise * u
 			makePart(details, "BridgePost", Vector3.new(0.85, 3.6, 0.85), CFrame.new(bx, py + 1.8, pz), TIMBER_DARK, Enum.Material.Wood, true)
 			if pIdx == 0 or pIdx == 2 or pIdx == 4 then
-				-- Tall lantern hangers right on the bridge posts!
 				makePart(details, "BridgeLanternPost", Vector3.new(0.42, 4.2, 0.42), CFrame.new(bx, py + 5.2, pz), TIMBER_DARK, Enum.Material.Wood, false)
 				addHangingLantern(details, Vector3.new(bx + (if bx < 334 then 0.6 else -0.6), py + 7.1, pz), 0.7, 1.55, 30)
 			end
 		end
 	end
-	-- Heavy timber bridge support stilts anchored firmly to the ravine floor
 	for _, stZ in { -304, -324 } do
 		local u = (-294 - stZ) / bridgeLen
 		local topY = 29.0 - bridgeRise * u - 0.3
@@ -658,154 +690,346 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 		makePart(details, "BridgeStiltR", Vector3.new(1.5, h, 1.5), CFrame.new(340.5, 17.5 + h * 0.5, stZ), TIMBER_DARK, Enum.Material.Wood, true)
 	end
 
-	-- North Bridge Landing Terrace (X = 317..384, Z = -346..-334, Y = 24.0)
-	box(floors, "BridgeNorthLanding", 317, 384, 16.5, 24.0, -346.5, -333.5, ROCK_FLOOR, Enum.Material.Rock, true)
-	-- Wide Descending Stone Stair/Ramp from Y = 24.0 -> Y = 19.0 into the Boss Arena (X = 342..382, Z = -368..-346)
-	buildRamp(floors, "BossApproachRamp", 342, 382, -368.0, -346.0, 19.0, 24.0, "+Z", ROCK_STEP, Enum.Material.Cobblestone)
-	box(shell, "ApproachWallW", 317, 342.5, 16.5, 52.0, -370, -346, ROCK_WALL, Enum.Material.Rock, true)
-	-- Grand Torchlit Boss Den Entry Archway at Z = -365 (framing the circular arena ahead!)
-	addMineSupportArch(details, Vector3.new(362, 19.0, -365), 32.0, 16.5, 0, true)
-	addWallTorch(details, Vector3.new(343.2, 25.0, -356), Vector3.new(1, 0, 0), 2.0, 38)
-	addWallTorch(details, Vector3.new(382.8, 25.0, -356), Vector3.new(-1, 0, 0), 2.0, 38)
+	-- North Bridge Landing Terrace (Y = 24.0) leading cleanly into the timbered Deep Shaft Tunnel!
+	box(floors, "BridgeNorthLanding", 317, 384, 16.5, 24.0, -347.5, -333.5, ROCK_FLOOR, Enum.Material.Rock, true)
+	addMineSupportArch(details, Vector3.new(328, 24.0, -346.5), 21.0, 12.2, 0, true)
+	local shaftSign = makePart(details, "DeepShaftSign", Vector3.new(10.4, 2.0, 0.45), CFrame.new(328, 36.2, -345.3), TIMBER_DARK, Enum.Material.WoodPlanks, false)
+	attachSignLabel(shaftSign, Enum.NormalId.Back, "DEEP MINE SHAFTS  v", Color3.fromRGB(255, 204, 126))
+	addWallTorch(details, Vector3.new(352, 29.0, -344.0), Vector3.new(0, 0, 1))
+	addCrateBarrelCluster(details, Vector3.new(347, 24.0, -342), -150)
 
 	-- ============================================================================
-	-- 4. RUANG ARENA BOSS MELINGKAR YANG LUAS: BANDIT KING'S DEN
-	--    Center: (362, 19.0, -404), Radius: 40 studs (80-stud circular fighting arena!)
+	-- 4. WINDING 2-LEG DEEP MINE SHAFT DESCENT (Y = 24.0 -> 11.0 -> -4.0 -> -15.0 -> -30.0!)
+	--    Leg 1 drops North (-Z) inside X = 316.5..339.5; Leg 2 bends East (+X) along Z = -452..-432!
 	-- ============================================================================
-	local arenaCenter = Vector3.new(362, 19.0, -404)
-	local arenaRadius = 40.0
+	-- Leg 1 Enclosing Shell (West X=313..316.5, East X=339.5..343.5 leaving Z=-452..-432 open East, North Z=-456..-452)
+	box(shell, "Shaft1WallW", 313, 316.5, -8.0, 42.0, -456, -346, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "Shaft1WallE_Upper", 339.5, 343.5, -8.0, 42.0, -432, -346, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "Shaft1WallN", 313, 344, -8.0, 26.0, -456, -452, ROCK_WALL, Enum.Material.Rock, true)
+	-- Stepped descending ceiling slabs (guaranteed 14+ stud headroom along entire slope!)
+	box(shell, "Shaft1CeilA", 313, 343.5, 38.0, 43.0, -366, -346, ROCK_CEIL, Enum.Material.Slate, true)
+	box(shell, "Shaft1CeilB", 313, 343.5, 31.0, 40.0, -384, -365, ROCK_SHELL, Enum.Material.Rock, true)
+	box(shell, "Shaft1CeilC", 313, 343.5, 25.5, 33.0, -408, -383, ROCK_CEIL, Enum.Material.Slate, true)
+	box(shell, "Shaft1CeilD", 313, 343.5, 19.0, 27.0, -424, -407, ROCK_SHELL, Enum.Material.Rock, true)
+	box(shell, "Shaft1CeilE", 313, 343.5, 11.8, 21.0, -456, -423, ROCK_CEIL, Enum.Material.Slate, true)
 
-	-- Solid seamless rock floor slab spanning entire circular Boss Arena (Y = 16.5..19.0)
-	box(floors, "BossArenaSubFloor", 316, 408, 16.5, 18.85, -452, -366, ROCK_SHELL, Enum.Material.Rock, true)
-	-- Smooth circular cobblestone fighting floor (Cylinder rotated flat at Y = 19.0 top!)
+	-- Leg 1 Walkable Ramps & Mid-Landing (gentle ~19.5 deg slope!)
+	buildRamp(floors, "ShaftRamp1A", 316.5, 339.5, -382.5, -346.5, 11.0, 24.0, "+Z", ROCK_DIRT, Enum.Material.Slate)
+	box(floors, "ShaftRamp1A_Under", 316.0, 340.0, 9.0, 11.0, -382.5, -346.5, ROCK_SHELL, Enum.Material.Rock, true)
+	box(floors, "ShaftMidLanding", 316.0, 340.0, 9.0, 11.0, -394.5, -382.0, ROCK_FLOOR, Enum.Material.Rock, true)
+	buildRamp(floors, "ShaftRamp1B", 316.5, 339.5, -434.5, -394.0, -4.0, 11.0, "+Z", ROCK_DIRT, Enum.Material.Slate)
+	box(floors, "ShaftRamp1B_Under", 316.0, 340.0, -6.0, -4.0, -434.5, -394.0, ROCK_SHELL, Enum.Material.Rock, true)
+	box(floors, "ShaftLowerElbow", 316.0, 340.0, -6.5, -4.0, -452.5, -434.0, ROCK_FLOOR, Enum.Material.Rock, true)
+
+	addRockRib(shell, "Shaft1RibW1", 316.5, 318.6, 11.0, 25.0, -388, -372, ROCK_STEP)
+	addRockRib(shell, "Shaft1RibE1", 337.4, 339.5, -4.0, 12.0, -428, -406, ROCK_STEP)
+	addMineSupportArch(details, Vector3.new(328, 17.5, -364), 21.0, 11.8, 0, true)
+	addMineSupportArch(details, Vector3.new(328, 11.0, -388), 21.0, 12.2, 0, true)
+	addMineSupportArch(details, Vector3.new(328, 3.5, -414), 21.0, 12.2, 0, true)
+	addMineSupportArch(details, Vector3.new(328, -4.0, -442), 21.0, 13.0, 0, true)
+	addWallTorch(details, Vector3.new(317.0, 16.5, -384), Vector3.new(1, 0, 0))
+	addWallTorch(details, Vector3.new(328, 2.0, -451.6), Vector3.new(0, 0, 1), 1.9, 38)
+	addCrateBarrelCluster(details, Vector3.new(320.5, 11.0, -389), 20)
+	addMinecart(details, Vector3.new(321.5, -4.0, -438), 12, true)
+
+	-- Leg 2 Eastward Descent (X = 339.5..400, Z = -452..-432, Y = -4.0 -> -15.0 -> -30.0)
+	box(shell, "Shaft2WallN", 339.0, 402.0, -33.0, 16.0, -456, -452, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "Shaft2WallS", 339.0, 402.0, -33.0, 16.0, -432, -428, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "Shaft2CeilA", 339.0, 356.0, 11.5, 16.5, -456, -428, ROCK_CEIL, Enum.Material.Slate, true)
+	box(shell, "Shaft2CeilB", 355.0, 370.0, 4.5, 12.5, -456, -428, ROCK_SHELL, Enum.Material.Rock, true)
+	box(shell, "Shaft2CeilC", 369.0, 384.0, -1.0, 6.0, -456, -428, ROCK_CEIL, Enum.Material.Slate, true)
+	box(shell, "Shaft2CeilD", 383.0, 396.0, -8.5, 0.5, -456, -428, ROCK_SHELL, Enum.Material.Rock, true)
+	box(shell, "Shaft2CeilE", 395.0, 402.0, -16.5, -7.5, -456, -428, ROCK_CEIL, Enum.Material.Slate, true)
+
+	buildRamp(floors, "ShaftRamp2A", 339.5, 366.5, -452.0, -432.0, -15.0, -4.0, "-X", ROCK_DIRT, Enum.Material.Slate)
+	box(floors, "ShaftRamp2A_Under", 339.5, 366.5, -17.5, -15.0, -452.5, -431.5, ROCK_SHELL, Enum.Material.Rock, true)
+	box(floors, "Shaft2MidShelf", 366.0, 374.5, -17.5, -15.0, -452.5, -431.5, ROCK_FLOOR, Enum.Material.Rock, true)
+	buildRamp(floors, "ShaftRamp2B", 374.0, 400.5, -452.0, -432.0, -30.0, -15.0, "-X", ROCK_DIRT, Enum.Material.Slate)
+	box(floors, "ShaftRamp2B_Under", 374.0, 400.5, -32.5, -30.0, -452.5, -431.5, ROCK_SHELL, Enum.Material.Rock, true)
+
+	addMineSupportArch(details, Vector3.new(352, -9.5, -442), 18.5, 11.8, 90, true)
+	addMineSupportArch(details, Vector3.new(370, -15.0, -442), 18.5, 12.2, 90, true)
+	addMineSupportArch(details, Vector3.new(388, -23.0, -442), 18.5, 12.0, 90, true)
+	addWallTorch(details, Vector3.new(360, -7.5, -451.6), Vector3.new(0, 0, 1))
+	addWallTorch(details, Vector3.new(384, -18.5, -432.4), Vector3.new(0, 0, -1))
+
+	-- ============================================================================
+	-- 5. DEEP MINE CROSSROADS HUB (X = 400..436, Z = -458..-422, floor Y = -30.0, ceil Y = -16.5)
+	--    3-Way Underground Junction: EAST = Mining Cavern | SOUTH = Bandit Outpost | NORTH = Boss Gauntlet!
+	-- ============================================================================
+	box(floors, "DeepHubFloor", 399.5, 436.5, -32.5, -30.0, -458.5, -421.5, ROCK_FLOOR, Enum.Material.Rock, true)
+	box(shell, "DeepHubCeil", 398, 438, -16.5, -14.8, -460, -420, ROCK_CEIL, Enum.Material.Slate, true)
+	-- 4 Corner Pillars enclosing the Hub while leaving West (Shaft), East (Mining), South (Outpost), North (Gauntlet) open!
+	box(shell, "DeepHubCornerNW", 398, 406, -32.5, -16.0, -460, -452, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "DeepHubCornerSW", 398, 406, -32.5, -16.0, -432, -420, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "DeepHubCornerNE", 428, 438, -32.5, -16.0, -460, -450, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "DeepHubCornerSE", 428, 438, -32.5, -16.0, -428, -420, ROCK_WALL, Enum.Material.Rock, true)
+
+	addMineSupportArch(details, Vector3.new(403, -30.0, -442), 18.5, 11.8, 90, true)
+	addMineSupportArch(details, Vector3.new(433, -30.0, -439), 20.0, 11.8, 90, true)
+	addMineSupportArch(details, Vector3.new(417, -30.0, -424), 20.0, 11.8, 0, true)
+	addMineSupportArch(details, Vector3.new(417, -30.0, -456), 20.0, 11.8, 0, true)
+	addCrateBarrelCluster(details, Vector3.new(404, -30.0, -426), 35)
+	addMinecart(details, Vector3.new(428, -30.0, -452), -45, false)
+
+	-- Central Underground 3-Way Wooden Signpost in Deep Crossroads Hub (readable immediately facing East +X!)
+	local hubSignPos = Vector3.new(418, -30.0, -440)
+	makePart(details, "HubSignPost", Vector3.new(0.75, 9.6, 0.75), CFrame.new(hubSignPos + Vector3.new(0, 4.8, 0)), TIMBER_DARK, Enum.Material.Wood, true)
+	local sEast = makePart(details, "SignMining", Vector3.new(0.35, 1.45, 7.8), CFrame.new(hubSignPos + Vector3.new(0.2, 8.2, 0)), TIMBER_MID, Enum.Material.WoodPlanks, false)
+	attachSignLabel(sEast, Enum.NormalId.Left, "MINING CAVERN ^", Color3.fromRGB(246, 186, 108))
+	attachSignLabel(sEast, Enum.NormalId.Right, "EXIT SHAFTS ^", Color3.fromRGB(224, 214, 186))
+	local sNorth = makePart(details, "SignBoss", Vector3.new(0.35, 1.45, 7.8), CFrame.new(hubSignPos + Vector3.new(-0.2, 6.4, -2.6)), TIMBER_DARK, Enum.Material.WoodPlanks, false)
+	attachSignLabel(sNorth, Enum.NormalId.Left, "<- KING'S DEN", Color3.fromRGB(255, 128, 96))
+	attachSignLabel(sNorth, Enum.NormalId.Right, "KING'S DEN ->", Color3.fromRGB(255, 128, 96))
+	local sSouth = makePart(details, "SignOutpost", Vector3.new(0.35, 1.45, 7.8), CFrame.new(hubSignPos + Vector3.new(-0.2, 4.6, 2.6)), TIMBER_MID, Enum.Material.WoodPlanks, false)
+	attachSignLabel(sSouth, Enum.NormalId.Left, "BANDIT OUTPOST ->", Color3.fromRGB(238, 224, 176))
+	attachSignLabel(sSouth, Enum.NormalId.Right, "<- BANDIT OUTPOST", Color3.fromRGB(238, 224, 176))
+
+	-- ============================================================================
+	-- 6. CABANG A — DEEP MINING CAVERN (Stoneman Spawn-Ready! X = 436..522, Z = -472..-408, Y = -30 -> -34)
+	-- ============================================================================
+	box(floors, "MiningCavernEntry", 436.0, 452.5, -36.0, -30.0, -451.0, -427.0, ROCK_FLOOR, Enum.Material.Rock, true)
+	buildRamp(floors, "MiningCavernRamp", 452.0, 466.5, -451.0, -427.0, -34.0, -30.0, "-X", ROCK_DIRT, Enum.Material.Slate)
+	box(floors, "MiningCavernFloor", 466.0, 522.5, -36.5, -34.0, -472.5, -407.5, ROCK_FLOOR, Enum.Material.Rock, true)
+	-- Inner stone mining ring & ceiling dome strictly <= -16.0 (below SeaFloor -14.5!)
+	box(shell, "MiningCavernCeil", 436, 526, -16.5, -14.8, -476, -404, ROCK_CEIL, Enum.Material.Slate, true)
+	box(shell, "MiningCavernWallN", 462, 526, -36.5, -16.0, -476, -472, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "MiningCavernWallS", 462, 526, -36.5, -16.0, -408, -404, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "MiningCavernWallE", 522, 526, -36.5, -16.0, -476, -404, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "MiningCavernEntryWallN", 436, 466, -36.5, -16.0, -476, -450.5, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "MiningCavernEntryWallS", 436, 466, -36.5, -16.0, -427.5, -404, ROCK_WALL, Enum.Material.Rock, true)
+	-- Stepped Pilgrammed rock ledges & ceiling stalactites inside Deep Mining Cavern!
+	addRockRib(shell, "MineCavRibN", 472, 514, -34.0, -23.0, -472, -468.5, ROCK_STEP)
+	addRockRib(shell, "MineCavRibS", 474, 512, -34.0, -24.0, -411.5, -408, ROCK_STEP)
+	addRockRib(shell, "MineCavRibE", 518.5, 522, -34.0, -21.0, -464, -416, ROCK_SHELL)
+	addRockRib(shell, "MineCavPillarA", 478, 484, -34.0, -16.5, -456, -450, ROCK_WALL)
+	addRockRib(shell, "MineCavPillarB", 478, 484, -34.0, -16.5, -428, -422, ROCK_WALL)
+	addMineSupportArch(details, Vector3.new(448, -30.0, -439), 21.0, 11.8, 90, true)
+	addHangingLantern(details, Vector3.new(494, -16.8, -440), 4.2, 2.1, 46)
+	addWallTorch(details, Vector3.new(484.2, -26.5, -453), Vector3.new(1, 0, 0), 1.9, 38)
+	addWallTorch(details, Vector3.new(484.2, -26.5, -425), Vector3.new(1, 0, 0), 1.9, 38)
+	addWallTorch(details, Vector3.new(518.0, -26.0, -440), Vector3.new(-1, 0, 0), 2.1, 42)
+	addMinecart(details, Vector3.new(486, -34.0, -460), 40, true)
+	addCrateBarrelCluster(details, Vector3.new(469, -34.0, -420), -25)
+
+	-- ============================================================================
+	-- 7. CABANG B — BANDIT OUTPOST / GUDANG BANDIT (Thief & Brute Guardroom-Ready!)
+	--    South corridor (X=406..428, Z=-422..-384) turns West into Guardroom (X=342..394, Z=-422..-364, Y=-28)!
+	-- ============================================================================
+	box(floors, "OutpostCorridorFloor", 405.5, 428.5, -32.5, -30.0, -422.5, -382.5, ROCK_FLOOR, Enum.Material.Rock, true)
+	buildRamp(floors, "OutpostStepUpRamp", 393.5, 406.0, -408.0, -386.0, -30.0, -28.0, "-X", TIMBER_PLANK, Enum.Material.WoodPlanks)
+	box(floors, "OutpostGuardFloor", 342.0, 394.0, -32.5, -28.0, -422.5, -363.5, ROCK_FLOOR, Enum.Material.Cobblestone, true)
+	-- Solid sealed shell strictly <= -16.0
+	box(shell, "OutpostCeil", 338, 432, -16.5, -14.8, -426, -360, ROCK_CEIL, Enum.Material.Slate, true)
+	box(shell, "OutpostWallE", 428, 432, -32.5, -16.0, -422, -380, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "OutpostCorrWallS", 392, 432, -32.5, -16.0, -384, -380, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "OutpostCorrWallW_N", 394, 406, -32.5, -16.0, -426, -408, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "OutpostWallN", 338, 396, -32.5, -16.0, -426, -422, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "OutpostWallS", 338, 396, -32.5, -16.0, -364, -360, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "OutpostWallW", 338, 342.5, -32.5, -16.0, -426, -360, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "OutpostWallE_S", 393.5, 398, -32.5, -16.0, -386, -360, ROCK_WALL, Enum.Material.Rock, true)
+	addRockRib(shell, "OutpostRibW", 342.5, 345.0, -28.0, -18.5, -412, -374, ROCK_STEP)
+
+	-- Guardroom Storytelling Props: War Table, Weapon Rack, Supply Crates/Barrels, Bedrolls, Crimson Banners & Torches!
+	addMineSupportArch(details, Vector3.new(417, -30.0, -402), 20.0, 11.8, 0, true)
+	addMineSupportArch(details, Vector3.new(395, -28.0, -397), 20.0, 10.6, 90, false)
+	addBanditTable(details, Vector3.new(374, -28.0, -394), -12)
+	addWeaponRack(details, Vector3.new(352, -28.0, -392), 90)
+	addCrateBarrelCluster(details, Vector3.new(386, -28.0, -416), -120)
+	addCrateBarrelCluster(details, Vector3.new(385, -28.0, -370), 45)
+	addCrateBarrelCluster(details, Vector3.new(356, -28.0, -369), 15)
+	addBanditBanner(details, Vector3.new(346, -28.0, -382), 90, 10.2)
+	addBanditBanner(details, Vector3.new(346, -28.0, -404), 90, 10.2)
+	-- Bandit sleeping bedrolls in the back corner
+	for i, bz in { -414, -408 } do
+		makePart(details, "Bedroll_" .. tostring(i), Vector3.new(6.2, 0.42, 3.0), CFrame.new(365, -27.78, bz) * CFrame.Angles(0, math.rad(i * 6 - 4), 0), CLOTH_BEDROLL, Enum.Material.Fabric, false)
+		makePart(details, "Pillow_" .. tostring(i), Vector3.new(1.3, 0.58, 2.4), CFrame.new(362.5, -27.55, bz), Color3.fromRGB(186, 174, 152), Enum.Material.Fabric, false)
+	end
+	addWallTorch(details, Vector3.new(368, -22.0, -421.6), Vector3.new(0, 0, 1), 1.9, 38)
+	addWallTorch(details, Vector3.new(368, -22.0, -364.4), Vector3.new(0, 0, -1), 1.9, 38)
+	addWallTorch(details, Vector3.new(343.0, -22.0, -393), Vector3.new(1, 0, 0), 1.85, 36)
+
+	-- ============================================================================
+	-- 8. LORONG BERKELOK MENUJU GERBANG BOSS: THE KING'S GAUNTLET
+	--    North (Z = -458..-514, Y = -30 -> -34) -> West (X = 406..348, Y = -34 -> -38) -> North (Z = -514..-566, Y = -38 -> -42)
+	-- ============================================================================
+	-- Gauntlet Leg A (North -Z, X = 406..428, Z = -514..-458)
+	box(floors, "GauntletA_Start", 405.5, 428.5, -36.5, -30.0, -464.5, -457.5, ROCK_FLOOR, Enum.Material.Rock, true)
+	buildRamp(floors, "GauntletA_Ramp", 406.0, 428.0, -488.5, -464.0, -34.0, -30.0, "+Z", ROCK_DIRT, Enum.Material.Slate)
+	box(floors, "GauntletA_Elbow", 404.0, 428.5, -36.5, -34.0, -514.5, -488.0, ROCK_FLOOR, Enum.Material.Rock, true)
+	box(shell, "GauntletA_WallW", 402, 406.0, -36.5, -16.0, -492, -458, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "GauntletA_WallE", 428.0, 432, -36.5, -16.0, -518, -458, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "GauntletA_WallN", 402, 432, -36.5, -16.0, -518, -514, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "GauntletA_Ceil", 402, 432, -16.5, -14.8, -518, -458, ROCK_CEIL, Enum.Material.Slate, true)
+	addMineSupportArch(details, Vector3.new(417, -32.0, -476), 20.0, 12.2, 0, true)
+	addMineSupportArch(details, Vector3.new(417, -34.0, -502), 20.0, 13.0, 0, true)
+	addBanditBanner(details, Vector3.new(425.5, -34.0, -506), -90, 11.2)
+	addWallTorch(details, Vector3.new(417, -27.5, -513.6), Vector3.new(0, 0, 1), 1.95, 38)
+	addCrateBarrelCluster(details, Vector3.new(423.5, -34.0, -510), -135)
+
+	-- Gauntlet Leg B (West -X, X = 346..406, Z = -514..-492, Y = -34 -> -38)
+	buildRamp(floors, "GauntletB_Ramp", 374.0, 404.5, -514.0, -492.0, -38.0, -34.0, "+X", ROCK_DIRT, Enum.Material.Slate)
+	box(floors, "GauntletB_Under", 374.0, 404.5, -40.5, -38.0, -514.5, -491.5, ROCK_SHELL, Enum.Material.Rock, true)
+	box(floors, "GauntletB_Turn", 345.5, 374.5, -40.5, -38.0, -514.5, -491.5, ROCK_FLOOR, Enum.Material.Rock, true)
+	box(shell, "GauntletB_WallS", 342, 406, -40.5, -16.0, -492, -488, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "GauntletB_WallN_East", 378, 406, -40.5, -16.0, -518, -514, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "GauntletB_WallW", 342, 346.0, -40.5, -16.0, -518, -488, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "GauntletB_Ceil", 342, 406, -16.5, -14.8, -518, -488, ROCK_CEIL, Enum.Material.Slate, true)
+	addMineSupportArch(details, Vector3.new(389, -36.0, -503), 20.0, 13.0, 90, true)
+	addMineSupportArch(details, Vector3.new(362, -38.0, -503), 20.0, 14.0, 90, true)
+	addBanditBanner(details, Vector3.new(386, -35.8, -494), 180, 11.2)
+	addBanditBanner(details, Vector3.new(362, -38.0, -494), 180, 11.5)
+	addWallTorch(details, Vector3.new(346.4, -31.5, -503), Vector3.new(1, 0, 0), 2.0, 40)
+
+	-- Gauntlet Leg C (Ceremonial Descending Boss Approach North -Z, X = 346..378, Z = -568..-514, Y = -38 -> -42!)
+	box(floors, "GauntletC_Top", 345.5, 378.5, -44.5, -38.0, -522.5, -513.5, ROCK_FLOOR, Enum.Material.Cobblestone, true)
+	buildRamp(floors, "GauntletC_StairRamp", 346.0, 378.0, -552.5, -522.0, -42.0, -38.0, "+Z", ROCK_STEP, Enum.Material.Cobblestone)
+	box(floors, "GauntletC_Landing", 345.5, 378.5, -44.5, -42.0, -570.0, -552.0, ROCK_FLOOR, Enum.Material.Cobblestone, true)
+	box(shell, "GauntletC_WallW", 341.5, 346.0, -44.5, -16.0, -572, -514, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "GauntletC_WallE", 378.0, 382.5, -44.5, -16.0, -572, -514, ROCK_WALL, Enum.Material.Rock, true)
+	box(shell, "GauntletC_Ceil", 341.5, 382.5, -16.5, -14.8, -572, -514, ROCK_CEIL, Enum.Material.Slate, true)
+
+	-- Crimson Banner Corridor & Grand Boss Gate Framing!
+	for _, bz in { -524, -540, -556 } do
+		local by = if bz == -524 then -38.3 elseif bz == -540 then -40.4 else -42.0
+		addBanditBanner(details, Vector3.new(348.5, by, bz), 90, 12.0)
+		addBanditBanner(details, Vector3.new(375.5, by, bz), -90, 12.0)
+	end
+	addWallTorch(details, Vector3.new(346.4, -33.5, -532), Vector3.new(1, 0, 0), 2.1, 42)
+	addWallTorch(details, Vector3.new(377.6, -33.5, -532), Vector3.new(-1, 0, 0), 2.1, 42)
+	addWallTorch(details, Vector3.new(346.4, -35.5, -556), Vector3.new(1, 0, 0), 2.1, 42)
+	addWallTorch(details, Vector3.new(377.6, -35.5, -556), Vector3.new(-1, 0, 0), 2.1, 42)
+
+	-- Grand Iron-Bound Boss Gate Archway at Z = -566
+	addMineSupportArch(details, Vector3.new(362, -42.0, -566), 30.0, 17.5, 0, true)
+	local bossGateSign = makePart(details, "BossDenGateSign", Vector3.new(14.5, 2.4, 0.5), CFrame.new(362, -24.0, -564.8), TIMBER_DARK, Enum.Material.Wood, false)
+	attachSignLabel(bossGateSign, Enum.NormalId.Back, "BANDIT KING'S DEN", Color3.fromRGB(255, 146, 88))
+
+	-- ============================================================================
+	-- 9. DEEP CIRCULAR BOSS ARENA: BANDIT KING'S DEN
+	--    Center: (362, -42.0, -610), Radius: 44 studs (88-stud circular fighting arena!)
+	--    Ceiling dome -16.0..-17.5 (26 studs tall!), 100% below Big Bay SeaFloor (-13.8)!
+	-- ============================================================================
+	local arenaCenter = Vector3.new(362, -42.0, -610)
+	local arenaRadius = 44.0
+
+	box(floors, "BossArenaSubFloor", 312, 412, -44.8, -42.15, -660, -566, ROCK_SHELL, Enum.Material.Rock, true)
 	local arenaDisk = makePart(
 		floors,
 		"BossArenaFloorDisk",
 		Vector3.new(0.40, arenaRadius * 2 + 2.0, arenaRadius * 2 + 2.0),
-		CFrame.new(arenaCenter.X, 18.80, arenaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		CFrame.new(arenaCenter.X, -42.20, arenaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		ROCK_FLOOR,
 		Enum.Material.Cobblestone,
 		true
 	)
 	arenaDisk.Shape = Enum.PartType.Cylinder
-	-- Inner worn-earth combat ring decal (slightly proud by 0.04 studs, zero Z-fighting!)
 	local innerRing = makePart(
 		details,
 		"BossArenaDirtRing",
-		Vector3.new(0.10, 48.0, 48.0),
-		CFrame.new(arenaCenter.X, 19.02, arenaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Vector3.new(0.10, 54.0, 54.0),
+		CFrame.new(arenaCenter.X, -41.98, arenaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		ROCK_DIRT,
 		Enum.Material.Ground,
 		false
 	)
 	innerRing.Shape = Enum.PartType.Cylinder
 
-	-- 16-Sided Stepped Circular Cavern Walls & Domed Layered Ceiling (leaves South entry Z = -364 wide open!)
+	-- 16-Sided Stepped Circular Cavern Walls & Vaulted Ceiling Dome (leaves South Boss Gate wide open!)
 	local segCount = 16
 	for i = 0, segCount - 1 do
 		local ang = (i / segCount) * math.pi * 2
-		-- South entry sits at +Z (sin(ang) > 0.86, i.e., ang around +90 deg = pi/2)
 		local sinA = math.sin(ang)
 		local cosA = math.cos(ang)
 		local isEntryOpening = (sinA > 0.82 and math.abs(cosA) < 0.56)
 
-		local segWidth = (2 * math.pi * arenaRadius / segCount) + 4.8
+		local segWidth = (2 * math.pi * arenaRadius / segCount) + 5.2
 		local wallPos = Vector3.new(arenaCenter.X + cosA * (arenaRadius + 2.4), arenaCenter.Y, arenaCenter.Z + sinA * (arenaRadius + 2.4))
 		local lookInCF = CFrame.lookAt(wallPos, arenaCenter)
 
 		if not isEntryOpening then
-			-- Tier 1 lower rugged rock wall (Y = 18..36)
 			makePart(
 				shell,
 				"ArenaWallLow_" .. tostring(i),
-				Vector3.new(segWidth, 22.0, 6.0),
-				lookInCF * CFrame.new(0, 10.0, 0),
+				Vector3.new(segWidth, 16.0, 6.2),
+				lookInCF * CFrame.new(0, 7.5, 0),
 				if i % 2 == 0 then ROCK_WALL else ROCK_SHELL,
 				Enum.Material.Rock,
 				true
 			)
-			-- Tier 2 stepped inward upper wall ledge (Y = 35..54) — authentic Pilgrammed terraced cavern!
 			makePart(
 				shell,
 				"ArenaWallHigh_" .. tostring(i),
-				Vector3.new(segWidth * 0.94, 20.0, 6.2),
-				lookInCF * CFrame.new(0, 27.5, -2.8),
+				Vector3.new(segWidth * 0.94, 14.0, 6.4),
+				lookInCF * CFrame.new(0, 20.5, -2.8),
 				if i % 2 == 0 then ROCK_STEP else ROCK_WALL,
 				Enum.Material.Slate,
 				true
 			)
 		else
-			-- Over-arch cliff header spanning cleanly above the Arena South Entrance (Y = 36..56)
 			makePart(
 				shell,
 				"ArenaEntryHeader_" .. tostring(i),
-				Vector3.new(segWidth + 2.0, 20.0, 7.0),
-				lookInCF * CFrame.new(0, 27.5, -1.5),
+				Vector3.new(segWidth + 2.0, 12.0, 7.0),
+				lookInCF * CFrame.new(0, 22.0, -1.5),
 				ROCK_CEIL,
 				Enum.Material.Slate,
 				true
 			)
 		end
 
-		-- Stepped radial domed ceiling tier ring (Y = 47..52)
-		local ceilPos = Vector3.new(arenaCenter.X + cosA * 25.0, 48.5 + (i % 2) * 1.4, arenaCenter.Z + sinA * 25.0)
+		-- Vaulted stepped ceiling ring strictly below -16.0
+		local ceilPos = Vector3.new(arenaCenter.X + cosA * 27.0, -18.2 + (i % 2) * 1.1, arenaCenter.Z + sinA * 27.0)
 		local ceilCF = CFrame.lookAt(ceilPos, Vector3.new(arenaCenter.X, ceilPos.Y, arenaCenter.Z))
-		makePart(shell, "ArenaDomeRing_" .. tostring(i), Vector3.new(17.5, 4.2, 22.0), ceilCF, ROCK_CEIL, Enum.Material.Rock, true)
+		makePart(shell, "ArenaDomeRing_" .. tostring(i), Vector3.new(19.0, 3.2, 24.0), ceilCF, ROCK_CEIL, Enum.Material.Rock, true)
 	end
-	-- Solid keystone roof cap sealing the top of the Boss Arena dome completely (Y = 51..56)
-	box(shell, "BossArenaDomeCap", 316, 408, 51.5, 56.5, -456, -360, ROCK_SHELL, Enum.Material.Slate, true)
+	-- Solid keystone roof cap sealing the Boss Arena completely (Y = -16.6..-14.8, cleanly beneath Big Bay SeaFloor!)
+	box(shell, "BossArenaDomeCap", 310, 414, -16.6, -14.8, -662, -562, ROCK_SHELL, Enum.Material.Slate, true)
 
-	-- Hanging cave stalactites around upper rim for dramatic cavern silhouette
-	for sIdx = 1, 10 do
-		local ang = (sIdx / 10) * math.pi * 2 + 0.3
-		local rad = 18 + (sIdx % 3) * 6.5
-		local h = 5.5 + (sIdx % 4) * 2.2
+	-- Hanging cave stalactites around upper dome rim
+	for sIdx = 1, 12 do
+		local ang = (sIdx / 12) * math.pi * 2 + 0.25
+		local rad = 18 + (sIdx % 3) * 7.5
+		local h = 4.6 + (sIdx % 4) * 1.8
 		makePart(
 			details,
 			"Stalactite_" .. tostring(sIdx),
 			Vector3.new(2.2, h, 2.2),
-			CFrame.new(arenaCenter.X + math.cos(ang) * rad, 51.0 - h * 0.5, arenaCenter.Z + math.sin(ang) * rad) * CFrame.Angles(0, ang, 0),
+			CFrame.new(arenaCenter.X + math.cos(ang) * rad, -16.6 - h * 0.5, arenaCenter.Z + math.sin(ang) * rad) * CFrame.Angles(0, ang, 0),
 			ROCK_STEP,
 			Enum.Material.Rock,
 			false
 		)
 	end
 
-	-- 6 Grand Blazing Stone Braziers ringing the Boss Arena (framed cleanly around perimeter leaving South entry wide open!)
-	for _, deg in { 32, -16, -56, -124, -164, 148 } do
+	-- 6 Grand Blazing Stone Braziers ringing the perimeter (South entrance sightline 100% unobstructed!)
+	for _, deg in { 30, -14, -56, -124, -166, 150 } do
 		local ang = math.rad(deg)
-		local bPos = Vector3.new(arenaCenter.X + math.cos(ang) * 29.5, 19.0, arenaCenter.Z + math.sin(ang) * 29.5)
+		local bPos = Vector3.new(arenaCenter.X + math.cos(ang) * 32.5, -42.0, arenaCenter.Z + math.sin(ang) * 32.5)
 		addGrandBrazier(details, bPos)
 	end
 
-	-- Grand Bandit King's Throne Dais & Overflowing Treasure Hoard at North Rim (Z = -434, facing South +Z toward incoming player!)
-	local daisPos = Vector3.new(362, 19.0, -434)
-	box(floors, "ThroneDaisStep1", 346, 378, 19.0, 20.6, -444, -424, ROCK_STEP, Enum.Material.Slate, true)
-	box(floors, "ThroneDaisStep2", 351, 373, 20.6, 22.2, -443, -428, ROCK_WALL, Enum.Material.Cobblestone, true)
-	-- Rough-hewn Bandit King's Timber & Iron Throne
-	local tCF = CFrame.new(362, 22.2, -436.5)
+	-- Grand Bandit King's Throne Dais & Overflowing Treasure Hoard at North Rim (Z = -644, facing South +Z!)
+	local daisPos = Vector3.new(362, -42.0, -644)
+	box(floors, "ThroneDaisStep1", 345, 379, -42.0, -40.4, -654, -634, ROCK_STEP, Enum.Material.Slate, true)
+	box(floors, "ThroneDaisStep2", 350, 374, -40.4, -38.8, -653, -638, ROCK_WALL, Enum.Material.Cobblestone, true)
+	local tCF = CFrame.new(362, -38.8, -646.5)
 	makePart(details, "ThroneSeat", Vector3.new(6.8, 2.0, 5.4), tCF * CFrame.new(0, 1.0, 0), TIMBER_DARK, Enum.Material.Wood, true)
 	makePart(details, "ThroneBack", Vector3.new(6.4, 9.5, 1.2), tCF * CFrame.new(0, 5.5, -2.2), TIMBER_DARK, Enum.Material.WoodPlanks, true)
 	makePart(details, "ThroneCrown", Vector3.new(7.4, 1.8, 1.4), tCF * CFrame.new(0, 10.6, -2.2), IRON_DARK, Enum.Material.Metal, true)
 	makePart(details, "ThroneGoldCrest", Vector3.new(2.2, 2.2, 0.5), tCF * CFrame.new(0, 8.2, -1.5) * CFrame.Angles(0, 0, math.rad(45)), GOLD_BRIGHT, Enum.Material.Metal, false)
 	makePart(details, "ThroneArmL", Vector3.new(1.2, 3.4, 5.2), tCF * CFrame.new(-3.2, 1.8, 0), TIMBER_MID, Enum.Material.Wood, true)
 	makePart(details, "ThroneArmR", Vector3.new(1.2, 3.4, 5.2), tCF * CFrame.new(3.2, 1.8, 0), TIMBER_MID, Enum.Material.Wood, true)
-	-- Crimson Bandit Banners flanking the Throne
-	for _, bx in { -9.5, 9.5 } do
-		makePart(details, "BannerPole", Vector3.new(0.55, 14.0, 0.55), CFrame.new(daisPos + Vector3.new(bx, 7.0, -5.5)), TIMBER_DARK, Enum.Material.Wood, true)
-		makePart(details, "BannerCross", Vector3.new(4.2, 0.45, 0.45), CFrame.new(daisPos + Vector3.new(bx, 13.4, -5.5)), IRON_DARK, Enum.Material.Metal, false)
-		makePart(details, "BannerCloth", Vector3.new(3.4, 8.4, 0.25), CFrame.new(daisPos + Vector3.new(bx, 9.0, -5.3)), BANNER_RED, Enum.Material.Fabric, false)
-		makePart(details, "BannerTrim", Vector3.new(3.4, 0.65, 0.30), CFrame.new(daisPos + Vector3.new(bx, 5.2, -5.25)), GOLD_COIN, Enum.Material.Metal, false)
+	for _, bx in { -10.5, 10.5 } do
+		addBanditBanner(details, daisPos + Vector3.new(bx, 0, -5.0), 0, 14.0)
 	end
-	-- Glittering treasure hoards, crates & barrels framing the Bandit King's strongroom!
-	addTreasureHoard(details, Vector3.new(344, 19.0, -424), 28)
-	addTreasureHoard(details, Vector3.new(380, 19.0, -423), -34)
-	addTreasureHoard(details, Vector3.new(362, 20.6, -426.5), 8)
-	addCrateBarrelCluster(details, Vector3.new(335, 19.0, -412), 45)
-	addCrateBarrelCluster(details, Vector3.new(388, 19.0, -412), -50)
+	addTreasureHoard(details, Vector3.new(343, -42.0, -633), 28)
+	addTreasureHoard(details, Vector3.new(381, -42.0, -632), -34)
+	addTreasureHoard(details, Vector3.new(362, -40.4, -636.5), 8)
+	addCrateBarrelCluster(details, Vector3.new(333, -42.0, -620), 45)
+	addCrateBarrelCluster(details, Vector3.new(390, -42.0, -620), -50)
 
 	mineModel.Parent = landmarksFolder
-	-- Ensure terrain folder reference stays recognized for streaming & raycasts
 	if terrainFolder then
 		mineModel:SetAttribute("BuiltInOverworld", true)
 	end
