@@ -78,10 +78,12 @@ local branchHeavyCooldownEnd = 0
 
 -- Shared action locks
 local attackLockEnd = 0
+local swingSlowEnd = 0
 local localParryReadyAt = 0
 local potionCooldownEnd = 0
 local bufferedM1At: number? = nil
 local swingToken = 0
+local lastBlockSyncAt = -math.huge
 
 local combatAction: RemoteEvent? = nil
 local hotbar: PilgrammedHotbarHud.HotbarHandle? = nil
@@ -554,12 +556,22 @@ local function faceFlat(root: BasePart, dir: Vector3)
 	end
 end
 
+function CombatClient.IsLocalBlocking(): boolean
+	return blockingLocal
+end
+
+function CombatClient.IsLocalSwinging(now: number?): boolean
+	return (now or os.clock()) < swingSlowEnd
+end
+
 local function stopLocalBlock(sendRemote: boolean)
-	if not blockingLocal then
+	local char = LocalPlayer.Character
+	local serverStillBlocking = (char ~= nil and char:GetAttribute(CombatConfig.AttrBlocking) == true)
+		or (LocalPlayer:GetAttribute(CombatConfig.AttrBlocking) == true)
+	if not blockingLocal and not serverStillBlocking then
 		return
 	end
 	blockingLocal = false
-	local char = LocalPlayer.Character
 	if char and char:GetAttribute("LocalBlocking") == true then
 		char:SetAttribute("LocalBlocking", false)
 	end
@@ -579,6 +591,7 @@ local function stopLocalBlock(sendRemote: boolean)
 		end
 	end
 	if sendRemote and combatAction then
+		lastBlockSyncAt = os.clock()
 		combatAction:FireServer("BlockEnd")
 	end
 end
@@ -615,11 +628,8 @@ function CombatClient.PlayParrySuccess(targetModel: Model)
 
 	if targetModel == LocalPlayer.Character then
 		localParryReadyAt = 0
-		blockingLocal = false
 		blockKeyHeld = false
-		if targetModel:GetAttribute("LocalBlocking") == true then
-			targetModel:SetAttribute("LocalBlocking", false)
-		end
+		stopLocalBlock(true)
 	end
 end
 
@@ -651,7 +661,9 @@ local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: n
 
 	lastSwingAt = now
 	nextSwingAt = now + minGapT
-	attackLockEnd = now + durT * 0.78
+	local swingDur = durT * 0.78
+	attackLockEnd = now + swingDur
+	swingSlowEnd = math.max(swingSlowEnd, now + swingDur)
 
 	if comboStep == #CombatConfig.ComboSteps then
 		local cdLen = durT * 0.50 + CombatConfig.PostComboCooldown / math.max(0.85, spd)
@@ -779,7 +791,9 @@ local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart,
 	bufferedM1At = nil
 	comboStep = 0
 	heavyCooldownEnd = now + heavyDef.cooldown
-	attackLockEnd = now + (heavyDef.duration / spd) * 0.80
+	local heavySwingDur = (heavyDef.duration / spd) * 0.80
+	attackLockEnd = now + heavySwingDur
+	swingSlowEnd = math.max(swingSlowEnd, now + heavySwingDur)
 
 	local aimDir = computeMeleeAimDir(root)
 	faceFlat(root, aimDir)
@@ -835,7 +849,9 @@ local function performMagicM1(char: Model, root: BasePart, now: number)
 
 	stopLocalBlock(true)
 	branchNextM1At = now + m1Def.cooldown
-	attackLockEnd = now + m1Def.cooldown * 0.65
+	local magicSwingDur = m1Def.cooldown * 0.65
+	attackLockEnd = now + magicSwingDur
+	swingSlowEnd = math.max(swingSlowEnd, now + magicSwingDur)
 	branchCastIndex = (branchCastIndex % 2) + 1
 
 	local spellDir = computeSpellAimDir(char, root)
@@ -877,6 +893,7 @@ local function performMagicHeavy(char: Model, root: BasePart, now: number)
 	bufferedM1At = nil
 	branchHeavyCooldownEnd = now + heavyDef.cooldown
 	attackLockEnd = now + 0.45
+	swingSlowEnd = math.max(swingSlowEnd, now + 0.45)
 
 	local spellDir = computeSpellAimDir(char, root)
 	faceFlat(root, spellDir)
@@ -1128,6 +1145,7 @@ local function bindLocalCharacter(char: Model)
 	swingToken += 1
 	nextSwingAt = 0
 	comboCooldownEnd = 0
+	swingSlowEnd = 0
 	aerialCooldownEnd = 0
 	heavyCooldownEnd = 0
 	branchNextM1At = 0
@@ -1474,6 +1492,19 @@ function CombatClient.Start()
 				bufferedM1At = nil
 			elseif hum.FloorMaterial ~= Enum.Material.Air then
 				tryBasicAttack(char, hum, root, now, false)
+			end
+		end
+
+		-- Anti-stuck watchdog: if F is released (or movement/stun cancels block), ensure local & server block always clear cleanly!
+		if not blockKeyHeld then
+			local srvBlocking = char:GetAttribute(CombatConfig.AttrBlocking) == true
+				or LocalPlayer:GetAttribute(CombatConfig.AttrBlocking) == true
+			if blockingLocal or (srvBlocking and (now - lastBlockSyncAt) >= 0.14) then
+				stopLocalBlock(true)
+			end
+		elseif isMovementBlocked(char) or isGuardBroken(char) or isHitstunned(char) then
+			if blockingLocal then
+				stopLocalBlock(true)
 			end
 		end
 

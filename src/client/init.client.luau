@@ -17,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
+local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 local KeyframePlayer = require(Shared:WaitForChild("KeyframePlayer"))
 local R6Clips = require(Shared:WaitForChild("R6Clips"))
 local PilgrammedBagController = require(script:WaitForChild("PilgrammedBagController"))
@@ -256,19 +257,15 @@ local function checkMantleClearance(character: Model, ledgePoint: Vector3): bool
 	return true
 end
 
--- ================================================================ Speed Stack
+-- ================================================================ Centralized WalkSpeed Recompute
 local function applySpeed(humanoid: Humanoid)
 	local char = humanoid.Parent
-	if char and char:IsA("Model") and char:GetAttribute(CombatConfig.AttrBlocking) == true then
-		humanoid.WalkSpeed = CombatConfig.BlockWalkSpeed
-		return
-	end
-	local mult = 1
-	for _, v in speedMults do
-		mult *= v
-	end
-	local bonusWalk = (LocalPlayer:GetAttribute("BonusWalkSpeed") :: number?) or 0
-	humanoid.WalkSpeed = (MovementConfig.WalkSpeed + bonusWalk) * mult
+	local charModel = if char and char:IsA("Model") then char else nil
+	PlayerSpeed.Apply(LocalPlayer, charModel, humanoid, {
+		sprinting = sprintEnabled,
+		blocking = CombatClient.IsLocalBlocking(),
+		swinging = CombatClient.IsLocalSwinging(os.clock()),
+	})
 end
 
 LocalPlayer:GetAttributeChangedSignal("BonusWalkSpeed"):Connect(function()
@@ -1257,6 +1254,9 @@ RunService:BindToRenderStep("PilgrammedMoveController", Enum.RenderPriority.Inpu
 	if not (char and hum and root) or moveState == "Locked" then
 		return
 	end
+
+	-- Keep WalkSpeed continuously synchronized with active state (Sprint / Block / Swing Slowdown / Stun / Normal)
+	applySpeed(hum)
 
 	if moveState == "RollDash" or moveState == "Dive" then
 		hum:Move(moveDir, false)

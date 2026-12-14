@@ -14,6 +14,7 @@ local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
 local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
+local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
 
@@ -115,13 +116,16 @@ function DamageService.ApplyDamage(
 	local parryUntil = getNumberAttr(targetModel, targetPlayer, CombatConfig.AttrParryUntil)
 	local parryBonus = getNumberAttr(targetModel, targetPlayer, "StatParryBonus")
 	if now <= parryUntil + CombatConfig.ParryGraceSeconds + parryBonus then
-		-- Consume parry window, grant brief post-parry protection, and reset parry cooldown immediately
+		-- Consume parry window, release block state cleanly, grant brief post-parry protection, and reset parry cooldown immediately
+		targetModel:SetAttribute(CombatConfig.AttrBlocking, false)
 		targetModel:SetAttribute(CombatConfig.AttrParryUntil, 0)
 		local postInvuln = math.max(invulnUntil, now + CombatConfig.ParryPostIFrames)
 		targetModel:SetAttribute(MovementConfig.AttrInvulnerableUntil, postInvuln)
 		if targetPlayer then
+			targetPlayer:SetAttribute(CombatConfig.AttrBlocking, false)
 			targetPlayer:SetAttribute(CombatConfig.AttrParryUntil, 0)
 			targetPlayer:SetAttribute(MovementConfig.AttrInvulnerableUntil, postInvuln)
+			PlayerSpeed.Apply(targetPlayer, targetModel, hum)
 			for _, fn in parryResetHandlers do
 				fn(targetPlayer)
 			end
@@ -153,6 +157,7 @@ function DamageService.ApplyDamage(
 			if targetPlayer then
 				targetPlayer:SetAttribute(CombatConfig.AttrBlocking, false)
 				targetPlayer:SetAttribute(CombatConfig.AttrGuardBrokenUntil, guardBreakUntil)
+				PlayerSpeed.Apply(targetPlayer, targetModel, hum)
 			end
 			local gbDmg = math.max(1, math.floor(amount * CombatConfig.GuardBreakDamageMult + 0.5))
 			hum:TakeDamage(gbDmg)

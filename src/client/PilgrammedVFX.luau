@@ -529,7 +529,7 @@ local function spawnSquareMotes(
 	})
 end
 
--- ================================================================ 1. Roll / Side Dash VFX (Video 2 00:02!)
+-- ================================================================ 1. Roll / Side Dash VFX (Clean subtle low foot wind wisps & faint heel dust — ZERO rings!)
 function PilgrammedVFX.PlayRollDash(character: Model, root: BasePart, moveDir: Vector3, important: boolean)
 	local q = getQualityAt(root.Position, important)
 	if q <= 0 then
@@ -540,147 +540,130 @@ function PilgrammedVFX.PlayRollDash(character: Model, root: BasePart, moveDir: V
 	dir = if dir.Magnitude > 1e-4 then dir.Unit else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
 	local back = -dir
 	local floorColor, floorPos = sampleFloorColor(character, root)
-	local launchPos = root.Position - Vector3.new(0, 0.3, 0)
+	local footPos = floorPos + Vector3.new(0, 0.24, 0)
 
-	-- 1. Hand-painted vertical WindSwirlRing takeoff burst behind character
-	local ringCF = CFrame.lookAt(launchPos, launchPos + dir) * CFrame.Angles(math.rad(90), 0, 0)
-	spawnTexturedPlane(TEX.WindSwirlRing, ringCF, 1.8, 6.2, 0.24, WHITE, 0.16, 4.5, back * 5)
-
-	-- 2. Crisp stylized CloudPuff + fluttering SparkFleck dust kicked cleanly off heels!
+	-- 1. Subtle small wind wisps hugging the feet at takeoff
 	emitPooledBurst({
-		texture = TEX.CloudPuff,
-		pos = floorPos + Vector3.new(0, 0.45, 0),
-		dir = (back + Vector3.new(0, 0.35, 0)).Unit,
-		count = math.max(4, math.floor(7 * q)),
+		texture = TEX.WindStreak,
+		pos = footPos + Vector3.new(0, 0.12, 0),
+		dir = (back + Vector3.new(0, 0.12, 0)).Unit,
+		count = math.max(3, math.floor(5 * q)),
 		color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, WHITE),
-			ColorSequenceKeypoint.new(0.5, floorColor:Lerp(WHITE, 0.45)),
-			ColorSequenceKeypoint.new(1, floorColor),
+			ColorSequenceKeypoint.new(0.6, WIND_TINT),
+			ColorSequenceKeypoint.new(1, WIND_TINT),
 		}),
-		speed = NumberRange.new(6, 15),
+		speed = NumberRange.new(9, 16),
 		size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.65),
-			NumberSequenceKeypoint.new(0.45, 1.45),
-			NumberSequenceKeypoint.new(1, 0.35),
+			NumberSequenceKeypoint.new(0, 0.32),
+			NumberSequenceKeypoint.new(0.55, 0.20),
+			NumberSequenceKeypoint.new(1, 0),
 		}),
 		transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.16),
-			NumberSequenceKeypoint.new(0.65, 0.55),
+			NumberSequenceKeypoint.new(0, 0.32),
+			NumberSequenceKeypoint.new(0.65, 0.72),
 			NumberSequenceKeypoint.new(1, 1),
 		}),
-		lifetime = NumberRange.new(0.24, 0.42),
-		spreadDeg = 42,
-		drag = 5.0,
-		accel = Vector3.new(0, 2.5, 0),
-		lightEmission = 0.08,
-		lightInfluence = 0.45,
+		lifetime = NumberRange.new(0.14, 0.22),
+		spreadDeg = 28,
+		drag = 5.5,
+		accel = Vector3.new(0, 0.6, 0),
+		orientation = Enum.ParticleOrientation.VelocityParallel,
+		lightEmission = 0.25,
+		lightInfluence = 0.25,
 	})
+
+	-- 2. Light, low-to-ground heel dust puffs (delicate, clean, never blocks the silhouette)
 	emitPooledBurst({
-		texture = TEX.SparkFleck,
-		pos = floorPos + Vector3.new(0, 0.35, 0),
-		dir = (back + Vector3.new(0, 0.45, 0)).Unit,
-		count = math.max(4, math.floor(8 * q)),
-		color = ColorSequence.new(WHITE, floorColor:Lerp(WHITE, 0.65)),
-		speed = NumberRange.new(8, 17),
-		size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.34),
-			NumberSequenceKeypoint.new(0.65, 0.24),
-			NumberSequenceKeypoint.new(1, 0),
+		texture = TEX.CloudPuff,
+		pos = footPos,
+		dir = (back + Vector3.new(0, 0.20, 0)).Unit,
+		count = math.max(2, math.floor(4 * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, floorColor:Lerp(WHITE, 0.60)),
+			ColorSequenceKeypoint.new(1, floorColor:Lerp(WHITE, 0.35)),
 		}),
-		lifetime = NumberRange.new(0.22, 0.38),
-		spreadDeg = 55,
-		drag = 4.6,
-		accel = Vector3.new(0, -10, 0),
-		lightEmission = 0.15,
-		lightInfluence = 0.40,
+		speed = NumberRange.new(3.5, 8.0),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.28),
+			NumberSequenceKeypoint.new(0.5, 0.56),
+			NumberSequenceKeypoint.new(1, 0.14),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.42),
+			NumberSequenceKeypoint.new(0.65, 0.76),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.18, 0.30),
+		spreadDeg = 34,
+		drag = 5.2,
+		accel = Vector3.new(0, 1.0, 0),
+		lightEmission = 0.04,
+		lightInfluence = 0.55,
 	})
 
-	-- 3. Silky textured Trail ribbons on left/right hips using WindStreak PNG!
-	local trailObjs: { Instance } = {}
-	local function addDashRibbon(offsetX: number, offsetY: number)
-		local a0 = Instance.new("Attachment")
-		a0.Name = "DashTrailA0"
-		a0.Position = Vector3.new(offsetX, offsetY + 0.22, 0.1)
-		a0.Parent = root
-
-		local a1 = Instance.new("Attachment")
-		a1.Name = "DashTrailA1"
-		a1.Position = Vector3.new(offsetX, offsetY - 0.22, 0.1)
-		a1.Parent = root
-
-		local trail = Instance.new("Trail")
-		trail.Name = "DashWindTrail"
-		trail.Texture = TEX.WindStreak
-		trail.TextureMode = Enum.TextureMode.Stretch
-		trail.Attachment0 = a0
-		trail.Attachment1 = a1
-		trail.Lifetime = 0.22
-		trail.MinLength = 0.05
-		trail.FaceCamera = true
-		trail.LightInfluence = 0
-		trail.LightEmission = 0.45
-		trail.Color = ColorSequence.new(WHITE, WIND_TINT)
-		trail.WidthScale = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		trail.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.22),
-			NumberSequenceKeypoint.new(0.65, 0.68),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		trail.Parent = root
-
-		table.insert(trailObjs, trail)
-		table.insert(trailObjs, a0)
-		table.insert(trailObjs, a1)
-	end
-	addDashRibbon(0.95, 0.15)
-	addDashRibbon(-0.95, 0.15)
-
-	-- 4. Trailing silky WindStreak needles & light trailing floor dust during dash
-	local streakAcc = 0
+	-- 3. Delicate trailing foot wind wisps & tiny dust flecks hugging the ground during the roll
+	local wispAcc = 0
 	local dustAcc = 0
-	addTask(0.26, nil, function(dt: number)
+	addTask(0.24, nil, function(dt: number)
 		if not (character.Parent and root.Parent) then
 			return true
 		end
-		streakAcc += dt
-		if streakAcc >= 0.06 then
-			streakAcc = 0
-			emitWindStreaks(root.Position + Vector3.new(0, 0.1, 0), back, math.max(1, math.floor(2 * q)), WHITE, NumberRange.new(18, 28), 0.72, NumberRange.new(0.14, 0.22), 18)
+		wispAcc += dt
+		if wispAcc >= 0.075 then
+			wispAcc = 0
+			local _, fPos = sampleFloorColor(character, root)
+			emitPooledBurst({
+				texture = TEX.WindStreak,
+				pos = fPos + Vector3.new(0, 0.26, 0),
+				dir = (back + Vector3.new(0, 0.08, 0)).Unit,
+				count = math.max(1, math.floor(2 * q)),
+				color = ColorSequence.new(WHITE, WIND_TINT),
+				speed = NumberRange.new(8, 14),
+				size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.26),
+					NumberSequenceKeypoint.new(1, 0),
+				}),
+				transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.40),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				lifetime = NumberRange.new(0.12, 0.18),
+				spreadDeg = 22,
+				drag = 5.4,
+				orientation = Enum.ParticleOrientation.VelocityParallel,
+				lightEmission = 0.20,
+				lightInfluence = 0.25,
+			})
 		end
 		dustAcc += dt
-		if dustAcc >= 0.10 and q >= 0.65 then
+		if dustAcc >= 0.11 and q >= 0.65 then
 			dustAcc = 0
 			local fCol, fPos = sampleFloorColor(character, root)
 			emitPooledBurst({
 				texture = TEX.CloudPuff,
-				pos = fPos + Vector3.new(0, 0.3, 0),
-				dir = (back + Vector3.new(0, 0.35, 0)).Unit,
-				count = 2,
-				color = ColorSequence.new(WHITE, fCol),
-				speed = NumberRange.new(4, 9),
+				pos = fPos + Vector3.new(0, 0.20, 0),
+				dir = (back + Vector3.new(0, 0.18, 0)).Unit,
+				count = 1,
+				color = ColorSequence.new(fCol:Lerp(WHITE, 0.55), fCol),
+				speed = NumberRange.new(2.5, 5.5),
 				size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.48),
-					NumberSequenceKeypoint.new(0.5, 0.95),
-					NumberSequenceKeypoint.new(1, 0.2),
+					NumberSequenceKeypoint.new(0, 0.24),
+					NumberSequenceKeypoint.new(0.5, 0.44),
+					NumberSequenceKeypoint.new(1, 0.10),
 				}),
-				lifetime = NumberRange.new(0.20, 0.34),
-				spreadDeg = 38,
-				drag = 4.5,
-				lightEmission = 0.05,
-				lightInfluence = 0.45,
+				transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.48),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				lifetime = NumberRange.new(0.16, 0.26),
+				spreadDeg = 30,
+				drag = 5.0,
+				lightEmission = 0.03,
+				lightInfluence = 0.55,
 			})
 		end
 		return false
-	end, function()
-		for _, obj in trailObjs do
-			if obj:IsA("Trail") then
-				obj.Enabled = false
-			end
-			Debris:AddItem(obj, 0.28)
-		end
 	end)
 end
 
@@ -953,31 +936,59 @@ function PilgrammedVFX.PlayDoubleJump(character: Model, root: BasePart, importan
 	emitWindStreaks(root.Position - Vector3.new(0, 0.8, 0), Vector3.yAxis, math.max(3, math.floor(5 * q)), WHITE, NumberRange.new(16, 26), 0.78, NumberRange.new(0.16, 0.24), 24)
 end
 
--- ================================================================ 4. Combat Dodge / Hit / Telegraph VFX (Video 1 00:00!)
-function PilgrammedVFX.PlayDodgeFlash(_character: Model, root: BasePart, important: boolean)
+-- ================================================================ 4. Combat Dodge / Dash Telegraph VFX (Clean subtle foot wind wisps — ZERO rings!)
+function PilgrammedVFX.PlayDodgeFlash(character: Model, root: BasePart, important: boolean)
 	local q = getQualityAt(root.Position, important)
 	if q <= 0 then
 		return
 	end
-	local cyan = Color3.fromRGB(162, 240, 255)
-	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(root.Position), 2.0, 7.6, 0.24, cyan, 0.12, 5.5)
-	spawnBillboardFlash(TEX.GlintStar, root.Position, nil, 1.2, 3.6, 0.22, cyan, 55, false)
+	local floorColor, floorPos = sampleFloorColor(character, root)
+	local footPos = floorPos + Vector3.new(0, 0.25, 0)
+	local windTint = Color3.fromRGB(228, 244, 255)
 	emitPooledBurst({
-		texture = TEX.SparkFleck,
-		pos = root.Position,
-		count = math.max(5, math.floor(10 * q)),
-		color = ColorSequence.new(WHITE, cyan),
-		speed = NumberRange.new(10, 22),
+		texture = TEX.WindStreak,
+		pos = footPos,
+		dir = Vector3.new(0, 0.2, 0),
+		count = math.max(3, math.floor(5 * q)),
+		color = ColorSequence.new(WHITE, windTint),
+		speed = NumberRange.new(6, 12),
 		size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.36),
-			NumberSequenceKeypoint.new(0.6, 0.22),
+			NumberSequenceKeypoint.new(0, 0.30),
+			NumberSequenceKeypoint.new(0.6, 0.16),
 			NumberSequenceKeypoint.new(1, 0),
 		}),
-		lifetime = NumberRange.new(0.18, 0.32),
-		spreadDeg = 180,
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.32),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.14, 0.22),
+		spreadDeg = 85,
 		drag = 5.5,
-		lightEmission = 0.7,
-		lightInfluence = 0,
+		orientation = Enum.ParticleOrientation.VelocityParallel,
+		lightEmission = 0.28,
+		lightInfluence = 0.25,
+	})
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = footPos,
+		dir = Vector3.new(0, 0.35, 0),
+		count = math.max(2, math.floor(3 * q)),
+		color = ColorSequence.new(WHITE, floorColor:Lerp(WHITE, 0.5)),
+		speed = NumberRange.new(3, 7),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.24),
+			NumberSequenceKeypoint.new(0.5, 0.46),
+			NumberSequenceKeypoint.new(1, 0.12),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.44),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.16, 0.24),
+		spreadDeg = 75,
+		drag = 5.2,
+		lightEmission = 0.05,
+		lightInfluence = 0.50,
 	})
 end
 

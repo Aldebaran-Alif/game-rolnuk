@@ -38,18 +38,18 @@ local ThiefService = {}
 type EnemyState = "Idle" | "Alert" | "Chase" | "Attack" | "Backstep" | "Recover" | "Hitstun" | "Staggered" | "Return" | "Dead"
 
 local BACKSTEP_TELEGRAPH = 0.13
-local BACKSTEP_DURATION = 0.28
+local BACKSTEP_DURATION = 0.36 -- matches player MovementConfig.DashDuration (0.36s)
 local BACKSTEP_TOTAL = BACKSTEP_TELEGRAPH + BACKSTEP_DURATION
-local BACKSTEP_SPEED_THIEF = 31
-local BACKSTEP_SPEED_BRUTE = 25
-local APPROACH_SPEED_THIEF = 33
-local APPROACH_SPEED_BRUTE = 26
+local BACKSTEP_SPEED_THIEF = 48 -- ~16.0 studs travel, matching player's 46*0.36 = 16.56 stud roll!
+local BACKSTEP_SPEED_BRUTE = 38 -- ~12.6 studs travel (heavier but decisive)
+local APPROACH_SPEED_THIEF = 48
+local APPROACH_SPEED_BRUTE = 38
 local DASH_COOLDOWN_THIEF_MIN = 2.6
 local DASH_COOLDOWN_THIEF_MAX = 3.8
 local DASH_COOLDOWN_BRUTE_MIN = 4.5
 local DASH_COOLDOWN_BRUTE_MAX = 6.0
 local APPROACH_DIST_MIN = 10.0
-local APPROACH_DIST_MAX = 22.0
+local APPROACH_DIST_MAX = 24.0
 
 type ThiefAgent = {
 	def: EnemyConfig.EnemyDef,
@@ -762,16 +762,21 @@ local function findSafeDashDir(agent: ThiefAgent, baseVec: Vector3, dist: number
 			continue
 		end
 
-		-- 2. Ground / cliff-edge check at mid-point & landing point
-		local midPos = origin + dir * (dist * 0.55)
+		-- 2. Ground / cliff-edge check at 33%, 66%, and 100% of full player-length dash distance
+		local p1 = origin + dir * (dist * 0.33)
+		local p2 = origin + dir * (dist * 0.66)
 		local endPos = origin + dir * dist
-		local midFloor = workspace:Raycast(midPos + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.5, 0), rayParams)
+		local f1 = workspace:Raycast(p1 + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.5, 0), rayParams)
+		local f2 = workspace:Raycast(p2 + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.5, 0), rayParams)
 		local endFloor = workspace:Raycast(endPos + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.5, 0), rayParams)
-		if not (midFloor and endFloor) then
+		if not (f1 and f2 and endFloor) then
 			continue
 		end
 		local baseFloorY = origin.Y - 3.0
-		if math.abs(midFloor.Position.Y - baseFloorY) > 3.6 or math.abs(endFloor.Position.Y - baseFloorY) > 3.8 then
+		if math.abs(f1.Position.Y - baseFloorY) > 3.6
+			or math.abs(f2.Position.Y - baseFloorY) > 3.8
+			or math.abs(endFloor.Position.Y - baseFloorY) > 4.2
+		then
 			continue
 		end
 
@@ -821,11 +826,16 @@ local function tryStartDash(agent: ThiefAgent, mode: "Backstep" | "Approach", re
 		baseVec = if mode == "Approach" then agent.root.CFrame.LookVector else -agent.root.CFrame.LookVector
 	end
 
-	local expectedDist = spd * BACKSTEP_DURATION
+	local expectedDist = spd * BACKSTEP_DURATION * 0.925
 	if mode == "Approach" then
-		expectedDist = math.min(expectedDist, math.max(4.5, baseVec.Magnitude - 3.6))
+		expectedDist = math.min(expectedDist, math.max(5.5, baseVec.Magnitude - 3.6))
 	end
 	local safeDir = findSafeDashDir(agent, baseVec, expectedDist, angles)
+	if not safeDir and expectedDist > 10.5 then
+		-- Fallback slightly shorter roll if terrain/wall sits behind full 16-stud distance
+		spd *= 0.72
+		safeDir = findSafeDashDir(agent, baseVec, expectedDist * 0.72, angles)
+	end
 	if not safeDir then
 		return false
 	end
@@ -1267,7 +1277,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			agent.backstepLaunched = true
 			agent.model:SetAttribute("EnemyTelegraph", "")
 			faceFlat(root, agent.backstepDir)
-			setEnemyAnim(agent.model, agent.animPrefix .. "Backstep", 1.15, false)
+			setEnemyAnim(agent.model, agent.animPrefix .. "Backstep", 1.0, false)
 		end
 
 		local approachArrived = false
@@ -1280,13 +1290,13 @@ local function stepAgent(agent: ThiefAgent, now: number)
 
 		if elapsed < BACKSTEP_TOTAL and not approachArrived then
 			local rayParams = buildEnvRaycastParams()
-			local wallSoon = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), agent.backstepDir * 2.5, rayParams)
-			local floorAhead = workspace:Raycast(root.Position + agent.backstepDir * 2.2 + Vector3.new(0, 2.5, 0), Vector3.new(0, -8.5, 0), rayParams)
+			local wallSoon = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), agent.backstepDir * 2.8, rayParams)
+			local floorAhead = workspace:Raycast(root.Position + agent.backstepDir * 2.4 + Vector3.new(0, 2.5, 0), Vector3.new(0, -8.5, 0), rayParams)
 			if wallSoon or not floorAhead then
 				root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
 			else
 				local u = math.clamp((elapsed - BACKSTEP_TELEGRAPH) / BACKSTEP_DURATION, 0, 1)
-				local easeSpd = agent.backstepSpeed * (1 - 0.35 * u)
+				local easeSpd = agent.backstepSpeed * (1 - 0.15 * u)
 				root.AssemblyLinearVelocity = Vector3.new(
 					agent.backstepDir.X * easeSpd,
 					math.min(root.AssemblyLinearVelocity.Y, 0),

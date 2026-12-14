@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
+local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 local CharacterAppearanceService = require(script:WaitForChild("CharacterAppearanceService"))
 local CombatService = require(script:WaitForChild("CombatService"))
 local DamageService = require(script:WaitForChild("DamageService"))
@@ -214,11 +215,7 @@ movementEvent.OnServerEvent:Connect(function(player: Player, action: unknown, pa
 		character:SetAttribute(MovementConfig.AttrLongIdleSitting, false)
 		player:SetAttribute(MovementConfig.AttrSprinting, payload)
 		character:SetAttribute(MovementConfig.AttrSprinting, payload)
-		local bonusWalk = (player:GetAttribute("BonusWalkSpeed") :: number?) or 0
-		local baseWalk = MovementConfig.WalkSpeed + bonusWalk
-		hum.WalkSpeed = if payload
-			then baseWalk * MovementConfig.SprintMultiplier
-			else baseWalk
+		PlayerSpeed.Apply(player, character, hum)
 	elseif action == "RollDash" then
 		local clipName = "Roll"
 		if payload ~= nil then
@@ -235,6 +232,7 @@ movementEvent.OnServerEvent:Connect(function(player: Player, action: unknown, pa
 		player:SetAttribute(CombatConfig.AttrParryUntil, 0)
 		character:SetAttribute(CombatConfig.AttrBlocking, false)
 		character:SetAttribute(CombatConfig.AttrParryUntil, 0)
+		PlayerSpeed.Apply(player, character, hum)
 		local invulnUntil = workspace:GetServerTimeNow() + MovementConfig.DashIFrameDuration
 		player:SetAttribute(MovementConfig.AttrInvulnerableUntil, invulnUntil)
 		character:SetAttribute(MovementConfig.AttrInvulnerableUntil, invulnUntil)
@@ -254,6 +252,7 @@ movementEvent.OnServerEvent:Connect(function(player: Player, action: unknown, pa
 		player:SetAttribute(CombatConfig.AttrParryUntil, 0)
 		character:SetAttribute(CombatConfig.AttrBlocking, false)
 		character:SetAttribute(CombatConfig.AttrParryUntil, 0)
+		PlayerSpeed.Apply(player, character, hum)
 		local invulnUntil = workspace:GetServerTimeNow() + MovementConfig.DiveIFrameDuration
 		player:SetAttribute(MovementConfig.AttrInvulnerableUntil, invulnUntil)
 		character:SetAttribute(MovementConfig.AttrInvulnerableUntil, invulnUntil)
@@ -346,7 +345,7 @@ local function onCharacterAdded(player: Player, character: Model)
 	resetCharacterAttrs(player, character, state)
 
 	local hum = character:WaitForChild("Humanoid") :: Humanoid
-	hum.WalkSpeed = MovementConfig.WalkSpeed
+	PlayerSpeed.Apply(player, character, hum)
 
 	hum.Died:Connect(function()
 		resetCharacterAttrs(player, character, state)

@@ -14,6 +14,7 @@ local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
 local MeleeWeaponModels = require(Shared:WaitForChild("MeleeWeaponModels"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
+local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
@@ -452,11 +453,10 @@ local function findCastOrigin(character: Model, root: BasePart, dir: Vector3): V
 	return Vector3.new(root.Position.X, chestY, root.Position.Z) + dir * 2.2
 end
 
-local function restoreWalkSpeed(player: Player, hum: Humanoid)
-	local sprinting = player:GetAttribute(MovementConfig.AttrSprinting) == true
-	hum.WalkSpeed = if sprinting
-		then MovementConfig.WalkSpeed * MovementConfig.SprintMultiplier
-		else MovementConfig.WalkSpeed
+local function recomputeWalkSpeed(player: Player, character: Model?, hum: Humanoid?)
+	if hum and hum.Health > 0 then
+		PlayerSpeed.Apply(player, character or player.Character, hum)
+	end
 end
 
 local function clearBlock(player: Player, character: Model?, hum: Humanoid?)
@@ -466,9 +466,23 @@ local function clearBlock(player: Player, character: Model?, hum: Humanoid?)
 		character:SetAttribute(CombatConfig.AttrBlocking, false)
 		character:SetAttribute(CombatConfig.AttrParryUntil, 0)
 	end
-	if hum and hum.Health > 0 then
-		restoreWalkSpeed(player, hum)
+	recomputeWalkSpeed(player, character, hum)
+end
+
+local function applySwingSlow(player: Player, character: Model, hum: Humanoid, duration: number)
+	local serverNow = workspace:GetServerTimeNow()
+	local slowUntil = serverNow + math.max(0.08, duration)
+	local prev = (character:GetAttribute(CombatConfig.AttrSwingSlowUntil) :: number?) or 0
+	if slowUntil > prev then
+		player:SetAttribute(CombatConfig.AttrSwingSlowUntil, slowUntil)
+		character:SetAttribute(CombatConfig.AttrSwingSlowUntil, slowUntil)
 	end
+	recomputeWalkSpeed(player, character, hum)
+	task.delay(duration + 0.03, function()
+		if player.Parent and character.Parent and hum.Health > 0 then
+			recomputeWalkSpeed(player, character, hum)
+		end
+	end)
 end
 
 local function grantLungeBudget(player: Player, state: PlayerCombatState, bonus: number, duration: number)
@@ -865,6 +879,7 @@ local function grantAndBindStarterWeapons(player: Player, character: Model)
 	player:SetAttribute(CombatConfig.AttrParryUntil, 0)
 	player:SetAttribute(CombatConfig.AttrGuardBrokenUntil, 0)
 	player:SetAttribute(CombatConfig.AttrHitstunUntil, 0)
+	player:SetAttribute(CombatConfig.AttrSwingSlowUntil, 0)
 	player:SetAttribute(CombatConfig.AttrComboCooldownUntil, 0)
 	player:SetAttribute(CombatConfig.AttrHeavyCooldownUntil, 0)
 	player:SetAttribute(CombatConfig.AttrBranchHeavyCooldownUntil, 0)
@@ -873,12 +888,14 @@ local function grantAndBindStarterWeapons(player: Player, character: Model)
 	character:SetAttribute(CombatConfig.AttrParryUntil, 0)
 	character:SetAttribute(CombatConfig.AttrGuardBrokenUntil, 0)
 	character:SetAttribute(CombatConfig.AttrHitstunUntil, 0)
+	character:SetAttribute(CombatConfig.AttrSwingSlowUntil, 0)
 	syncManaAttrs(player, state, true)
 
 	local hum = character:WaitForChild("Humanoid", 10)
 	if not (hum and hum:IsA("Humanoid")) then
 		return
 	end
+	recomputeWalkSpeed(player, character, hum)
 	local bp = player:WaitForChild("Backpack", 10)
 	if not bp then
 		return
@@ -912,9 +929,17 @@ local function grantAndBindStarterWeapons(player: Player, character: Model)
 
 	character:GetAttributeChangedSignal(CombatConfig.AttrGuardBrokenUntil):Connect(function()
 		local gb = (character:GetAttribute(CombatConfig.AttrGuardBrokenUntil) :: number?) or 0
-		if gb > workspace:GetServerTimeNow() then
-			state.guardBrokenUntil = os.clock() + (gb - workspace:GetServerTimeNow())
-			restoreWalkSpeed(player, hum)
+		local remain = gb - workspace:GetServerTimeNow()
+		if remain > 0 then
+			state.guardBrokenUntil = os.clock() + remain
+			recomputeWalkSpeed(player, character, hum)
+			task.delay(remain + 0.03, function()
+				if player.Parent and character.Parent and hum.Health > 0 then
+					recomputeWalkSpeed(player, character, hum)
+				end
+			end)
+		else
+			recomputeWalkSpeed(player, character, hum)
 		end
 	end)
 
@@ -947,6 +972,9 @@ function CombatService.Start()
 		if state then
 			state.parryCooldownUntil = 0
 		end
+		local character = player.Character
+		local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		clearBlock(player, character, hum)
 	end)
 
 	-- Brief player hitstun on unblocked hits (cancels in-flight attacks, with anti-stunlock poise grace)
@@ -983,9 +1011,16 @@ function CombatService.Start()
 		state.comboStep = 0
 		clearBlock(player, character, hum)
 
-		local serverUntil = workspace:GetServerTimeNow() + math.max(0, newHitstunUntil - now)
+		local remain = math.max(0, newHitstunUntil - now)
+		local serverUntil = workspace:GetServerTimeNow() + remain
 		player:SetAttribute(CombatConfig.AttrHitstunUntil, serverUntil)
 		character:SetAttribute(CombatConfig.AttrHitstunUntil, serverUntil)
+		recomputeWalkSpeed(player, character, hum)
+		task.delay(remain + 0.03, function()
+			if player.Parent and character.Parent and hum.Health > 0 then
+				recomputeWalkSpeed(player, character, hum)
+			end
+		end)
 	end)
 
 	PlayerDataService.RegisterSlotActivated(function(player: Player, saveSlot: PlayerDataService.SaveSlotData)
@@ -1044,12 +1079,7 @@ function CombatService.Start()
 		local now = os.clock()
 		local state = getState(player)
 
-		-- 1. Rate limit first
-		if isRateLimited(state, now) then
-			return
-		end
-
-		-- 2. Shape, type & allowlist checks
+		-- 1. Shape, type & allowlist checks first so BlockEnd ALWAYS releases blocking even under rapid F spam!
 		if select("#", ...) > 0 or typeof(action) ~= "string" then
 			return
 		end
@@ -1057,10 +1087,23 @@ function CombatService.Start()
 			return
 		end
 
-		-- 3. Context checks
 		local character = player.Character
 		local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
 		local root = if hum then hum.RootPart else nil
+		if action == "BlockEnd" then
+			if payload ~= nil then
+				return
+			end
+			clearBlock(player, character, hum)
+			return
+		end
+
+		-- 2. Rate limit for all other combat intents
+		if isRateLimited(state, now) then
+			return
+		end
+
+		-- 3. Context checks
 		if not (character and hum and root) or hum.Health <= 0 then
 			return
 		end
@@ -1092,14 +1135,6 @@ function CombatService.Start()
 			return
 		end
 
-		if action == "BlockEnd" then
-			if payload ~= nil then
-				return
-			end
-			clearBlock(player, character, hum)
-			return
-		end
-
 		local isClimbing = character:GetAttribute(MovementConfig.AttrWallClimbing) == true
 		local isDiving = character:GetAttribute(MovementConfig.AttrDiving) == true
 
@@ -1118,7 +1153,7 @@ function CombatService.Start()
 			local serverNow = workspace:GetServerTimeNow()
 			player:SetAttribute(CombatConfig.AttrBlocking, true)
 			character:SetAttribute(CombatConfig.AttrBlocking, true)
-			hum.WalkSpeed = CombatConfig.BlockWalkSpeed
+			recomputeWalkSpeed(player, character, hum)
 
 			if now >= state.parryCooldownUntil then
 				local parryUntil = serverNow + CombatConfig.ParryWindow
@@ -1201,7 +1236,9 @@ function CombatService.Start()
 
 			state.lastSwingAt = now
 			state.nextSwingAt = now + minGapT
-			state.attackLockUntil = now + durT * 0.78
+			local swingDur = durT * 0.78
+			state.attackLockUntil = now + swingDur
+			applySwingSlow(player, character, hum, swingDur)
 
 			if state.comboStep == #CombatConfig.ComboSteps then
 				local cdLen = durT * 0.50 + CombatConfig.PostComboCooldown / math.max(0.85, spd)
@@ -1308,7 +1345,9 @@ function CombatService.Start()
 
 			state.comboStep = 0
 			state.heavyCooldownUntil = now + heavyDef.cooldown
-			state.attackLockUntil = now + (heavyDef.duration / spd) * 0.80
+			local heavySwingDur = (heavyDef.duration / spd) * 0.80
+			state.attackLockUntil = now + heavySwingDur
+			applySwingSlow(player, character, hum, heavySwingDur)
 			player:SetAttribute(CombatConfig.AttrHeavyCooldownUntil, serverNow + heavyDef.cooldown)
 
 			local aimDir = extractFlatDir(payload, root.CFrame.LookVector)
@@ -1359,7 +1398,9 @@ function CombatService.Start()
 			end
 
 			state.branchNextM1At = now + m1Def.cooldown
-			state.attackLockUntil = now + m1Def.cooldown * 0.65
+			local magicSwingDur = m1Def.cooldown * 0.65
+			state.attackLockUntil = now + magicSwingDur
+			applySwingSlow(player, character, hum, magicSwingDur)
 			state.branchCastIndex = (state.branchCastIndex % #m1Def.clipNames) + 1
 			broadcastCombatClip(character, state, m1Def.clipNames[state.branchCastIndex])
 
@@ -1414,6 +1455,7 @@ function CombatService.Start()
 
 			state.branchHeavyCooldownUntil = now + heavyDef.cooldown
 			state.attackLockUntil = now + 0.45
+			applySwingSlow(player, character, hum, 0.45)
 			player:SetAttribute(CombatConfig.AttrBranchHeavyCooldownUntil, serverNow + heavyDef.cooldown)
 			broadcastCombatClip(character, state, heavyDef.clipName)
 

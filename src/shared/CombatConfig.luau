@@ -224,6 +224,8 @@ local CombatConfig = {
 	GuardBreakDamageMult = 0.50,
 	GuardBreakLockDuration = 0.85,
 	BlockWalkSpeed = 10,
+	SwingWalkSpeedMult = 0.70, -- ~11.2 studs/s at base 16 during M1/Heavy weapon swings
+	StunWalkSpeed = 9,
 
 	-- Player Brief Hitstun on unblocked enemy hits (with anti-stunlock poise grace)
 	PlayerHitstunDuration = 0.22,
@@ -242,6 +244,7 @@ local CombatConfig = {
 	AttrParryUntil = "ParryUntil",
 	AttrGuardBrokenUntil = "GuardBrokenUntil",
 	AttrHitstunUntil = "HitstunUntil",
+	AttrSwingSlowUntil = "SwingSlowUntil",
 	AttrComboCooldownUntil = "ComboCooldownUntil",
 	AttrHeavyCooldownUntil = "HeavyCooldownUntil",
 	AttrBranchHeavyCooldownUntil = "BranchHeavyCooldownUntil",
