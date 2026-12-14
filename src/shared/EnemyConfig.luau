@@ -3,6 +3,7 @@
 -- Attack hit times are shared between server hitboxes and client animations.
 
 export type EnemyArchetype = "Thief" | "ArmoredThief" | "Mossbud" | "Pebble" | "LivingRock"
+export type EnemySizeClass = "Small" | "Medium" | "Big"
 export type AttackId =
 	"Combo1"
 	| "Combo2"
@@ -66,6 +67,7 @@ export type CaveSpawnSpec = {
 export type EnemyDef = {
 	id: string,
 	archetype: EnemyArchetype,
+	sizeClass: EnemySizeClass, -- Small/Medium: Basic Parry -> recoil + combo reset + Poise drain, Heavy/Poise0 -> Stagger; Big: Unstoppable!
 	displayName: string,
 	maxHealth: number,
 	defense: number, -- flat DEF (reduced by 80% while Staggered per pilgrammed-combat)
@@ -285,6 +287,7 @@ local EnemyConfig = {
 		Thief = {
 			id = "Thief",
 			archetype = "Thief",
+			sizeClass = "Medium",
 			displayName = "Thief",
 			maxHealth = 60,
 			defense = 0,
@@ -314,6 +317,7 @@ local EnemyConfig = {
 		ArmoredThief = {
 			id = "ArmoredThief",
 			archetype = "ArmoredThief",
+			sizeClass = "Medium",
 			displayName = "Brute",
 			maxHealth = 115,
 			defense = 5, -- flat 5 DEF (drops to 1 DEF while Parried/Staggered!)
@@ -348,6 +352,7 @@ local EnemyConfig = {
 		Mossbud = {
 			id = "Mossbud",
 			archetype = "Mossbud",
+			sizeClass = "Small",
 			displayName = "Mossbud",
 			maxHealth = 95,
 			defense = 3,
@@ -413,6 +418,7 @@ local EnemyConfig = {
 		Pebble = {
 			id = "Pebble",
 			archetype = "Pebble",
+			sizeClass = "Small",
 			displayName = "Pebble",
 			maxHealth = 75,
 			defense = 4,
@@ -480,6 +486,7 @@ local EnemyConfig = {
 		LivingRock = {
 			id = "LivingRock",
 			archetype = "LivingRock",
+			sizeClass = "Big", -- Unstoppable colossus: player Parry grants 0 dmg + VFX/SFX, but never stops attack, never resets combo, never staggers!
 			displayName = "Living Rock",
 			maxHealth = 240,
 			defense = 7, -- heavy stone armor!
@@ -565,6 +572,7 @@ local EnemyConfig = {
 
 -- Startup consistency assertions
 for id, def in EnemyConfig.Defs do
+	assert(def.sizeClass == "Small" or def.sizeClass == "Medium" or def.sizeClass == "Big", "Invalid sizeClass for enemy " .. id)
 	assert(def.maxHealth > 0 and def.walkSpeed > 0 and def.attackSpeedMult > 0, "Invalid stats for enemy " .. id)
 	assert(def.defense >= 0 and def.staggerDuration > 0, "Invalid def/stagger for enemy " .. id)
 	assert(def.poiseMax > 0 and def.basicParryPoiseDamage > 0 and def.parryRecoilDuration > 0, "Invalid poise/recoil for enemy " .. id)

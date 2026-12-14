@@ -2,7 +2,7 @@
 -- Server-authoritative Player Combat Service (Pilgrammed feel):
 --   Melee weapons (Wooden Dagger, Old Sword, Copper Sword): scaled by WeaponCatalog stats
 --   Mage weapon (Magic Branch): Mana-consuming bolts + heavy pushing explosion orb
---   Unarmed & Armed Block/Parry (F) staggers enemies & resets parry window on perfect parry.
+--   Unarmed & Armed Block/Parry (F) protects player & resets parry window on perfect parry (Small/Medium recoil/stagger; Big = Unstoppable).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

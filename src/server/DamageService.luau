@@ -2,7 +2,7 @@
 -- Server-authoritative DamageService (single damage entrypoint per Combat Systems Architecture).
 -- Taken-side resolution order:
 --   1. Roll / Side Dash / Dive i-frames -> Dodged (0 dmg)
---   2. Perfect Parry window (F) -> Parried (0 dmg, instant parry reset, STAGGERS attacker!)
+--   2. Perfect Parry window (F) -> Parried (0 dmg, instant parry reset; Small/Medium recoil/stagger by Poise/Heavy, Big = Unstoppable!)
 --   3. Held Block (F) -> Blocked (25% dmg on light) or GuardBroken (50% dmg + recoil on heavy)
 --   4. Normal Hit -> applies Stagger punish multiplier (1.25x), damage, knockback, and Hit feedback.
 
@@ -134,10 +134,11 @@ function DamageService.ApplyDamage(
 			end
 		end
 
-		-- Resolve enemy Parry reaction in ThiefService:
-		--   Basic Attack Parry -> brief Parry Recoil (~0.45-0.6s) + Poise drain (full Stagger ONLY if Poise hits 0!)
-		--   Heavy Attack Parry -> immediate full Staggered!
-		if sourceModel and sourceModel.Parent then
+		-- Resolve enemy Parry reaction by sizeClass:
+		--   Big (Living Rock / Stone Golem): Unstoppable! Player still gets 0 dmg + parry reset + VFX/SFX,
+		--     but Big enemies NEVER stop their attack, NEVER reset their combo, and NEVER stagger!
+		--   Small / Medium: Basic Attack -> brief Parry Recoil + combo reset + Poise drain; Heavy or Poise 0 -> full Staggered!
+		if sourceModel and sourceModel.Parent and sourceModel:GetAttribute("EnemySizeClass") ~= "Big" then
 			local customDur = sourceModel:GetAttribute("EnemyStaggerDuration")
 			local staggerDur = if typeof(customDur) == "number" and customDur > 0.3
 				then customDur
@@ -203,9 +204,10 @@ function DamageService.ApplyDamage(
 		fn(targetModel, sourceModel, clamped, heavy, canHitstun)
 	end
 
-	-- Apply knockback directly on server for NPCs (skip Test Dummies; Big/Heavy golems resist knockback!)
+	-- Apply knockback directly on server for NPCs (skip Test Dummies; Big golems resist knockback!)
 	if not targetPlayer and targetModel:GetAttribute("IsTestDummy") ~= true then
-		local isHeavyImmovable = targetModel:GetAttribute("EnemyHeavyImmovable") == true
+		local isHeavyImmovable = targetModel:GetAttribute("EnemySizeClass") == "Big"
+			or targetModel:GetAttribute("EnemyHeavyImmovable") == true
 			or targetModel:GetAttribute("EnemyStaggerImmune") == true
 		if kbPower > 0 and kbDir.Magnitude > 0.1 then
 			if isHeavyImmovable then

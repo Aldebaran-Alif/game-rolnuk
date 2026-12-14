@@ -83,6 +83,7 @@ type ThiefAgent = {
 	hasToken: boolean,
 	attackById: { [string]: EnemyConfig.AttackDef },
 	attackQueue: { EnemyConfig.AttackId },
+	comboStep: number,
 	heavyCooldownUntil: number,
 	comboCooldownUntil: number,
 	lastPatternId: string?,
@@ -497,6 +498,8 @@ local function buildThiefModel(
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
 	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemySizeClass", def.sizeClass)
+	model:SetAttribute("EnemyComboStep", 1)
 	model:SetAttribute("ThiefHeadVariant", variantId)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
@@ -691,6 +694,8 @@ local function buildPebbleModel(
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
 	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemySizeClass", def.sizeClass)
+	model:SetAttribute("EnemyComboStep", 1)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("EnemyPoise", def.poiseMax)
@@ -827,6 +832,8 @@ local function buildLivingRockModel(
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
 	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemySizeClass", def.sizeClass)
+	model:SetAttribute("EnemyComboStep", 1)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("EnemyPoise", def.poiseMax)
@@ -959,6 +966,8 @@ local function buildMossbudModel(
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
 	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemySizeClass", def.sizeClass)
+	model:SetAttribute("EnemyComboStep", 1)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("EnemyPoise", def.poiseMax)
@@ -1084,6 +1093,8 @@ local function buildPebbleModel(
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
 	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemySizeClass", def.sizeClass)
+	model:SetAttribute("EnemyComboStep", 1)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("EnemyPoise", def.poiseMax)
@@ -1220,6 +1231,8 @@ local function buildLivingRockModel(
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	model:SetAttribute("EnemyId", def.id)
 	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemySizeClass", def.sizeClass)
+	model:SetAttribute("EnemyComboStep", 1)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("EnemyPoise", def.poiseMax)
@@ -2032,6 +2045,7 @@ local function spawnEnemy(
 		hasToken = false,
 		attackById = byId,
 		attackQueue = {},
+		comboStep = 1,
 		heavyCooldownUntil = 0,
 		comboCooldownUntil = 0,
 		lastPatternId = nil,
@@ -2543,12 +2557,18 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 				targetClose = toT.Magnitude <= agent.def.comboBreakRange
 			end
 
-			if nextStep and targetClose and startAttackStep(agent, nextStep, targetRoot, now) then
-				return
+			if nextStep and targetClose then
+				agent.comboStep += 1
+				agent.model:SetAttribute("EnemyComboStep", agent.comboStep)
+				if startAttackStep(agent, nextStep, targetRoot, now) then
+					return
+				end
 			end
 
 			table.clear(agent.attackQueue)
 			agent.activeAttack = nil
+			agent.comboStep = 1
+			agent.model:SetAttribute("EnemyComboStep", 1)
 			hum.AutoRotate = true
 			releaseToken(agent)
 
@@ -2803,6 +2823,8 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 		local chosenPat = pickPattern(agent, flatDist, now)
 		if chosenPat and agent.target and tryAcquireToken(agent, agent.target) then
 			agent.lastPatternId = chosenPat.id
+			agent.comboStep = 1
+			agent.model:SetAttribute("EnemyComboStep", 1)
 			table.clear(agent.attackQueue)
 			for i = 2, #chosenPat.steps do
 				table.insert(agent.attackQueue, chosenPat.steps[i])
@@ -2891,26 +2913,33 @@ end
 
 local started = false
 
-local function enterFullStagger(agent: ThiefAgent, duration: number, fromPos: Vector3?, now: number)
+-- Reset active combo string back to step 1 so enemy randomly picks a fresh pattern from the start after recoil/stagger
+local function resetComboState(agent: ThiefAgent)
 	agent.activeAttack = nil
 	table.clear(agent.attackQueue)
-	releaseToken(agent)
+	agent.comboStep = 1
+	agent.lastPatternId = nil
+	agent.model:SetAttribute("EnemyComboStep", 1)
 	agent.model:SetAttribute("EnemyTelegraph", "")
+end
+
+local function enterFullStagger(agent: ThiefAgent, duration: number, fromPos: Vector3?, now: number)
+	if agent.def.sizeClass == "Big" then
+		return
+	end
+	resetComboState(agent)
+	releaseToken(agent)
 	stopHumanoidMove(agent.humanoid, agent.root)
 	agent.humanoid.AutoRotate = false
 	agent.poise = 0
 	agent.lastPoiseDamageAt = now
 	agent.model:SetAttribute("EnemyPoise", 0)
 
-	-- Knock the staggered enemy back off balance (heavier stone golems barely budge)
+	-- Knock the staggered Small/Medium enemy back off balance
 	if fromPos then
 		local push = Vector3.new(agent.root.Position.X - fromPos.X, 0, agent.root.Position.Z - fromPos.Z)
 		if push.Magnitude > 1e-4 then
-			if agent.def.hitstunImmune then
-				agent.root.AssemblyLinearVelocity = push.Unit * 4 + Vector3.new(0, agent.root.AssemblyLinearVelocity.Y, 0)
-			else
-				agent.root.AssemblyLinearVelocity = push.Unit * 16 + Vector3.new(0, 6, 0)
-			end
+			agent.root.AssemblyLinearVelocity = push.Unit * 16 + Vector3.new(0, 6, 0)
 		end
 	end
 
@@ -2922,11 +2951,16 @@ local function enterFullStagger(agent: ThiefAgent, duration: number, fromPos: Ve
 end
 
 -- Called by DamageService when a player lands a Perfect Parry on this enemy!
---   Basic Attack Parry -> brief Parry Recoil (~0.46-0.54s) + Poise drain (full Stagger ONLY if Poise reaches 0!)
---   Heavy Attack Parry -> immediate Full Staggered!
+--   Big (Living Rock): Unstoppable -> NEVER interrupted, NEVER resets combo, NEVER staggered!
+--   Small / Medium:
+--     Basic Attack Parry -> brief Parry Recoil (~0.48-0.54s) + combo string reset to step 1 + Poise drain (full Stagger if Poise hits 0!)
+--     Heavy Attack Parry -> immediate Full Staggered + combo string reset!
 function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos: Vector3?, isHeavyAttack: boolean?)
 	local agent = agentByModel[targetModel]
 	if not agent then
+		return
+	end
+	if agent.def.sizeClass == "Big" then
 		return
 	end
 	if agent.state == "Dead"
@@ -2944,7 +2978,7 @@ function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos
 		return
 	end
 
-	-- Basic Attack Parried: interrupt attack, drain Poise, trigger Full Stagger ONLY if Poise breaks!
+	-- Basic Attack Parried on Small/Medium enemy: drain Poise; trigger Full Stagger ONLY if Poise breaks!
 	if now >= agent.poiseImmuneUntil then
 		agent.poise = math.max(0, agent.poise - agent.def.basicParryPoiseDamage)
 		agent.lastPoiseDamageAt = now
@@ -2955,19 +2989,16 @@ function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos
 		end
 	end
 
-	-- Brief Parry Recoil interrupt (cancels current combo cleanly without overpowered full stagger)
-	agent.activeAttack = nil
-	table.clear(agent.attackQueue)
+	-- Brief Parry Recoil interrupt: stops swing & resets combo string back to step 1 (picks fresh random pattern after recoil!)
+	resetComboState(agent)
 	releaseToken(agent)
-	agent.model:SetAttribute("EnemyTelegraph", "")
 	stopHumanoidMove(agent.humanoid, agent.root)
 	agent.humanoid.AutoRotate = false
 
 	if fromPos then
 		local push = Vector3.new(agent.root.Position.X - fromPos.X, 0, agent.root.Position.Z - fromPos.Z)
 		if push.Magnitude > 1e-4 then
-			local pushSpd = if agent.def.hitstunImmune then 3 else 10
-			agent.root.AssemblyLinearVelocity = push.Unit * pushSpd + Vector3.new(0, agent.root.AssemblyLinearVelocity.Y, 0)
+			agent.root.AssemblyLinearVelocity = push.Unit * 10 + Vector3.new(0, agent.root.AssemblyLinearVelocity.Y, 0)
 		end
 	end
 
@@ -2979,7 +3010,7 @@ function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos
 	combatFeedback:FireAllClients("ParryRecoil", agent.model, nil, math.floor(agent.poise + 0.5), nil, agent.poiseMax)
 end
 
--- Brief micro-stun when an enemy takes a Finisher/Heavy hit (cancels current swing & halts AI briefly, without full Stagger)
+-- Brief micro-stun when a Small/Medium enemy takes a Finisher/Heavy hit (cancels current swing & resets combo briefly, without full Stagger)
 local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boolean)
 	if agent.state == "Dead" or agent.state == "Staggered" or agent.state == "ParryRecoil" or agent.humanoid.Health <= 0 or not agent.model.Parent then
 		return
@@ -2995,8 +3026,8 @@ local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boole
 		end
 		return
 	end
-	-- Big/Heavy Stone Golems (Living Rock) resist regular sword hitstun!
-	if agent.def.hitstunImmune then
+	-- Big enemies (Living Rock) are completely unstoppable & immune to hitstun!
+	if agent.def.sizeClass == "Big" or agent.def.hitstunImmune then
 		if attacker and not agent.target then
 			local char = attacker.Character
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
@@ -3035,10 +3066,8 @@ local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boole
 	end
 
 	local dur = if isHeavy then agent.def.heavyHitstunDuration else agent.def.hitstunDuration
-	agent.activeAttack = nil
-	table.clear(agent.attackQueue)
+	resetComboState(agent)
 	releaseToken(agent)
-	agent.model:SetAttribute("EnemyTelegraph", "")
 	stopHumanoidMove(agent.humanoid, agent.root)
 	agent.humanoid.AutoRotate = false
 	-- Push next attack back slightly so Thief cannot insta-swing the millisecond hitstun ends
@@ -3066,9 +3095,10 @@ function ThiefService.Start()
 			agent.contributors[attacker] = (agent.contributors[attacker] or 0) + amount
 		end
 
-		-- Light Poise chip from player Heavy Attacks (R) & M1 Finishers -> rewards offensive pressure alongside Basic Parries!
+		-- Light Poise chip from player Heavy Attacks (R) & M1 Finishers (Small & Medium only; Big enemies are Unstoppable!)
 		local now = os.clock()
-		if agent.state ~= "Dead"
+		if agent.def.sizeClass ~= "Big"
+			and agent.state ~= "Dead"
 			and agent.state ~= "Staggered"
 			and agent.state ~= "Burrowed"
 			and agent.state ~= "AmbushWarn"
