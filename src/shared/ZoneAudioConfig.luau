@@ -57,17 +57,17 @@ local TRACKS = {
 -- TABEL AUDIO PER ZONA (Key cocok dengan `WorldZones.Zones[i].id`)
 -- ================================================================
 ZoneAudioConfig.Zones = {
-	-- 1. Dead Man's Grotto (Gua Awal)
+	-- 1. Dead Man's Grotto (Gua Awal — murni Cave Ambience pilihan user tanpa musik lama yang menimpa)
 	starter_cave = {
 		music = {
-			soundId = TRACKS.CaveMusic,
-			volume = 0.28,
-			playbackSpeed = 0.94,
-			credit = "APMOfficial - Mysterious Cave (Remastered)",
+			soundId = "",
+			volume = 0,
+			playbackSpeed = 1.0,
+			credit = "Silent — Dead Man's Grotto uses pure Cave Ambience",
 		},
 		ambience = {
 			soundId = TRACKS.CaveDripsAmbience,
-			volume = 0.34,
+			volume = 0.72,
 			playbackSpeed = 1.0,
 			credit = "User Custom - Cave Ambience (95772411739290)",
 		},
@@ -256,11 +256,11 @@ function ZoneAudioConfig.GetForZone(zoneId: string): ZoneAudioSpec
 	return ZoneAudioConfig.Zones[zoneId] or ZoneAudioConfig.Default
 end
 
--- Load-time self-check: ensure every zone entry has valid rbxassetid:// URLs & safe volume bounds
+-- Load-time self-check: ensure every zone entry has valid rbxassetid:// URLs (or "" for intentional silence) & safe volume bounds
 do
 	for zoneId, spec in ZoneAudioConfig.Zones do
-		assert(string.sub(spec.music.soundId, 1, 13) == "rbxassetid://", "Invalid music soundId in " .. zoneId)
-		assert(string.sub(spec.ambience.soundId, 1, 13) == "rbxassetid://", "Invalid ambience soundId in " .. zoneId)
+		assert(spec.music.soundId == "" or string.sub(spec.music.soundId, 1, 13) == "rbxassetid://", "Invalid music soundId in " .. zoneId)
+		assert(spec.ambience.soundId == "" or string.sub(spec.ambience.soundId, 1, 13) == "rbxassetid://", "Invalid ambience soundId in " .. zoneId)
 		assert(spec.music.volume >= 0 and spec.music.volume <= 1, "Invalid music volume in " .. zoneId)
 		assert(spec.ambience.volume >= 0 and spec.ambience.volume <= 1, "Invalid ambience volume in " .. zoneId)
 	end

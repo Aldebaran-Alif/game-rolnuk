@@ -46,6 +46,7 @@ local SfxController = {}
 
 local started = false
 local sfxRoot: Folder? = nil
+local anchorFolder: Folder? = nil
 local sfxBus: SoundGroup? = nil
 local uiBus: SoundGroup? = nil
 local voices: { Voice } = {}
@@ -274,6 +275,7 @@ local function playLayerOnVoice(
 
 	sound.SoundGroup = bus
 	if sound.SoundId ~= id then
+		sound:Stop()
 		sound.SoundId = id
 	end
 	sound.Volume = math.clamp(vol, 0, 1.5)
@@ -282,6 +284,15 @@ local function playLayerOnVoice(
 	sound:Play()
 
 	local myToken = voice.playToken
+	if not sound.IsLoaded then
+		-- If triggered during the first ~200ms before async preload finishes, replay cleanly once decoded
+		sound.Loaded:Once(function()
+			if voice.playToken == myToken and sound.Parent and not sound.IsPlaying then
+				sound.TimePosition = layer.timePosition or 0
+				sound:Play()
+			end
+		end)
+	end
 	task.delay(2.6, function()
 		if voice.playToken == myToken then
 			voice.defName = ""
@@ -292,6 +303,13 @@ local function playLayerOnVoice(
 end
 
 local function preloadAllSfx()
+	if not sfxRoot then
+		return
+	end
+	local cacheFolder = Instance.new("Folder")
+	cacheFolder.Name = "PreloadCache"
+	cacheFolder.Parent = sfxRoot
+
 	local seen: { [string]: boolean } = {}
 	local list: { Instance } = {}
 	for _, def in SfxConfig.Defs do
@@ -300,18 +318,19 @@ local function preloadAllSfx()
 				if not seen[id] then
 					seen[id] = true
 					local s = Instance.new("Sound")
+					s.Name = "Cache_" .. tostring(#list + 1)
 					s.SoundId = id
+					s.Volume = 0
+					s.Parent = cacheFolder
 					table.insert(list, s)
 				end
 			end
 		end
 	end
 	if #list > 0 then
+		-- Keep cache Sound instances parented in SoundService so Roblox retains decoded audio buffers for instant playback!
 		task.spawn(function()
 			pcall(ContentProvider.PreloadAsync, ContentProvider, list)
-			for _, inst in list do
-				inst:Destroy()
-			end
 		end)
 	end
 end
@@ -359,6 +378,7 @@ function SfxController.Start()
 	local attFolder = Instance.new("Folder")
 	attFolder.Name = "PilgrammedSfxAnchors"
 	attFolder.Parent = anchorHost
+	anchorFolder = attFolder
 
 	table.clear(voices)
 	for i = 1, poolSize do

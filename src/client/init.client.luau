@@ -588,6 +588,16 @@ local function setupCharacterAnims(player: Player, character: Model)
 		KeyframePlayer.SetImportant(character, true)
 	end
 
+	-- Mute default Roblox RbxCharacterSounds "Jumping" sound so normal jumps stay silent (only Double Jump plays SFX!)
+	local function muteDefaultJumpSound(inst: Instance)
+		if inst:IsA("Sound") and inst.Name == "Jumping" then
+			inst.Volume = 0
+		end
+	end
+	for _, ch in root:GetChildren() do
+		muteDefaultJumpSound(ch)
+	end
+
 	local tracks: AnimTracks = {
 		Idle = loadClipTrack(character, animator, "Idle", Enum.AnimationPriority.Core, true),
 		Walk = loadClipTrack(character, animator, "Walk", Enum.AnimationPriority.Movement, true),
@@ -625,6 +635,8 @@ local function setupCharacterAnims(player: Player, character: Model)
 	}
 	setLocoState(entry, "Idle", 0.08, 1)
 
+	table.insert(entry.conns, root.ChildAdded:Connect(muteDefaultJumpSound))
+
 	if player == LocalPlayer then
 		lastLocalActivityAt = os.clock()
 		localSitDirty = false
@@ -655,15 +667,12 @@ local function setupCharacterAnims(player: Player, character: Model)
 		if clipName == "Roll" then
 			entry.tracks.Roll:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
-			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DashLeft" then
 			entry.tracks.DashLeft:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
-			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DashRight" then
 			entry.tracks.DashRight:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
-			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DoubleJump" then
 			entry.tracks.DoubleJump:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayDoubleJump(character, root, false)
@@ -968,7 +977,6 @@ local function performGroundRoll(hum: Humanoid, root: BasePart)
 		char:SetAttribute("LocalRolling", true)
 		PilgrammedVFX.PlayRollDash(char, root, moveDir, true)
 	end
-	SfxController.Play("DashWhoosh", nil, { isLocal = true })
 	movementEvent:FireServer("RollDash", clipName)
 
 	task.delay(MovementConfig.DashDuration, function()
