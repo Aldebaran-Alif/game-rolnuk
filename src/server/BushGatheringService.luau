@@ -121,6 +121,17 @@ local CURATED_BUSHES: { BushSpec } = {
 	{ x = 94, z = 326, role = "Decorative", scale = 0.95 },
 	{ x = 224, z = 330, role = "BlueBerry", scale = 1.08 },
 	{ x = 208, z = 348, role = "Decorative", scale = 0.96 },
+	-- Grove 11 & 12 (New Mid-North & Mid-South Prairie Copses — extra Berry & Ambush Bushes!)
+	{ x = 156, z = -82, role = "RedBerry", scale = 1.06 },
+	{ x = 186, z = -232, role = "MossbudAmbush", scale = 1.12 },
+	{ x = 204, z = -250, role = "BlueBerry", scale = 1.04 },
+	{ x = 144, z = 44, role = "Decorative", scale = 0.96 },
+	{ x = 232, z = 104, role = "RedBerry", scale = 1.08 },
+	{ x = 174, z = 194, role = "BlueBerry", scale = 1.06 },
+	{ x = 160, z = 202, role = "Decorative", scale = 0.94 },
+	{ x = 148, z = 268, role = "MossbudAmbush", scale = 1.10 },
+	{ x = 168, z = 286, role = "RedBerry", scale = 1.04 },
+	{ x = 146, z = 318, role = "Decorative", scale = 0.98 },
 }
 
 local function setBushVisualAvailable(node: BushNode, available: boolean)
