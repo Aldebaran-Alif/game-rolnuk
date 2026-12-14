@@ -27,7 +27,6 @@ local PilgrammedMenusController = require(script:WaitForChild("PilgrammedMenusCo
 local PilgrammedRightHud = require(script:WaitForChild("PilgrammedRightHud"))
 local PilgrammedStatusHud = require(script:WaitForChild("PilgrammedStatusHud"))
 local PilgrammedVFX = require(script:WaitForChild("PilgrammedVFX"))
-local GroundSlamVFX = require(script:WaitForChild("GroundSlamVFX"))
 local QuestHudController = require(script:WaitForChild("QuestHudController"))
 local TitleSaveController = require(script:WaitForChild("TitleSaveController"))
 local WorldAmbientVFX = require(script:WaitForChild("WorldAmbientVFX"))
@@ -57,7 +56,7 @@ WorldAmbientVFX.Start()
 QuestHudController.Start()
 CombatClient.Start()
 EnemyClient.Start()
-GroundSlamVFX.Start()
+-- GroundSlamVFX temporarily disabled from base fall movement (reserved for future Weapon Technique)
 
 local controlsModule: any = nil
 task.spawn(function()

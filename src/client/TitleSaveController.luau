@@ -1064,7 +1064,6 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		"R           —  Heavy Attack / Weapon Art",
 		"F           —  Block / Timed Perfect Parry",
 		"Q           —  Roll / Side Dash (Ground)  |  Dive (Air)",
-		"Space + C   —  Air Stomp (Crash Down + Airborne Launch)",
 		"Ctrl        —  Toggle Sprint",
 		"1 - 9       —  Equip Weapon / Hotbar Slots",
 		"E           —  Interact (NPCs, Shop, Bank, Mirrors)",
@@ -1804,7 +1803,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	controlsRef.TextWrapped = true
 	controlsRef.TextXAlignment = Enum.TextXAlignment.Left
 	controlsRef.TextColor3 = Color3.fromRGB(190, 198, 214)
-	controlsRef.Text = "Click = Attack | R = Heavy | F = Parry/Block | Q = Roll/Dive\nSpace+C = Air Stomp | Ctrl = Sprint | 1-9 = Hotbar | E = Interact"
+	controlsRef.Text = "Click = Attack | R = Heavy | F = Parry/Block | Q = Roll/Dive\nCtrl = Sprint | 1-9 = Hotbar | E = Interact"
 	controlsRef.ZIndex = 22
 	controlsRef.Parent = settingsWin
 

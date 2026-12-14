@@ -1,9 +1,10 @@
 --!strict
 -- Server-authoritative Air Stomp / Fast Fall combat service.
--- Validates client Start/Impact intents (rate limit, cooldown, MovementLocked, NaN/type,
--- XZ proximity + vertical-lag-aware ground raycast, server peak Y), computes dynamic height-scaled
--- damage & AoE radius, damages combat targets (Enemies & TrainingDummies) via GetPartBoundsInRadius
--- + DamageService, launches damaged enemies Airborne, and broadcasts VFX to nearby onlookers.
+-- Temporarily disabled from base movement; reserved for a future Weapon Technique.
+local AIR_STOMP_ENABLED = false
+if not AIR_STOMP_ENABLED then
+	return
+end
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

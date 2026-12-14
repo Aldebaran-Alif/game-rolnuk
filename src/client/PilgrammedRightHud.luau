@@ -188,7 +188,6 @@ local HELP_SECTIONS: { HelpSection } = {
 			{ text = "Heavy Attack [R] — Unleash a high-impact spinning strike or explosive Mana orb.", color = PALETTE.Gold },
 			{ text = "Parry / Block [F] — Tap right before impact for a Perfect Parry that reflects damage and staggers enemies!", color = Color3.fromRGB(162, 226, 255) },
 			{ text = "Hold [F] to Block incoming swings at reduced damage; breaking guard opens you to hits." },
-			{ text = "Air Stomp [C] — Press C while airborne to slam downward with an AoE shockwave.", color = PALETTE.Strength },
 			{ text = "Hotbar [1 - 9] — Equip Weapons or Drink Health Potions straight from your bottom bar." },
 			{ text = "Weapons Backpack [E] — Open your Weapons Backpack; hover any weapon to inspect its stats & lore.", color = PALETTE.Gold },
 		},
@@ -363,12 +362,10 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 			table.insert(out, { label = "Heavy Attack", key = "R" })
 			table.insert(out, { label = "Parry / Block", key = "F" })
 			table.insert(out, { label = "Roll / Dive", key = "Q" })
-			table.insert(out, { label = "Air Stomp", key = "C" })
 		elseif spec.kind == "Mage" then
 			table.insert(out, { label = "Heavy Orb", key = "R" })
 			table.insert(out, { label = "Parry / Block", key = "F" })
 			table.insert(out, { label = "Roll / Dive", key = "Q" })
-			table.insert(out, { label = "Air Stomp", key = "C" })
 		else
 			table.insert(out, { label = "Drink Potion", key = "Click" })
 			table.insert(out, { label = "Parry / Block", key = "F" })
@@ -377,7 +374,6 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 	else
 		table.insert(out, { label = "Parry / Block", key = "F" })
 		table.insert(out, { label = "Roll / Dive", key = "Q" })
-		table.insert(out, { label = "Air Stomp", key = "C" })
 	end
 	if appleCount > 0 then
 		table.insert(out, { label = "Eat Apple", key = "G" })

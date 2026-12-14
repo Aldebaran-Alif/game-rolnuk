@@ -1,8 +1,10 @@
 --!strict
 -- Pure-procedural, client-only R6 "Hero Landing" (Three-Point Touchdown) animation.
--- Zero AnimationTrack / external IDs: drives cached R6 Motor6D.C0 via CFrame:Lerp().
--- Triggers strictly when falling >20 studs, locks movement briefly during recovery (~1.22s),
--- invokes GroundSlamVFX on touchdown, and cleans up safely across respawns (CharacterAdded).
+-- Temporarily disabled along with base Ground Slam; reserved for a future Weapon Technique.
+local HERO_LANDING_ENABLED = false
+if not HERO_LANDING_ENABLED then
+	return
+end
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
