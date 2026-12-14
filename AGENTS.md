@@ -29,3 +29,23 @@ git log --oneline HEAD..origin/main
 ## 3. Standar UI & Notifikasi Quest (`PilgrammedInkTheme`)
 - Seluruh UI baru wajib memakai tema hand-drawn ink di `src/client/PilgrammedInkTheme.luau` (bukan Stud UI / default Roblox Frame).
 - Setiap quest baru (baik di `src/shared/QuestDefs.luau` maupun event quest khusus di `src/server/`) **wajib** memicu notifikasi banner ala Pilgrammed melalui `QuestDialogueService.NotifyQuestBanner(player, kind, title, subtitle, ready)` (`kind`: `"Started"` saat mulai, `"Updated"` saat progres step / siap turn-in, `"Completed"` saat selesai) yang dirender oleh queue banner di `src/client/QuestHudController.luau`.
+
+## 4. Wajib Catat Setiap Prompt ke `prompt-timeline.jsonl` (Timeline Prompt Website Progres)
+Project ini terhubung secara **live** ke website progres (`https://aldebaran-alif.github.io/ProggresRolnuk/`).
+**Setiap kali developer memberikan prompt/instruksi yang menghasilkan perubahan file atau commit**, AI agent **WAJIB** menambahkan **1 baris JSON baru di paling bawah** file `prompt-timeline.jsonl` (di root repo) sebelum commit & push.
+
+Format wajib (**1 objek JSON utuh dalam 1 baris**, tanpa newline di dalam objek, jangan hapus baris lama):
+```json
+{"ts":"2026-12-14T20:45:00+07:00","author":"Aldebaran","branch":"main","prompt":"isi prompt asli dari user","summary":"ringkasan singkat perubahan yang dikerjakan AI","tags":["UI","Combat"]}
+```
+
+Aturan pengisian:
+- `ts`: waktu lokal saat prompt dikerjakan dalam format ISO-8601 (`YYYY-MM-DDTHH:MM:SS+07:00`).
+- `author`: nama developer yang memberi prompt (mis. `Aldebaran` atau `Elang`, sesuai `git config user.name`).
+- `branch`: nama branch Git aktif saat itu (mis. `main` atau `fitur-...`).
+- `prompt`: tulis kalimat prompt user secara jelas (jangan pernah mencatat token, password, atau secret).
+- `summary`: 1 kalimat ringkas hasil yang dikerjakan.
+- `tags`: pilih 1–3 kategori relevan (`Dunia`, `UI`, `Combat`, `Musuh/AI`, `Animasi`, `VFX`, `Audio`, `Quest/NPC`, `Tooling`).
+- **Jangan** mengedit atau menghapus baris milik developer lain. File ini memakai `merge=union` di `.gitattributes`; jika tetap terjadi conflict, **pertahankan semua baris**.
+- **Wajib** ikut di-commit bersama perubahan fitur/fix agar langsung muncul di bagian **Timeline Prompt** pada website progres.
+
