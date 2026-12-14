@@ -3006,8 +3006,8 @@ function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos
 	agent.parryRecoilUntil = now + recoilDur
 	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + recoilDur + 0.16)
 	setEnemyState(agent, "ParryRecoil")
-	-- Hold clear off-balance recoil pose for full 1.2-1.35s counter window (without full Stagger stars or -80% DEF!)
-	setEnemyAnim(agent.model, agent.animPrefix .. "Stagger", 0.95, true)
+	-- Crisp standing recoil/flinch ONLY (never plays full Stagger anim — Stagger anim is reserved for Heavy Parry / Poise Break!)
+	setEnemyAnim(agent.model, agent.animPrefix .. "HitFlinch", 0.75, false)
 	combatFeedback:FireAllClients("ParryRecoil", agent.model, nil, math.floor(agent.poise + 0.5), nil, agent.poiseMax)
 end
 

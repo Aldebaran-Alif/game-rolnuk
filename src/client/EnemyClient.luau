@@ -1168,7 +1168,6 @@ function EnemyClient.Start()
 			CombatClient.PlayParrySuccess(targetModel)
 			PilgrammedVFX.PlayParryFlash(root, isLocal)
 			SfxController.Play("ParryClang", root, { isLocal = isLocal })
-			spawnPopup(root, "PARRY!", Color3.fromRGB(255, 228, 92), 25, 3.0, 0.85)
 			if isLocal then
 				triggerHeavyCameraShake(0.45, 0.16)
 			end
