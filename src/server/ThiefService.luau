@@ -70,6 +70,7 @@ type ThiefAgent = {
 	homePos: Vector3,
 	homeYaw: number,
 	caveSpawn: EnemyConfig.CaveSpawnSpec?,
+	cavePoolKind: EnemyConfig.CavePoolKind?,
 	ambushMode: ("Floor" | "Ceiling")?,
 	ceilingPos: Vector3?,
 	ambushSlammed: boolean,
@@ -1801,11 +1802,165 @@ local function wakeBurrowedEnemy(agent: ThiefAgent, attacker: Player?, now: numb
 	end
 end
 
+-- Validate that a cave candidate spot has a solid flat floor, clear spawn volume,
+-- and (for Ceiling Living Rocks) a solid overhead cavern ceiling + unobstructed drop column!
+local function validateCaveCandidate(spec: EnemyConfig.CaveSpawnSpec): (Vector3?, number?)
+	local rayParams = buildEnvRaycastParams()
+	local floorHit = workspace:Raycast(spec.position + Vector3.new(0, 4.5, 0), Vector3.new(0, -10.5, 0), rayParams)
+	if not floorHit or floorHit.Normal.Y < 0.72 then
+		return nil, nil
+	end
+	if math.abs(floorHit.Position.Y - spec.position.Y) > 2.6 then
+		return nil, nil
+	end
+	local floorPos = Vector3.new(spec.position.X, floorHit.Position.Y, spec.position.Z)
+
+	-- Check body clearance above floor so enemies never spawn embedded inside crates, carts, or pillars
+	local ovParams = OverlapParams.new()
+	ovParams.FilterType = Enum.RaycastFilterType.Exclude
+	local ex: { Instance } = {}
+	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
+	if enemiesFolder then
+		table.insert(ex, enemiesFolder)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ex, p.Character)
+		end
+	end
+	ovParams.FilterDescendantsInstances = ex
+	local isGolem = (spec.enemyId == "LivingRock")
+	local boxCenter = floorPos + Vector3.new(0, if isGolem then 3.6 else 2.2, 0)
+	local boxSize = if isGolem then Vector3.new(3.6, 4.2, 3.6) else Vector3.new(2.4, 2.4, 2.4)
+	for _, part in workspace:GetPartBoundsInBox(CFrame.new(boxCenter), boxSize, ovParams) do
+		if part.CanCollide and (part.Position.Y + part.Size.Y * 0.5) > (floorPos.Y + 0.55) then
+			return nil, nil
+		end
+	end
+
+	if spec.ambushMode == "Ceiling" then
+		-- Verify solid overhead cavern ceiling and unobstructed drop shaft down to the floor!
+		local ceilHit = workspace:Raycast(floorPos + Vector3.new(0, 2.2, 0), Vector3.new(0, 24.0, 0), rayParams)
+		if not ceilHit or ceilHit.Normal.Y > -0.5 then
+			return nil, nil
+		end
+		local ceilY = ceilHit.Position.Y
+		if ceilY < floorPos.Y + 9.5 then
+			return nil, nil
+		end
+		local dropSpan = (ceilY - 3.2) - (floorPos.Y + 1.5)
+		if dropSpan > 1.0 then
+			local blockHit = workspace:Raycast(
+				Vector3.new(floorPos.X, ceilY - 3.2, floorPos.Z),
+				Vector3.new(0, -dropSpan, 0),
+				rayParams
+			)
+			if blockHit then
+				return nil, nil
+			end
+		end
+		return floorPos, ceilY
+	end
+
+	return floorPos, nil
+end
+
+-- Pick a random unoccupied, raycast-validated cave spawn candidate (never monotonous, never overlapping!)
+local function pickRandomCaveSpawn(
+	poolKind: EnemyConfig.CavePoolKind,
+	avoidPos: Vector3?
+): EnemyConfig.CaveSpawnSpec?
+	local pool = EnemyConfig.CaveSpawnPools[poolKind]
+	if not pool or #pool == 0 then
+		return nil
+	end
+
+	local indices: { number } = table.create(#pool)
+	for i = 1, #pool do
+		indices[i] = i
+	end
+	for i = #indices, 2, -1 do
+		local j = rng:NextInteger(1, i)
+		indices[i], indices[j] = indices[j], indices[i]
+	end
+
+	local strictMinDist = EnemyConfig.CavePopulation.MinSpacing
+	local passes = {
+		{ minSpace = strictMinDist, avoidDist = 10.0, playerDist = 16.0 },
+		{ minSpace = 12.0, avoidDist = 8.0, playerDist = 0.0 },
+		{ minSpace = 0.0, avoidDist = 0.0, playerDist = 0.0 },
+	}
+
+	for _, pass in passes do
+		for _, idx in indices do
+			local cand = pool[idx]
+			-- Avoid repeating the exact same death location on respawn
+			if avoidPos and pass.avoidDist > 0 then
+				local dPrev = (cand.position - avoidPos).Magnitude
+				if dPrev < pass.avoidDist then
+					continue
+				end
+			end
+
+			-- Enforce minimum spacing from all currently active cave enemies (homePos & live root)
+			if pass.minSpace > 0 then
+				local crowded = false
+				for _, ag in agents do
+					if ag.state ~= "Dead" and ag.def.isCaveEnemy then
+						if (ag.homePos - cand.position).Magnitude < pass.minSpace
+							or (ag.root.Position - cand.position).Magnitude < pass.minSpace
+						then
+							crowded = true
+							break
+						end
+					end
+				end
+				if crowded then
+					continue
+				end
+			end
+
+			-- On respawn, avoid popping a cave enemy directly in a player's face
+			if avoidPos and pass.playerDist > 0 then
+				local nearPlayer = false
+				for _, p in Players:GetPlayers() do
+					local char = p.Character
+					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+					if pHrp and pHrp:IsA("BasePart") and (pHrp.Position - cand.position).Magnitude < pass.playerDist then
+						nearPlayer = true
+						break
+					end
+				end
+				if nearPlayer then
+					continue
+				end
+			end
+
+			local validFloor, validCeilY = validateCaveCandidate(cand)
+			if validFloor then
+				return {
+					enemyId = cand.enemyId,
+					position = validFloor,
+					yawDeg = cand.yawDeg + rng:NextNumber(-24, 24),
+					wanderRadius = cand.wanderRadius,
+					ambushMode = cand.ambushMode,
+					ceilingY = validCeilY or cand.ceilingY,
+					oreKind = cand.oreKind,
+				}
+			end
+		end
+	end
+
+	-- Absolute fallback if raycasts fail unexpectedly
+	return pool[indices[1]]
+end
+
 local function spawnEnemy(
 	def: EnemyConfig.EnemyDef,
 	homePos: Vector3,
 	homeYaw: number,
-	caveSpawn: EnemyConfig.CaveSpawnSpec?
+	caveSpawn: EnemyConfig.CaveSpawnSpec?,
+	cavePoolKind: EnemyConfig.CavePoolKind?
 )
 	local weaponSpec = pickWeaponForEnemy(def)
 	local model: Model, hum: Humanoid, root: BasePart
@@ -1856,6 +2011,7 @@ local function spawnEnemy(
 		homePos = resolvedHome,
 		homeYaw = homeYaw,
 		caveSpawn = caveSpawn,
+		cavePoolKind = cavePoolKind,
 		ambushMode = ambushMode,
 		ceilingPos = ceilingPos,
 		ambushSlammed = false,
@@ -1926,12 +2082,19 @@ local function spawnEnemy(
 			if model.Parent then
 				model:Destroy()
 			end
-			if caveSpawn then
-				spawnEnemy(def, caveSpawn.position, caveSpawn.yawDeg, caveSpawn)
+			if cavePoolKind then
+				local nextSpec = pickRandomCaveSpawn(cavePoolKind, resolvedHome)
+				if nextSpec then
+					spawnEnemy(def, nextSpec.position, nextSpec.yawDeg, nextSpec, cavePoolKind)
+				elseif caveSpawn then
+					spawnEnemy(def, caveSpawn.position, caveSpawn.yawDeg, caveSpawn, cavePoolKind)
+				end
+			elseif caveSpawn then
+				spawnEnemy(def, caveSpawn.position, caveSpawn.yawDeg, caveSpawn, nil)
 			else
 				local minX = if def.archetype == "ArmoredThief" then 118 elseif def.archetype == "Mossbud" then 96 else nil
 				local newPos, newYaw = pickRandomMeadowPosition(minX)
-				spawnEnemy(def, newPos, newYaw, nil)
+				spawnEnemy(def, newPos, newYaw, nil, nil)
 			end
 		end)
 	end)
@@ -2270,6 +2433,9 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 					agent.model:SetAttribute("EnemyTelegraph", "")
 					if atk.id == "GolemOverheadSmash" then
 						combatFeedback:FireAllClients("GolemSlam", agent.model, root.Position, math.floor(atk.reach * 10 + 0.5))
+					elseif atk.id == "GolemRightSwipe" or atk.id == "GolemLeftSwipe" then
+						local sideSign = if atk.id == "GolemLeftSwipe" then -1 else 1
+						combatFeedback:FireAllClients("GolemSwipe", agent.model, root.Position + agent.attackDir * 4.5, sideSign)
 					end
 				end
 				local isFinalTick = (nextIdx == totalHits)
@@ -2790,14 +2956,14 @@ function ThiefService.Start()
 		if thiefDef then
 			for _ = 1, pop.Thief do
 				local pos, yaw = pickRandomMeadowPosition(nil)
-				spawnEnemy(thiefDef, pos, yaw, nil)
+				spawnEnemy(thiefDef, pos, yaw, nil, nil)
 			end
 		end
 		local armoredDef = EnemyConfig.Defs.ArmoredThief
 		if armoredDef then
 			for _ = 1, pop.ArmoredThief do
 				local pos, yaw = pickRandomMeadowPosition(118)
-				spawnEnemy(armoredDef, pos, yaw, nil)
+				spawnEnemy(armoredDef, pos, yaw, nil, nil)
 			end
 		end
 	end)
@@ -2807,15 +2973,34 @@ function ThiefService.Start()
 	if mossbudDef then
 		for _ = 1, pop.Mossbud do
 			local pos, yaw = pickRandomMeadowPosition(96)
-			spawnEnemy(mossbudDef, pos, yaw, nil)
+			spawnEnemy(mossbudDef, pos, yaw, nil, nil)
 		end
 	end
 
-	-- Spawn Subterranean Bandit Mine Enemies (Neutral Pebbles + Floor/Ceiling Ambush Living Rocks!)
-	for _, spec in EnemyConfig.CaveSpawns do
-		local cDef = EnemyConfig.Defs[spec.enemyId]
-		if cDef then
-			spawnEnemy(cDef, spec.position, spec.yawDeg, spec)
+	-- Spawn Subterranean Bandit Mine Enemies randomly from wide validated candidate pools (strictly outside Arena Boss!)
+	local cavePop = EnemyConfig.CavePopulation
+	local pebbleDef = EnemyConfig.Defs.Pebble
+	if pebbleDef then
+		for _ = 1, cavePop.Pebble do
+			local spec = pickRandomCaveSpawn("Pebble", nil)
+			if spec then
+				spawnEnemy(pebbleDef, spec.position, spec.yawDeg, spec, "Pebble")
+			end
+		end
+	end
+	local golemDef = EnemyConfig.Defs.LivingRock
+	if golemDef then
+		for _ = 1, cavePop.LivingRockFloor do
+			local spec = pickRandomCaveSpawn("LivingRockFloor", nil)
+			if spec then
+				spawnEnemy(golemDef, spec.position, spec.yawDeg, spec, "LivingRockFloor")
+			end
+		end
+		for _ = 1, cavePop.LivingRockCeiling do
+			local spec = pickRandomCaveSpawn("LivingRockCeiling", nil)
+			if spec then
+				spawnEnemy(golemDef, spec.position, spec.yawDeg, spec, "LivingRockCeiling")
+			end
 		end
 	end
 

@@ -635,26 +635,53 @@ local function stepGolemPose(st: TrackedEnemy, now: number)
 		rArmDelta = CFrame.Angles(armSw + 0.14, 0, -0.18)
 		lLegDelta = CFrame.Angles(legSw, 0, 0)
 		rLegDelta = CFrame.Angles(-legSw, 0, 0)
-	elseif anim == "LivingRock_GolemSwing" then
-		-- 0..0.52s weighty windup -> 0.52..0.78s crushing horizontal boulder sweep -> 0.78..1.20s recovery
-		if elapsed < 0.52 then
-			local u = 1 - (1 - elapsed / 0.52) ^ 2
-			bodyDelta = CFrame.new(0, -0.18 * u, 0.30 * u) * CFrame.Angles(0.08 * u, -0.78 * u, 0)
-			rArmDelta = CFrame.Angles(-0.72 * u, 0, -0.14 - 0.62 * u)
-			lArmDelta = CFrame.Angles(0.68 * u, 0, 0.22)
-		elseif elapsed < 0.78 then
-			local u = (elapsed - 0.52) / 0.26
+	elseif anim == "LivingRock_GolemRightSwipe" then
+		-- 0..0.50s weighty Right boulder arm windup -> 0.50..0.74s crushing diagonal right-to-left slam/swipe -> 0.74..1.14s recovery
+		if elapsed < 0.50 then
+			local u = 1 - (1 - elapsed / 0.50) ^ 2
+			bodyDelta = CFrame.new(0, -0.14 * u, 0.34 * u) * CFrame.Angles(0.12 * u, -0.82 * u, 0)
+			headDelta = CFrame.Angles(0.08 * u, 0.32 * u, 0)
+			rArmDelta = CFrame.Angles(1.32 * u, -0.18 * u, -0.14 - 0.74 * u)
+			lArmDelta = CFrame.Angles(0.55 * u, 0, 0.14 + 0.14 * u)
+		elseif elapsed < 0.74 then
+			local u = (elapsed - 0.50) / 0.24
 			local snap = 1 - (1 - u) ^ 3
-			local yaw = -0.78 + 1.66 * snap
-			bodyDelta = CFrame.new(0, -0.18 + 0.18 * snap, 0.30 - 0.85 * snap) * CFrame.Angles(-0.16 * snap, yaw, 0)
-			rArmDelta = CFrame.Angles(-0.72 + 2.18 * snap, 0.42 * snap, -0.76 + 1.12 * snap)
-			lArmDelta = CFrame.Angles(0.68 - 1.10 * snap, 0, 0.22 + 0.25 * snap)
+			local yaw = -0.82 + 1.72 * snap
+			bodyDelta = CFrame.new(0, -0.14 - 0.18 * snap, 0.34 - 0.98 * snap) * CFrame.Angles(0.12 - 0.36 * snap, yaw, 0)
+			headDelta = CFrame.Angles(0.08 - 0.18 * snap, 0.32 - 0.62 * snap, 0)
+			rArmDelta = CFrame.Angles(1.32 - 0.44 * snap, -0.18 + 0.76 * snap, -0.88 + 1.44 * snap)
+			lArmDelta = CFrame.Angles(0.55 - 1.05 * snap, 0, 0.28 + 0.24 * snap)
 		else
-			local u = math.clamp((elapsed - 0.78) / 0.42, 0, 1)
+			local u = math.clamp((elapsed - 0.74) / 0.40, 0, 1)
 			local d = 1 - u
-			bodyDelta = CFrame.new(0, 0, -0.55 * d) * CFrame.Angles(-0.16 * d, 0.88 * d, 0)
-			rArmDelta = CFrame.Angles(1.46 * d, 0.42 * d, -0.14 + 0.50 * d)
-			lArmDelta = CFrame.Angles(-0.42 * d, 0, 0.14 + 0.33 * d)
+			bodyDelta = CFrame.new(0, -0.32 * d, -0.64 * d) * CFrame.Angles(-0.24 * d, 0.90 * d, 0)
+			headDelta = CFrame.Angles(-0.10 * d, -0.30 * d, 0)
+			rArmDelta = CFrame.Angles(0.88 * d, 0.58 * d, -0.14 + 0.70 * d)
+			lArmDelta = CFrame.Angles(-0.50 * d, 0, 0.14 + 0.38 * d)
+		end
+	elseif anim == "LivingRock_GolemLeftSwipe" then
+		-- 0..0.50s weighty Left boulder arm windup -> 0.50..0.74s crushing diagonal left-to-right slam/swipe -> 0.74..1.14s recovery
+		if elapsed < 0.50 then
+			local u = 1 - (1 - elapsed / 0.50) ^ 2
+			bodyDelta = CFrame.new(0, -0.14 * u, 0.34 * u) * CFrame.Angles(0.12 * u, 0.82 * u, 0)
+			headDelta = CFrame.Angles(0.08 * u, -0.32 * u, 0)
+			lArmDelta = CFrame.Angles(1.32 * u, 0.18 * u, 0.14 + 0.74 * u)
+			rArmDelta = CFrame.Angles(0.55 * u, 0, -0.14 - 0.14 * u)
+		elseif elapsed < 0.74 then
+			local u = (elapsed - 0.50) / 0.24
+			local snap = 1 - (1 - u) ^ 3
+			local yaw = 0.82 - 1.72 * snap
+			bodyDelta = CFrame.new(0, -0.14 - 0.18 * snap, 0.34 - 0.98 * snap) * CFrame.Angles(0.12 - 0.36 * snap, yaw, 0)
+			headDelta = CFrame.Angles(0.08 - 0.18 * snap, -0.32 + 0.62 * snap, 0)
+			lArmDelta = CFrame.Angles(1.32 - 0.44 * snap, 0.18 - 0.76 * snap, 0.88 - 1.44 * snap)
+			rArmDelta = CFrame.Angles(0.55 - 1.05 * snap, 0, -0.28 - 0.24 * snap)
+		else
+			local u = math.clamp((elapsed - 0.74) / 0.40, 0, 1)
+			local d = 1 - u
+			bodyDelta = CFrame.new(0, -0.32 * d, -0.64 * d) * CFrame.Angles(-0.24 * d, -0.90 * d, 0)
+			headDelta = CFrame.Angles(-0.10 * d, 0.30 * d, 0)
+			lArmDelta = CFrame.Angles(0.88 * d, -0.58 * d, 0.14 - 0.70 * d)
+			rArmDelta = CFrame.Angles(-0.50 * d, 0, -0.14 - 0.38 * d)
 		end
 	elseif anim == "LivingRock_GolemOverheadSmash" then
 		-- 0..0.72s raise twin boulder fists high overhead -> 0.72..0.94s earth-shattering slam -> 0.94..1.54s heavy lift
@@ -695,7 +722,8 @@ local function stepGolemPose(st: TrackedEnemy, now: number)
 	if now < rig.flinchUntil
 		and anim ~= "LivingRock_DisguisedFloor"
 		and anim ~= "LivingRock_DisguisedCeiling"
-		and anim ~= "LivingRock_GolemSwing"
+		and anim ~= "LivingRock_GolemRightSwipe"
+		and anim ~= "LivingRock_GolemLeftSwipe"
 		and anim ~= "LivingRock_GolemOverheadSmash"
 	then
 		local f = math.clamp((rig.flinchUntil - now) / 0.16, 0, 1)
@@ -1000,12 +1028,19 @@ local function trackEnemy(model: Instance)
 			local windDur = if archetype == "Pebble" then 0.44 else 0.48
 			st.activeTelegraphCancel = PilgrammedVFX.PlayMossRollDust(model, root, windDur, true)
 			return
-		elseif atkId == "GolemSwing" then
+		elseif atkId == "GolemRightSwipe" then
 			local rightArm = model:FindFirstChild("RightArm")
 			if rightArm and rightArm:IsA("BasePart") then
 				PilgrammedVFX.PlayBladeGlint(rightArm, true)
 			end
-			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.52, false)
+			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.50, false)
+			return
+		elseif atkId == "GolemLeftSwipe" then
+			local leftArm = model:FindFirstChild("LeftArm")
+			if leftArm and leftArm:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(leftArm, true)
+			end
+			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.50, false)
 			return
 		elseif atkId == "GolemOverheadSmash" then
 			local torsoPart = model:FindFirstChild("Torso")
@@ -1135,6 +1170,15 @@ function EnemyClient.Start()
 			local myHrp = if myChar then myChar:FindFirstChild("HumanoidRootPart") else nil
 			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - slamPos).Magnitude <= 36 then
 				triggerHeavyCameraShake(0.36, 0.20)
+			end
+		elseif kind == "GolemSwipe" then
+			local hitPos = if typeof(sourceModel) == "Vector3" then sourceModel else root.Position
+			PilgrammedVFX.PlayRockSlamImpact(hitPos, 5.8)
+			SfxController.Play("LivingRockStep", root, { pitchMult = 0.85, volumeMult = 1.25 })
+			local myChar = LocalPlayer.Character
+			local myHrp = if myChar then myChar:FindFirstChild("HumanoidRootPart") else nil
+			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - hitPos).Magnitude <= 26 then
+				triggerHeavyCameraShake(0.22, 0.14)
 			end
 		elseif kind == "GolemSlam" then
 			local slamPos = if typeof(sourceModel) == "Vector3" then sourceModel else root.Position

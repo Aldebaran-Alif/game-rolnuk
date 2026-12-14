@@ -10,7 +10,8 @@ export type AttackId =
 	| "SpinSlash"
 	| "MossHeadbutt"
 	| "MossSpinRoll"
-	| "GolemSwing"
+	| "GolemRightSwipe"
+	| "GolemLeftSwipe"
 	| "GolemOverheadSmash"
 
 export type AttackDef = {
@@ -49,6 +50,8 @@ export type ThiefHeadVariant = {
 	recolorRed: boolean?,
 	weight: number,
 }
+
+export type CavePoolKind = "Pebble" | "LivingRockFloor" | "LivingRockCeiling"
 
 export type CaveSpawnSpec = {
 	enemyId: "Pebble" | "LivingRock",
@@ -202,23 +205,76 @@ local EnemyConfig = {
 		{ enemyId = "Mossbud", position = Vector3.new(118, 3.6, 32), yawDeg = 135 },
 	},
 
-	-- Curated subterranean Bandit Mine & Depths enemy placements (Pebble neutral roamers + Living Rock floor/ceiling ambushers!)
-	CaveSpawns = {
-		-- Passive / Neutral Pebbles wandering across galleries & branches
-		{ enemyId = "Pebble", position = Vector3.new(332, 18.0, -176), yawDeg = 180, wanderRadius = 9 },
-		{ enemyId = "Pebble", position = Vector3.new(332, 23.0, -222), yawDeg = 90, wanderRadius = 10 },
-		{ enemyId = "Pebble", position = Vector3.new(378, 26.0, -219), yawDeg = -90, wanderRadius = 8 },
-		{ enemyId = "Pebble", position = Vector3.new(384, 31.0, -278), yawDeg = 45, wanderRadius = 8 },
-		{ enemyId = "Pebble", position = Vector3.new(418, -30.0, -440), yawDeg = -45, wanderRadius = 10 },
-		{ enemyId = "Pebble", position = Vector3.new(478, -34.0, -438), yawDeg = 135, wanderRadius = 12 },
+	-- Active population caps & minimum spacing inside Bandit Mine & Depths (strictly outside Arena Boss!)
+	CavePopulation = {
+		Pebble = 6,
+		LivingRockFloor = 3,
+		LivingRockCeiling = 2,
+		MinSpacing = 18,
+	},
 
-		-- Ambush Living Rock Stone Golems (Floor & Ceiling camouflage variants!)
-		{ enemyId = "LivingRock", position = Vector3.new(332, 26.0, -254), yawDeg = 0, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
-		{ enemyId = "LivingRock", position = Vector3.new(332, 29.0, -280), yawDeg = 0, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 41.5, oreKind = "Copper" },
-		{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -440), yawDeg = -90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
-		{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -456), yawDeg = -135, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Iron" },
-		{ enemyId = "LivingRock", position = Vector3.new(362, -38.0, -503), yawDeg = 90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
-	} :: { CaveSpawnSpec },
+	-- Wide randomized candidate spawn pools across every corridor, mining branch, shaft & ceiling (strictly outside Boss Arena Z > -558!)
+	-- On initial spawn and every respawn, ThiefService shuffles & picks an unoccupied, raycast-validated site.
+	CaveSpawnPools = {
+		Pebble = {
+			-- Upper Main Mine Gallery (0..3)
+			{ enemyId = "Pebble", position = Vector3.new(328, 18.0, -176), yawDeg = 180, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(338, 18.0, -189), yawDeg = -130, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(330, 23.0, -222), yawDeg = 90, wanderRadius = 9 },
+			{ enemyId = "Pebble", position = Vector3.new(332, 26.0, -255), yawDeg = 0, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(330, 29.0, -284), yawDeg = 45, wanderRadius = 8 },
+			-- Upper Branch 1 (Eastern Copper Pocket)
+			{ enemyId = "Pebble", position = Vector3.new(356, 23.0, -219), yawDeg = -90, wanderRadius = 7 },
+			{ enemyId = "Pebble", position = Vector3.new(379, 26.0, -217), yawDeg = -60, wanderRadius = 7 },
+			-- Upper Branch 2 (Upper Iron Alcove)
+			{ enemyId = "Pebble", position = Vector3.new(360, 29.0, -278), yawDeg = 60, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(383, 31.0, -282), yawDeg = 140, wanderRadius = 7 },
+			-- First Chasm Ravine Floor & North Bridge Landing
+			{ enemyId = "Pebble", position = Vector3.new(360, 17.5, -310), yawDeg = -35, wanderRadius = 9 },
+			{ enemyId = "Pebble", position = Vector3.new(362, 24.0, -340), yawDeg = 120, wanderRadius = 8 },
+			-- Deep Mine Shaft Elbow & Crossroads Hub
+			{ enemyId = "Pebble", position = Vector3.new(329, -4.0, -444), yawDeg = 90, wanderRadius = 7 },
+			{ enemyId = "Pebble", position = Vector3.new(414, -30.0, -446), yawDeg = -45, wanderRadius = 9 },
+			-- Branch A: Deep Mining Cavern (West / East / North)
+			{ enemyId = "Pebble", position = Vector3.new(475, -34.0, -438), yawDeg = 110, wanderRadius = 10 },
+			{ enemyId = "Pebble", position = Vector3.new(502, -34.0, -444), yawDeg = -100, wanderRadius = 11 },
+			{ enemyId = "Pebble", position = Vector3.new(496, -34.0, -422), yawDeg = 175, wanderRadius = 10 },
+			-- Branch B: Bandit Outpost Open Floor & King's Gauntlet Elbow
+			{ enemyId = "Pebble", position = Vector3.new(370, -28.0, -378), yawDeg = -20, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(417, -34.0, -502), yawDeg = 180, wanderRadius = 8 },
+		} :: { CaveSpawnSpec },
+
+		LivingRockFloor = {
+			-- Upper Galleries & Mining Branches
+			{ enemyId = "LivingRock", position = Vector3.new(326, 23.0, -226), yawDeg = 45, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(332, 26.0, -254), yawDeg = 0, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(326, 29.0, -283), yawDeg = 35, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(377, 26.0, -219), yawDeg = -90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(379, 31.0, -278), yawDeg = -110, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+			-- First Chasm Ravine Iron Floor (strictly clear of water pool, spur wall & escape ramp!)
+			{ enemyId = "LivingRock", position = Vector3.new(350, 17.5, -313), yawDeg = -45, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+			-- Deep Crossroads Hub & Deep Mining Cavern
+			{ enemyId = "LivingRock", position = Vector3.new(424, -30.0, -434), yawDeg = -135, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -440), yawDeg = -90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+			{ enemyId = "LivingRock", position = Vector3.new(498, -34.0, -460), yawDeg = 180, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+			-- King's Gauntlet Turn (outside Boss Gate!)
+			{ enemyId = "LivingRock", position = Vector3.new(362, -38.0, -503), yawDeg = 90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+		} :: { CaveSpawnSpec },
+
+		LivingRockCeiling = {
+			-- Upper Galleries & Upper Iron Branch Ceilings (verified 12-15 studs clear!)
+			{ enemyId = "LivingRock", position = Vector3.new(332, 18.0, -172), yawDeg = 180, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 33.0, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(332, 23.0, -229), yawDeg = 0, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 37.0, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(332, 29.0, -280), yawDeg = 0, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 41.5, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(362, 29.0, -278), yawDeg = -90, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 41.0, oreKind = "Iron" },
+			-- Deep Crossroads, Deep Mining Cavern, Outpost Corridor & King's Gauntlet Ceilings (13.5-17.5 studs clear!)
+			{ enemyId = "LivingRock", position = Vector3.new(411, -30.0, -440), yawDeg = 90, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -424), yawDeg = -45, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Iron" },
+			{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -456), yawDeg = -135, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Iron" },
+			{ enemyId = "LivingRock", position = Vector3.new(417, -30.0, -392), yawDeg = 0, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(417, -34.0, -496), yawDeg = 180, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Iron" },
+		} :: { CaveSpawnSpec },
+	},
 
 	Defs = {
 		Thief = {
@@ -419,24 +475,39 @@ local EnemyConfig = {
 			isCaveEnemy = true,
 			attacks = {
 				{
-					id = "GolemSwing",
-					range = 10.2,
-					reach = 10.0,
-					halfAngleDeg = 88,
+					id = "GolemRightSwipe",
+					range = 10.4,
+					reach = 10.2,
+					halfAngleDeg = 92,
 					heightTol = 7.0,
-					windup = 0.52, -- clear weighty windup for Parry [F] / Roll [Q]
-					hitTime = 0.68,
-					duration = 1.20,
-					damage = 22,
+					windup = 0.50, -- clear weighty Right Arm pullback for Parry [F] / Roll [Q]
+					hitTime = 0.66,
+					duration = 1.14,
+					damage = 21,
 					knockback = 24,
-					lungeSpeed = 12,
+					lungeSpeed = 13,
+					cooldown = 0,
+					heavy = true,
+				},
+				{
+					id = "GolemLeftSwipe",
+					range = 10.4,
+					reach = 10.2,
+					halfAngleDeg = 92,
+					heightTol = 7.0,
+					windup = 0.50, -- clear weighty Left Arm pullback for Parry [F] / Roll [Q]
+					hitTime = 0.66,
+					duration = 1.14,
+					damage = 21,
+					knockback = 24,
+					lungeSpeed = 13,
 					cooldown = 0,
 					heavy = true,
 				},
 				{
 					id = "GolemOverheadSmash",
 					range = 11.4,
-					reach = 11.0, -- 360-deg crushing boulder slam shockwave!
+					reach = 11.0, -- 360-deg crushing twin-arm boulder slam shockwave!
 					halfAngleDeg = 180,
 					heightTol = 7.5,
 					windup = 0.72, -- unmistakable golden Heavy star + twin-arm overhead lift
@@ -451,9 +522,12 @@ local EnemyConfig = {
 				},
 			},
 			patterns = {
-				{ id = "BoulderSweep", steps = { "GolemSwing" }, maxRange = 10.2, weight = 46, usesHeavy = false },
-				{ id = "OverheadCrusher", steps = { "GolemOverheadSmash" }, maxRange = 11.4, weight = 36, usesHeavy = true },
-				{ id = "SweepIntoSmash", steps = { "GolemSwing", "GolemOverheadSmash" }, maxRange = 10.2, weight = 22, usesHeavy = true },
+				{ id = "RightSwipeSingle", steps = { "GolemRightSwipe" }, maxRange = 10.4, weight = 24, usesHeavy = false },
+				{ id = "LeftSwipeSingle", steps = { "GolemLeftSwipe" }, maxRange = 10.4, weight = 24, usesHeavy = false },
+				{ id = "RightLeftCombo", steps = { "GolemRightSwipe", "GolemLeftSwipe" }, maxRange = 10.4, weight = 30, usesHeavy = false },
+				{ id = "LeftRightCombo", steps = { "GolemLeftSwipe", "GolemRightSwipe" }, maxRange = 10.4, weight = 18, usesHeavy = false },
+				{ id = "OverheadCrusher", steps = { "GolemOverheadSmash" }, maxRange = 11.4, weight = 26, usesHeavy = true },
+				{ id = "RightLeftOverhead", steps = { "GolemRightSwipe", "GolemLeftSwipe", "GolemOverheadSmash" }, maxRange = 10.4, weight = 16, usesHeavy = true },
 			},
 		} :: EnemyDef,
 	},
