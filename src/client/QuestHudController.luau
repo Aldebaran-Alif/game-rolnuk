@@ -18,6 +18,7 @@ local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local ElderTonCutsceneController = require(script.Parent:WaitForChild("ElderTonCutsceneController"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 local PILGRAMMED_FONT = InkTheme.FONT_BOLD
@@ -90,20 +91,29 @@ function QuestHudController.Start()
 	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	gui.Parent = playerGui
 
-	-- 1. Hand-Drawn Pilgrammed Quest Tracker Scroll (Top-Right safe area, 9-Slice wobbly ink border)
-	local tracker, _tFill, _tBord = InkTheme.CreateWobblyFrame(
-		gui,
-		"QuestTracker",
-		UDim2.fromOffset(252, 86),
-		Color3.fromRGB(16, 14, 20),
-		0.14,
-		Color3.fromRGB(238, 214, 146),
-		4,
-		0.50
-	)
+	-- 1. Hand-Drawn Pilgrammed Quest Tracker Ink Cloud (Top-Right safe area — scalloped painted ink cloud + filigree + splatters!)
+	local tracker = Instance.new("Frame")
+	tracker.Name = "QuestTracker"
 	tracker.AnchorPoint = Vector2.new(1, 0)
-	tracker.Position = UDim2.new(1, -16, 0, 14)
+	tracker.Position = UDim2.new(1, -28, 0, 22)
+	tracker.Size = UDim2.fromOffset(258, 92)
+	tracker.BackgroundTransparency = 1
+	tracker.BorderSizePixel = 0
 	tracker.Active = false
+	tracker.ZIndex = 4
+	tracker.Parent = gui
+
+	local trackerCloud = InkTheme.CreateInkCloudBackdrop(tracker, InkTheme.COLORS.CloudQuest, 0.12, 4, true, 0.91, true)
+	trackerCloud.Size = UDim2.new(1, 48, 1, 42)
+	trackerCloud.ScaleType = Enum.ScaleType.Stretch
+	local splatTL = trackerCloud:FindFirstChild("InkSplatterTL")
+	if splatTL and splatTL:IsA("ImageLabel") then
+		splatTL.Size = UDim2.fromOffset(40, 40)
+	end
+	local splatBR = trackerCloud:FindFirstChild("InkSplatterBR")
+	if splatBR and splatBR:IsA("ImageLabel") then
+		splatBR.Size = UDim2.fromOffset(44, 44)
+	end
 
 	local trackerScale = Instance.new("UIScale")
 	trackerScale.Scale = 1
@@ -123,8 +133,8 @@ function QuestHudController.Start()
 	end
 
 	local tTitle = Instance.new("TextLabel")
-	tTitle.Position = UDim2.fromOffset(12, 7)
-	tTitle.Size = UDim2.new(1, -24, 0, 22)
+	tTitle.Position = UDim2.fromOffset(14, 8)
+	tTitle.Size = UDim2.new(1, -28, 0, 22)
 	tTitle.BackgroundTransparency = 1
 	tTitle.FontFace = PILGRAMMED_FONT
 	tTitle.TextSize = 16
@@ -132,15 +142,15 @@ function QuestHudController.Start()
 	tTitle.TextColor3 = Color3.fromRGB(255, 226, 118)
 	tTitle.Text = "Quest: Bandit Trouble"
 	tTitle.Active = false
-	tTitle.ZIndex = 6
+	tTitle.ZIndex = 7
 	tTitle.Parent = tracker
 	InkTheme.AddInkTextStroke(tTitle, 1.6)
 
-	InkTheme.CreateSketchDivider(tracker, UDim2.fromOffset(10, 27), UDim2.new(1, -20, 0, 8), 6)
+	InkTheme.CreateSketchDivider(tracker, UDim2.fromOffset(12, 29), UDim2.new(1, -24, 0, 8), 7)
 
 	local tObj = Instance.new("TextLabel")
-	tObj.Position = UDim2.fromOffset(12, 35)
-	tObj.Size = UDim2.new(1, -24, 0, 20)
+	tObj.Position = UDim2.fromOffset(14, 37)
+	tObj.Size = UDim2.new(1, -28, 0, 20)
 	tObj.BackgroundTransparency = 1
 	tObj.FontFace = PILGRAMMED_SERIF
 	tObj.TextSize = 14
@@ -148,31 +158,40 @@ function QuestHudController.Start()
 	tObj.TextColor3 = Color3.fromRGB(242, 240, 236)
 	tObj.Text = "Talk to Captain Bram"
 	tObj.Active = false
-	tObj.ZIndex = 6
+	tObj.ZIndex = 7
 	tObj.Parent = tracker
 	InkTheme.AddInkTextStroke(tObj, 1.4)
 
-	local barBg, _bFill, _bBord = InkTheme.CreateWobblyFrame(
-		tracker,
-		"QuestProgressBar",
-		UDim2.new(1, -24, 0, 16),
-		Color3.fromRGB(24, 20, 30),
-		0.05,
-		Color3.fromRGB(224, 218, 208),
-		6,
-		0.28
-	)
-	barBg.Position = UDim2.fromOffset(12, 59)
+	local barBg = Instance.new("Frame")
+	barBg.Name = "QuestProgressBar"
+	barBg.Position = UDim2.fromOffset(14, 62)
+	barBg.Size = UDim2.new(1, -28, 0, 18)
+	barBg.BackgroundTransparency = 1
+	barBg.BorderSizePixel = 0
 	barBg.Active = false
+	barBg.ZIndex = 7
+	barBg.Parent = tracker
+
+	InkTheme.CreateSketchBarFrame(barBg, 7, Color3.fromRGB(22, 18, 28), Color3.fromRGB(238, 224, 186), 0.06, false)
+
+	local barTrack = Instance.new("Frame")
+	barTrack.Name = "QuestProgressTrack"
+	barTrack.Position = UDim2.fromOffset(4, 3)
+	barTrack.Size = UDim2.new(1, -8, 1, -6)
+	barTrack.BackgroundTransparency = 1
+	barTrack.ClipsDescendants = true
+	barTrack.Active = false
+	barTrack.ZIndex = 8
+	barTrack.Parent = barBg
 
 	local barFill = Instance.new("Frame")
-	barFill.Position = UDim2.fromOffset(2, 2)
-	barFill.Size = UDim2.new(0, 0, 1, -4)
+	barFill.Position = UDim2.fromOffset(0, 0)
+	barFill.Size = UDim2.fromScale(0, 1)
 	barFill.BackgroundColor3 = Color3.fromRGB(246, 198, 72)
 	barFill.BorderSizePixel = 0
 	barFill.Active = false
-	barFill.ZIndex = 6
-	barFill.Parent = barBg
+	barFill.ZIndex = 9
+	barFill.Parent = barTrack
 
 	local barText = Instance.new("TextLabel")
 	barText.Size = UDim2.fromScale(1, 1)
@@ -181,7 +200,7 @@ function QuestHudController.Start()
 	barText.TextSize = 12
 	barText.TextColor3 = Color3.new(1, 1, 1)
 	barText.Text = "0 / 5"
-	barText.ZIndex = 8
+	barText.ZIndex = 14
 	barText.Active = false
 	barText.Parent = barBg
 	InkTheme.AddInkTextStroke(barText, 1.4)
@@ -310,8 +329,8 @@ function QuestHudController.Start()
 
 	-- Hand-drawn ragged ink cloud backdrop + twin ink splatters + flanking filigree swirls!
 	InkTheme.CreateDialogueBanner(qBanner, 20, 0.14)
-	local qFiligreeL = InkTheme.CreateBarFiligree(qBanner, "left", UDim2.new(0, 6, 0.5, -24), UDim2.fromOffset(58, 48), 22)
-	local qFiligreeR = InkTheme.CreateBarFiligree(qBanner, "right", UDim2.new(1, -64, 0.5, -24), UDim2.fromOffset(58, 48), 22)
+	local qFiligreeL = InkTheme.CreateBarFiligree(qBanner, "Left", UDim2.fromOffset(58, 48), UDim2.new(0, 6, 0.5, -24), 22)
+	local qFiligreeR = InkTheme.CreateBarFiligree(qBanner, "Right", UDim2.fromOffset(58, 48), UDim2.new(1, -64, 0.5, -24), 22)
 	local qSplatL = InkTheme.CreateInkSplatter(qBanner, UDim2.fromOffset(48, 28), 32, InkTheme.COLORS.InkGold, 0.68, -14, 21)
 	local qSplatR = InkTheme.CreateInkSplatter(qBanner, UDim2.new(1, -48, 1, -26), 30, InkTheme.COLORS.InkGold, 0.72, 162, 21)
 
@@ -386,6 +405,13 @@ function QuestHudController.Start()
 		bannerPlaying = true
 
 		local accentCol, ornamentCol = getBannerAccent(nextItem)
+		if nextItem.kind == "Completed" then
+			SfxController.PlayUI("QuestCompleted")
+		elseif nextItem.kind == "Started" then
+			SfxController.PlayUI("QuestStarted")
+		else
+			SfxController.PlayUI("QuestUpdated")
+		end
 		qBannerHeader.Text = nextItem.header
 		qBannerHeader.TextColor3 = accentCol
 		qBannerTitle.Text = nextItem.title
@@ -557,7 +583,8 @@ function QuestHudController.Start()
 
 		local choices = screenData.choices :: { { id: string, label: string } }?
 		if choices then
-			local btnW = if #choices == 1 then 320 elseif #choices == 2 then 258 else 214
+			local btnW = if #choices == 1 then 320 elseif #choices == 2 then 258 elseif #choices == 3 then 214 else 164
+			local txtSz = if #choices >= 4 then 15 else 17
 			for idx, c in choices do
 				local fillCol = InkTheme.COLORS.InkCharcoal
 				local rimCol = InkTheme.COLORS.InkWhite
@@ -567,7 +594,7 @@ function QuestHudController.Start()
 					UDim2.fromOffset(btnW, 44),
 					fillCol,
 					c.label,
-					17,
+					txtSz,
 					16
 				)
 				btn.LayoutOrder = idx
@@ -857,7 +884,7 @@ function QuestHudController.Start()
 		if st.required > 0 then
 			barBg.Visible = true
 			local frac = math.clamp(st.progress / st.required, 0, 1)
-			barFill.Size = UDim2.new(frac, -4 * frac, 1, -4)
+			barFill.Size = UDim2.fromScale(frac, 1)
 			barFill.BackgroundColor3 = if st.mode == "ReadyToTurnIn"
 				then Color3.fromRGB(118, 232, 118)
 				else Color3.fromRGB(246, 198, 72)

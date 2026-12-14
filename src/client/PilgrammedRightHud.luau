@@ -28,6 +28,7 @@ local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local PilgrammedBagController = require(script.Parent:WaitForChild("PilgrammedBagController"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -187,7 +188,6 @@ local HELP_SECTIONS: { HelpSection } = {
 			{ text = "Heavy Attack [R] — Unleash a high-impact spinning strike or explosive Mana orb.", color = PALETTE.Gold },
 			{ text = "Parry / Block [F] — Tap right before impact for a Perfect Parry that reflects damage and staggers enemies!", color = Color3.fromRGB(162, 226, 255) },
 			{ text = "Hold [F] to Block incoming swings at reduced damage; breaking guard opens you to hits." },
-			{ text = "Air Stomp [C] — Press C while airborne to slam downward with an AoE shockwave.", color = PALETTE.Strength },
 			{ text = "Hotbar [1 - 9] — Equip Weapons or Drink Health Potions straight from your bottom bar." },
 			{ text = "Weapons Backpack [E] — Open your Weapons Backpack; hover any weapon to inspect its stats & lore.", color = PALETTE.Gold },
 		},
@@ -362,12 +362,10 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 			table.insert(out, { label = "Heavy Attack", key = "R" })
 			table.insert(out, { label = "Parry / Block", key = "F" })
 			table.insert(out, { label = "Roll / Dive", key = "Q" })
-			table.insert(out, { label = "Air Stomp", key = "C" })
 		elseif spec.kind == "Mage" then
 			table.insert(out, { label = "Heavy Orb", key = "R" })
 			table.insert(out, { label = "Parry / Block", key = "F" })
 			table.insert(out, { label = "Roll / Dive", key = "Q" })
-			table.insert(out, { label = "Air Stomp", key = "C" })
 		else
 			table.insert(out, { label = "Drink Potion", key = "Click" })
 			table.insert(out, { label = "Parry / Block", key = "F" })
@@ -376,7 +374,6 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 	else
 		table.insert(out, { label = "Parry / Block", key = "F" })
 		table.insert(out, { label = "Roll / Dive", key = "Q" })
-		table.insert(out, { label = "Air Stomp", key = "C" })
 	end
 	if appleCount > 0 then
 		table.insert(out, { label = "Eat Apple", key = "G" })
@@ -618,7 +615,7 @@ function PilgrammedRightHud.Start(
 	mainWin.Visible = false
 	mainWin.Parent = backdrop
 
-	InkTheme.CreateInkCloudBackdrop(mainWin, InkTheme.COLORS.CloudSlate, 0.14, 3, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(mainWin, InkTheme.COLORS.CloudSlate, 0.14, 3, true, 0.91, true)
 
 	local mainWinScale = Instance.new("UIScale")
 	mainWinScale.Scale = 1
@@ -693,7 +690,7 @@ function PilgrammedRightHud.Start(
 	helpWin.Visible = false
 	helpWin.Parent = backdrop
 
-	InkTheme.CreateInkCloudBackdrop(helpWin, InkTheme.COLORS.CloudDeep, 0.10, 3, true, 0.80, true)
+	InkTheme.CreateInkCloudBackdrop(helpWin, InkTheme.COLORS.CloudDeep, 0.10, 3, true, 0.91, true)
 
 	local helpWinScale = Instance.new("UIScale")
 	helpWinScale.Scale = 1
@@ -1340,7 +1337,7 @@ function PilgrammedRightHud.Start(
 				end
 			end
 		else
-			ownedWepList = { "OldSword", "HealthPotion", "MagicBranch" }
+			ownedWepList = { "OldSword", "HealthPotion", "OldPickaxe" }
 		end
 
 		for _, wid in ownedWepList do
@@ -1522,6 +1519,7 @@ function PilgrammedRightHud.Start(
 	end
 
 	local function setActiveModal(nextModal: ActiveModal)
+		local prevModal = activeModal
 		if nextModal ~= "None" then
 			PilgrammedBagController.CloseAll()
 		end
@@ -1531,6 +1529,13 @@ function PilgrammedRightHud.Start(
 		mainWin.Visible = (nextModal == "Map" or nextModal == "Book" or nextModal == "Backpack")
 		helpWin.Visible = (nextModal == "Help")
 		LocalPlayer:SetAttribute("MenuModalOpen", isOpen)
+		if prevModal ~= nextModal then
+			if isOpen then
+				SfxController.PlayUI("MenuOpen")
+			elseif prevModal ~= "None" then
+				SfxController.PlayUI("MenuClose")
+			end
+		end
 		if isOpen then
 			renderActiveModal()
 		end
@@ -1633,6 +1638,7 @@ function PilgrammedRightHud.Start(
 		tipLbl.Parent = tip
 
 		btn.MouseEnter:Connect(function()
+			SfxController.PlayUI("UIHover")
 			tip.Visible = true
 			if GuiService.ReducedMotionEnabled then
 				hoverHalo.BackgroundTransparency = 0.72
@@ -1656,6 +1662,7 @@ function PilgrammedRightHud.Start(
 			if LocalPlayer:GetAttribute("ActiveSaveSlot") == nil then
 				return
 			end
+			SfxController.PlayUI("UIClick")
 			if specId == "Settings" then
 				if activeModal ~= "None" then
 					setActiveModal("None")

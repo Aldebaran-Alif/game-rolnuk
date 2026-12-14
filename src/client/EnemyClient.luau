@@ -23,11 +23,48 @@ local CombatClient = require(script.Parent:WaitForChild("CombatClient"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 local PilgrammedStatusHud = require(script.Parent:WaitForChild("PilgrammedStatusHud"))
 local PilgrammedVFX = require(script.Parent:WaitForChild("PilgrammedVFX"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 
 -- Classic Pilgrammed literary RPG serif typography for combat numbers and enemy nameplates
 local PILGRAMMED_FONT = InkTheme.FONT_BOLD
+
+type MossRigState = {
+	bodyMotor: Motor6D,
+	bodyOrigC0: CFrame,
+	leftLegMotor: Motor6D?,
+	leftLegOrigC0: CFrame?,
+	rightLegMotor: Motor6D?,
+	rightLegOrigC0: CFrame?,
+	nameplate: BillboardGui?,
+	animName: string,
+	animSpeed: number,
+	animStartedAt: number,
+	flinchUntil: number,
+	phaseOffset: number,
+}
+
+type GolemRigState = {
+	bodyMotor: Motor6D,
+	bodyOrigC0: CFrame,
+	headMotor: Motor6D?,
+	headOrigC0: CFrame?,
+	leftArmMotor: Motor6D?,
+	leftArmOrigC0: CFrame?,
+	rightArmMotor: Motor6D?,
+	rightArmOrigC0: CFrame?,
+	leftLegMotor: Motor6D?,
+	leftLegOrigC0: CFrame?,
+	rightLegMotor: Motor6D?,
+	rightLegOrigC0: CFrame?,
+	nameplate: BillboardGui?,
+	animName: string,
+	animSpeed: number,
+	animStartedAt: number,
+	flinchUntil: number,
+	phaseOffset: number,
+}
 
 type TrackedEnemy = {
 	model: Model,
@@ -36,12 +73,16 @@ type TrackedEnemy = {
 	archetype: string,
 	tracks: { [string]: any },
 	activeTrack: any?,
+	mossRig: MossRigState?,
+	golemRig: GolemRigState?,
 	activeTelegraphCancel: (() -> ())?,
 	conns: { RBXScriptConnection },
 }
 
 local EnemyClient = {}
 local trackedEnemies: { [Model]: TrackedEnemy } = {}
+local mossbudAgents: { [Model]: TrackedEnemy } = {}
+local golemAgents: { [Model]: TrackedEnemy } = {}
 local playerHeavyHitTracks: { [Model]: any } = {}
 local activeShakeTask: RBXScriptConnection? = nil
 
@@ -243,7 +284,7 @@ local function showAirborneBadge(targetModel: Model, adornee: BasePart, duration
 end
 
 -- Compact Pilgrammed-style overhead NPC nameplate & HP bar
-local function attachNameplate(model: Model, head: BasePart, hum: Humanoid)
+local function attachNameplate(model: Model, head: BasePart, hum: Humanoid): BillboardGui
 	local existing = head:FindFirstChild("EnemyNameplate")
 	if existing then
 		existing:Destroy()
@@ -309,10 +350,12 @@ local function attachNameplate(model: Model, head: BasePart, hum: Humanoid)
 		local r = math.clamp(hum.Health / maxH, 0, 1)
 		fill.Size = UDim2.fromScale(r, 1)
 		hpTxt.Text = string.format("%d/%d", math.ceil(math.max(0, hum.Health)), math.floor(maxH + 0.5))
-		bb.Enabled = hum.Health > 0
+		local isHiddenBurrow = (model:GetAttribute("EnemyState") == "Burrowed")
+		bb.Enabled = hum.Health > 0 and not isHiddenBurrow
 	end
 	refresh()
 	hum.HealthChanged:Connect(refresh)
+	return bb
 end
 
 local function cleanupEnemy(model: Model)
@@ -330,12 +373,408 @@ local function cleanupEnemy(model: Model)
 	for _, c in st.conns do
 		c:Disconnect()
 	end
+	mossbudAgents[model] = nil
+	golemAgents[model] = nil
 	trackedEnemies[model] = nil
+end
+
+-- Shared 60 FPS procedural Motor6D animator for Mossbuds & Cave Pebbles (Burrowed, Emerge, Run patter, Headbutt, Spinning Forward Roll!)
+local function stepMossbudPose(st: TrackedEnemy, now: number)
+	local rig = st.mossRig
+	if not rig or not rig.bodyMotor.Parent then
+		return
+	end
+	local anim = rig.animName
+	local action = string.gsub(anim, "^[^_]+_", "")
+	local spd = math.max(0.3, rig.animSpeed)
+	local elapsed = math.max(0, (now - rig.animStartedAt) * spd)
+	local phase = rig.phaseOffset
+
+	local bodyDelta = CFrame.identity
+	local leftDelta = CFrame.identity
+	local rightDelta = CFrame.identity
+
+	if action == "Burrowed" then
+		-- Hide rocky body & eyes underground; leave red flower + slight rocky crown peeking out with gentle breeze sway!
+		local swayX = math.sin(now * 1.65 + phase) * 0.035
+		local swayZ = math.cos(now * 1.25 + phase) * 0.042
+		bodyDelta = CFrame.new(0, -3.42, 0) * CFrame.Angles(swayX, 0, swayZ)
+	elseif action == "Emerge" then
+		-- ~0.50s springy jump pop-out from underground!
+		local u = math.clamp(elapsed / 0.50, 0, 1)
+		local yOff: number
+		local pitch = 0
+		if u < 0.25 then
+			local a = u / 0.25
+			yOff = -3.42 + (1.85 - -3.42) * (1 - (1 - a) ^ 2)
+			pitch = -0.22 * a
+		elseif u < 0.80 then
+			local a = (u - 0.25) / 0.55
+			yOff = 1.85 * (1 - a) + 1.05 * math.sin(a * math.pi)
+			pitch = math.sin(a * math.pi * 2) * 0.26
+			local kick = math.sin(a * math.pi * 5) * 0.55
+			leftDelta = CFrame.Angles(kick, 0, 0)
+			rightDelta = CFrame.Angles(-kick, 0, 0)
+		else
+			local a = (u - 0.80) / 0.20
+			yOff = -0.24 * math.sin(a * math.pi)
+			pitch = -0.10 * math.sin(a * math.pi)
+		end
+		bodyDelta = CFrame.new(0, yOff, 0) * CFrame.Angles(pitch, 0, 0)
+	elseif action == "Burrow" then
+		-- 0.42s digging wiggle back into soil
+		local u = math.clamp(elapsed / 0.42, 0, 1)
+		local eased = u * u
+		local wiggle = math.sin(u * 26) * 0.20 * (1 - u * 0.5)
+		bodyDelta = CFrame.new(0, -3.42 * eased, 0) * CFrame.Angles(0.14 * (1 - u), wiggle, wiggle * 0.6)
+	elseif action == "Run" then
+		local stride = now * 11.5 * spd + phase
+		local legSwing = math.sin(stride) * 0.72
+		local hop = math.abs(math.sin(stride)) * 0.34
+		local sway = math.cos(stride) * 0.08
+		bodyDelta = CFrame.new(0, hop, 0) * CFrame.Angles(-0.14, 0, sway)
+		leftDelta = CFrame.Angles(legSwing, 0, 0)
+		rightDelta = CFrame.Angles(-legSwing, 0, 0)
+	elseif action == "MossHeadbutt" then
+		if elapsed < 0.30 then
+			local u = elapsed / 0.30
+			bodyDelta = CFrame.new(0, -0.15 * u, 0.55 * u) * CFrame.Angles(0.34 * u, 0, 0)
+		elseif elapsed < 0.46 then
+			local u = (elapsed - 0.30) / 0.16
+			bodyDelta = CFrame.new(0, 0.25 * math.sin(u * math.pi), 0.55 - 1.50 * u) * CFrame.Angles(0.34 - 0.80 * u, 0, 0)
+		else
+			local u = math.clamp((elapsed - 0.46) / 0.28, 0, 1)
+			bodyDelta = CFrame.new(0, 0, -0.95 * (1 - u)) * CFrame.Angles(-0.46 * (1 - u), 0, 0)
+		end
+	elseif action == "MossSpinRoll" then
+		local isPebble = (st.archetype == "Pebble")
+		local windEnd = if isPebble then 0.44 else 0.48
+		local rollEnd = if isPebble then 1.12 else 1.40
+		local recSpan = if isPebble then 0.44 else 0.48
+		if elapsed < windEnd then
+			local u = elapsed / windEnd
+			local shakeX = math.sin(elapsed * 60) * (0.08 + 0.10 * u)
+			local shakeZ = math.cos(elapsed * 52) * (0.06 + 0.08 * u)
+			bodyDelta = CFrame.new(shakeX, -0.36 * u, 0.25 * u) * CFrame.Angles(0.24 * u, 0, shakeZ)
+			leftDelta = CFrame.Angles(0.35 * u, 0, 0)
+			rightDelta = CFrame.Angles(0.35 * u, 0, 0)
+		elseif elapsed <= rollEnd then
+			local rollT = elapsed - windEnd
+			local spinAngle = rollT * (math.pi * 2 * 4.4)
+			local bounce = math.abs(math.sin(spinAngle)) * 0.16
+			-- Negative X angle curls +Y forward toward -Z (true forward boulder roll!)
+			bodyDelta = CFrame.new(0, -0.32 + bounce, 0) * CFrame.Angles(-spinAngle, 0, 0)
+			leftDelta = CFrame.new(0, 0.45, 0) * CFrame.Angles(0.68, 0, 0)
+			rightDelta = CFrame.new(0, 0.45, 0) * CFrame.Angles(0.68, 0, 0)
+		else
+			local u = math.clamp((elapsed - rollEnd) / recSpan, 0, 1)
+			local damp = (1 - u)
+			local wobble = math.sin(u * 14) * 0.24 * damp
+			bodyDelta = CFrame.new(0, -0.25 * damp, 0) * CFrame.Angles(wobble, 0, wobble * 0.5)
+			leftDelta = CFrame.new(0, 0.45 * damp, 0) * CFrame.Angles(0.68 * damp, 0, 0)
+			rightDelta = CFrame.new(0, 0.45 * damp, 0) * CFrame.Angles(0.68 * damp, 0, 0)
+		end
+	elseif action == "Stagger" then
+		local wob = math.sin(now * 9.5 + phase) * 0.24
+		bodyDelta = CFrame.new(0, -0.18, 0.20) * CFrame.Angles(0.36, 0, wob)
+		leftDelta = CFrame.Angles(-0.35, 0, -0.25)
+		rightDelta = CFrame.Angles(-0.35, 0, 0.25)
+	else
+		-- Idle
+		local bob = math.sin(now * 3.1 + phase) * 0.09
+		bodyDelta = CFrame.new(0, bob, 0) * CFrame.Angles(0, 0, math.cos(now * 2.1 + phase) * 0.03)
+	end
+
+	-- Non-interrupting hit flinch recoil overlay
+	if now < rig.flinchUntil and action ~= "Burrowed" and action ~= "MossSpinRoll" then
+		local flinchFade = math.clamp((rig.flinchUntil - now) / 0.22, 0, 1)
+		bodyDelta = bodyDelta * CFrame.Angles(0.30 * flinchFade, 0, math.sin(flinchFade * 12) * 0.12)
+	end
+
+	rig.bodyMotor.C0 = rig.bodyOrigC0 * bodyDelta
+	if rig.leftLegMotor and rig.leftLegOrigC0 then
+		rig.leftLegMotor.C0 = rig.leftLegOrigC0 * leftDelta
+	end
+	if rig.rightLegMotor and rig.rightLegOrigC0 then
+		rig.rightLegMotor.C0 = rig.rightLegOrigC0 * rightDelta
+	end
+end
+
+-- Shared 60 FPS procedural Motor6D animator for Living Rock Ambush Stone Golems
+local function stepGolemPose(st: TrackedEnemy, now: number)
+	local rig = st.golemRig
+	if not rig or not rig.bodyMotor.Parent then
+		return
+	end
+	local anim = rig.animName
+	local spd = math.max(0.3, rig.animSpeed)
+	local elapsed = math.max(0, (now - rig.animStartedAt) * spd)
+	local phase = rig.phaseOffset
+
+	local bodyDelta = CFrame.identity
+	local headDelta = CFrame.identity
+	local lArmDelta = CFrame.Angles(0, 0, 0.14)
+	local rArmDelta = CFrame.Angles(0, 0, -0.14)
+	local lLegDelta = CFrame.identity
+	local rLegDelta = CFrame.identity
+
+	local floorDisguiseBody = CFrame.new(0, -3.55, 0) * CFrame.Angles(-0.55, 0, 0)
+	local floorDisguiseHead = CFrame.new(0, -0.85, 0.25) * CFrame.Angles(-0.48, 0, 0)
+	local floorDisguiseLArm = CFrame.new(0.45, 0.35, -0.25) * CFrame.Angles(0.52, 0, -0.26)
+	local floorDisguiseRArm = CFrame.new(-0.45, 0.35, -0.25) * CFrame.Angles(0.52, 0, 0.26)
+	local floorDisguiseLeg = CFrame.new(0, 1.25, 0)
+
+	local ceilDisguiseBody = CFrame.new(0, 1.45, 0) * CFrame.Angles(math.pi, 0, 0)
+	local ceilDisguiseHead = CFrame.new(0, -0.85, 0)
+	local ceilDisguiseLArm = CFrame.new(0.55, 0.65, 0) * CFrame.Angles(0.62, 0, -0.32)
+	local ceilDisguiseRArm = CFrame.new(-0.55, 0.65, 0) * CFrame.Angles(0.62, 0, 0.32)
+	local ceilDisguiseLeg = CFrame.new(0, 1.65, 0)
+
+	if anim == "LivingRock_DisguisedFloor" then
+		bodyDelta = floorDisguiseBody
+		headDelta = floorDisguiseHead
+		lArmDelta = floorDisguiseLArm
+		rArmDelta = floorDisguiseRArm
+		lLegDelta = floorDisguiseLeg
+		rLegDelta = floorDisguiseLeg
+	elseif anim == "LivingRock_DisguisedCeiling" then
+		bodyDelta = ceilDisguiseBody
+		headDelta = ceilDisguiseHead
+		lArmDelta = ceilDisguiseLArm
+		rArmDelta = ceilDisguiseRArm
+		lLegDelta = ceilDisguiseLeg
+		rLegDelta = ceilDisguiseLeg
+	elseif anim == "LivingRock_WarnFloor" then
+		local u = math.clamp(elapsed / 0.54, 0, 1)
+		local vibX = math.sin(elapsed * 64) * (0.10 + 0.14 * u)
+		local vibZ = math.cos(elapsed * 56) * (0.08 + 0.12 * u)
+		bodyDelta = CFrame.new(vibX, -3.55 + 0.65 * u, vibZ) * CFrame.Angles(-0.55 + 0.20 * u, 0, vibX * 0.4)
+		headDelta = floorDisguiseHead:Lerp(CFrame.identity, u * 0.35)
+		lArmDelta = floorDisguiseLArm:Lerp(CFrame.Angles(0.4, 0, 0.25), u * 0.45)
+		rArmDelta = floorDisguiseRArm:Lerp(CFrame.Angles(0.4, 0, -0.25), u * 0.45)
+		lLegDelta = floorDisguiseLeg:Lerp(CFrame.identity, u * 0.35)
+		rLegDelta = floorDisguiseLeg:Lerp(CFrame.identity, u * 0.35)
+	elseif anim == "LivingRock_WarnCeiling" then
+		local u = math.clamp(elapsed / 0.54, 0, 1)
+		local vibX = math.sin(elapsed * 68) * (0.12 + 0.16 * u)
+		local vibZ = math.cos(elapsed * 60) * (0.10 + 0.12 * u)
+		bodyDelta = CFrame.new(vibX, 1.45 - 0.45 * u, vibZ) * CFrame.Angles(math.pi, 0, vibX * 0.45)
+		headDelta = ceilDisguiseHead
+		lArmDelta = ceilDisguiseLArm
+		rArmDelta = ceilDisguiseRArm
+		lLegDelta = ceilDisguiseLeg
+		rLegDelta = ceilDisguiseLeg
+	elseif anim == "LivingRock_EmergeFloor" then
+		if elapsed < 0.34 then
+			local u = 1 - (1 - elapsed / 0.34) ^ 2
+			bodyDelta = CFrame.new(0, -2.90 + 3.30 * u, 0) * CFrame.Angles(-0.35 * (1 - u) + 0.16 * u, 0, 0)
+			headDelta = floorDisguiseHead:Lerp(CFrame.identity, u)
+			lArmDelta = CFrame.Angles(1.15 * u, 0, 0.55 * u)
+			rArmDelta = CFrame.Angles(1.15 * u, 0, -0.55 * u)
+			lLegDelta = floorDisguiseLeg:Lerp(CFrame.identity, u)
+			rLegDelta = floorDisguiseLeg:Lerp(CFrame.identity, u)
+		else
+			local u = math.clamp((elapsed - 0.34) / 0.20, 0, 1)
+			local slam = math.sin(u * math.pi)
+			bodyDelta = CFrame.new(0, 0.40 * (1 - u) - 0.35 * slam, 0) * CFrame.Angles(0.16 * (1 - u) - 0.20 * slam, 0, 0)
+			lArmDelta = CFrame.Angles(1.15 * (1 - u) + 0.35 * slam, 0, 0.55 - 0.41 * u)
+			rArmDelta = CFrame.Angles(1.15 * (1 - u) + 0.35 * slam, 0, -0.55 + 0.41 * u)
+		end
+	elseif anim == "LivingRock_DropCeiling" then
+		if elapsed < 0.28 then
+			local u = elapsed / 0.28
+			local flip = math.pi * (1 - u)
+			bodyDelta = CFrame.new(0, 1.0 * (1 - u), 0) * CFrame.Angles(flip, 0, 0)
+			lArmDelta = CFrame.Angles(1.85 * u, 0, 0.38 * u)
+			rArmDelta = CFrame.Angles(1.85 * u, 0, -0.38 * u)
+			lLegDelta = ceilDisguiseLeg:Lerp(CFrame.Angles(-0.25, 0, 0), u)
+			rLegDelta = ceilDisguiseLeg:Lerp(CFrame.Angles(-0.25, 0, 0), u)
+		elseif elapsed < 0.40 then
+			local u = (elapsed - 0.28) / 0.12
+			local impact = math.sin(u * math.pi * 0.5)
+			bodyDelta = CFrame.new(0, -0.95 * impact, 0) * CFrame.Angles(-0.36 * impact, 0, 0)
+			lArmDelta = CFrame.Angles(0.65, 0, 0.34)
+			rArmDelta = CFrame.Angles(0.65, 0, -0.34)
+			lLegDelta = CFrame.new(0, 0.35 * impact, 0) * CFrame.Angles(-0.22 * impact, 0, 0)
+			rLegDelta = CFrame.new(0, 0.35 * impact, 0) * CFrame.Angles(-0.22 * impact, 0, 0)
+		else
+			local u = math.clamp((elapsed - 0.40) / 0.14, 0, 1)
+			bodyDelta = CFrame.new(0, -0.95 * (1 - u), 0) * CFrame.Angles(-0.36 * (1 - u), 0, 0)
+			lArmDelta = CFrame.Angles(0.65 * (1 - u), 0, 0.34 - 0.20 * u)
+			rArmDelta = CFrame.Angles(0.65 * (1 - u), 0, -0.34 + 0.20 * u)
+			lLegDelta = CFrame.new(0, 0.35 * (1 - u), 0)
+			rLegDelta = CFrame.new(0, 0.35 * (1 - u), 0)
+		end
+	elseif anim == "LivingRock_ReturnFloor" then
+		local u = math.clamp(elapsed / 0.56, 0, 1)
+		local eased = u * u
+		bodyDelta = CFrame.identity:Lerp(floorDisguiseBody, eased)
+		headDelta = CFrame.identity:Lerp(floorDisguiseHead, eased)
+		lArmDelta = lArmDelta:Lerp(floorDisguiseLArm, eased)
+		rArmDelta = rArmDelta:Lerp(floorDisguiseRArm, eased)
+		lLegDelta = CFrame.identity:Lerp(floorDisguiseLeg, eased)
+		rLegDelta = CFrame.identity:Lerp(floorDisguiseLeg, eased)
+	elseif anim == "LivingRock_ReturnCeiling" then
+		local u = math.clamp(elapsed / 0.56, 0, 1)
+		local eased = 1 - (1 - u) ^ 2
+		bodyDelta = CFrame.new(0, 1.45 * eased, 0) * CFrame.Angles(math.pi * eased, 0, 0)
+		headDelta = CFrame.identity:Lerp(ceilDisguiseHead, eased)
+		lArmDelta = lArmDelta:Lerp(ceilDisguiseLArm, eased)
+		rArmDelta = rArmDelta:Lerp(ceilDisguiseRArm, eased)
+		lLegDelta = CFrame.identity:Lerp(ceilDisguiseLeg, eased)
+		rLegDelta = CFrame.identity:Lerp(ceilDisguiseLeg, eased)
+	elseif anim == "LivingRock_Run" then
+		-- Heavy lumbering stone colossus stride (solid torso, zero jelly sway!)
+		local stride = now * 5.2 * spd + phase
+		local legSw = math.sin(stride) * 0.56
+		local armSw = math.sin(stride) * 0.44
+		local stompBob = math.abs(math.sin(stride)) * 0.24
+		local yawTw = math.sin(stride) * 0.09
+		bodyDelta = CFrame.new(0, stompBob, 0) * CFrame.Angles(-0.10, yawTw, 0)
+		lArmDelta = CFrame.Angles(-armSw + 0.14, 0, 0.18)
+		rArmDelta = CFrame.Angles(armSw + 0.14, 0, -0.18)
+		lLegDelta = CFrame.Angles(legSw, 0, 0)
+		rLegDelta = CFrame.Angles(-legSw, 0, 0)
+	elseif anim == "LivingRock_GolemRightSwipe" then
+		-- 0..0.50s weighty Right boulder arm windup -> 0.50..0.74s crushing diagonal right-to-left slam/swipe -> 0.74..1.14s recovery
+		if elapsed < 0.50 then
+			local u = 1 - (1 - elapsed / 0.50) ^ 2
+			bodyDelta = CFrame.new(0, -0.14 * u, 0.34 * u) * CFrame.Angles(0.12 * u, -0.82 * u, 0)
+			headDelta = CFrame.Angles(0.08 * u, 0.32 * u, 0)
+			rArmDelta = CFrame.Angles(1.32 * u, -0.18 * u, -0.14 - 0.74 * u)
+			lArmDelta = CFrame.Angles(0.55 * u, 0, 0.14 + 0.14 * u)
+		elseif elapsed < 0.74 then
+			local u = (elapsed - 0.50) / 0.24
+			local snap = 1 - (1 - u) ^ 3
+			local yaw = -0.82 + 1.72 * snap
+			bodyDelta = CFrame.new(0, -0.14 - 0.18 * snap, 0.34 - 0.98 * snap) * CFrame.Angles(0.12 - 0.36 * snap, yaw, 0)
+			headDelta = CFrame.Angles(0.08 - 0.18 * snap, 0.32 - 0.62 * snap, 0)
+			rArmDelta = CFrame.Angles(1.32 - 0.44 * snap, -0.18 + 0.76 * snap, -0.88 + 1.44 * snap)
+			lArmDelta = CFrame.Angles(0.55 - 1.05 * snap, 0, 0.28 + 0.24 * snap)
+		else
+			local u = math.clamp((elapsed - 0.74) / 0.40, 0, 1)
+			local d = 1 - u
+			bodyDelta = CFrame.new(0, -0.32 * d, -0.64 * d) * CFrame.Angles(-0.24 * d, 0.90 * d, 0)
+			headDelta = CFrame.Angles(-0.10 * d, -0.30 * d, 0)
+			rArmDelta = CFrame.Angles(0.88 * d, 0.58 * d, -0.14 + 0.70 * d)
+			lArmDelta = CFrame.Angles(-0.50 * d, 0, 0.14 + 0.38 * d)
+		end
+	elseif anim == "LivingRock_GolemLeftSwipe" then
+		-- 0..0.50s weighty Left boulder arm windup -> 0.50..0.74s crushing diagonal left-to-right slam/swipe -> 0.74..1.14s recovery
+		if elapsed < 0.50 then
+			local u = 1 - (1 - elapsed / 0.50) ^ 2
+			bodyDelta = CFrame.new(0, -0.14 * u, 0.34 * u) * CFrame.Angles(0.12 * u, 0.82 * u, 0)
+			headDelta = CFrame.Angles(0.08 * u, -0.32 * u, 0)
+			lArmDelta = CFrame.Angles(1.32 * u, 0.18 * u, 0.14 + 0.74 * u)
+			rArmDelta = CFrame.Angles(0.55 * u, 0, -0.14 - 0.14 * u)
+		elseif elapsed < 0.74 then
+			local u = (elapsed - 0.50) / 0.24
+			local snap = 1 - (1 - u) ^ 3
+			local yaw = 0.82 - 1.72 * snap
+			bodyDelta = CFrame.new(0, -0.14 - 0.18 * snap, 0.34 - 0.98 * snap) * CFrame.Angles(0.12 - 0.36 * snap, yaw, 0)
+			headDelta = CFrame.Angles(0.08 - 0.18 * snap, -0.32 + 0.62 * snap, 0)
+			lArmDelta = CFrame.Angles(1.32 - 0.44 * snap, 0.18 - 0.76 * snap, 0.88 - 1.44 * snap)
+			rArmDelta = CFrame.Angles(0.55 - 1.05 * snap, 0, -0.28 - 0.24 * snap)
+		else
+			local u = math.clamp((elapsed - 0.74) / 0.40, 0, 1)
+			local d = 1 - u
+			bodyDelta = CFrame.new(0, -0.32 * d, -0.64 * d) * CFrame.Angles(-0.24 * d, -0.90 * d, 0)
+			headDelta = CFrame.Angles(-0.10 * d, 0.30 * d, 0)
+			lArmDelta = CFrame.Angles(0.88 * d, -0.58 * d, 0.14 - 0.70 * d)
+			rArmDelta = CFrame.Angles(-0.50 * d, 0, -0.14 - 0.38 * d)
+		end
+	elseif anim == "LivingRock_GolemOverheadSmash" then
+		-- 0..0.72s raise twin boulder fists high overhead -> 0.72..0.94s earth-shattering slam -> 0.94..1.54s heavy lift
+		if elapsed < 0.72 then
+			local u = 1 - (1 - elapsed / 0.72) ^ 2
+			bodyDelta = CFrame.new(0, 0.24 * u, 0.35 * u) * CFrame.Angles(0.24 * u, 0, 0)
+			headDelta = CFrame.Angles(0.18 * u, 0, 0)
+			lArmDelta = CFrame.Angles(2.65 * u, 0, 0.14 + 0.16 * u)
+			rArmDelta = CFrame.Angles(2.65 * u, 0, -0.14 - 0.16 * u)
+		elseif elapsed < 0.94 then
+			local u = (elapsed - 0.72) / 0.22
+			local snap = u * u * (3 - 2 * u)
+			bodyDelta = CFrame.new(0, 0.24 - 0.96 * snap, 0.35 - 0.90 * snap) * CFrame.Angles(0.24 - 0.72 * snap, 0, 0)
+			headDelta = CFrame.Angles(0.18 - 0.42 * snap, 0, 0)
+			lArmDelta = CFrame.Angles(2.65 - 2.12 * snap, 0, 0.30 - 0.12 * snap)
+			rArmDelta = CFrame.Angles(2.65 - 2.12 * snap, 0, -0.30 + 0.12 * snap)
+			lLegDelta = CFrame.new(0, 0.25 * snap, 0)
+			rLegDelta = CFrame.new(0, 0.25 * snap, 0)
+		else
+			local u = math.clamp((elapsed - 0.94) / 0.60, 0, 1)
+			local d = 1 - u
+			bodyDelta = CFrame.new(0, -0.72 * d, -0.55 * d) * CFrame.Angles(-0.48 * d, 0, 0)
+			headDelta = CFrame.Angles(-0.24 * d, 0, 0)
+			lArmDelta = CFrame.Angles(0.53 * d, 0, 0.14 + 0.04 * d)
+			rArmDelta = CFrame.Angles(0.53 * d, 0, -0.14 - 0.04 * d)
+			lLegDelta = CFrame.new(0, 0.25 * d, 0)
+			rLegDelta = CFrame.new(0, 0.25 * d, 0)
+		end
+	else
+		-- LivingRock_Idle: slow heavy monolithic breathing
+		local breath = math.sin(now * 1.9 + phase) * 0.12
+		bodyDelta = CFrame.new(0, breath, 0) * CFrame.Angles(-0.07, 0, 0)
+		lArmDelta = CFrame.Angles(0.08 + breath * 0.3, 0, 0.16)
+		rArmDelta = CFrame.Angles(0.08 + breath * 0.3, 0, -0.16)
+	end
+
+	-- Tiny rigid stone tremor on hit (never interrupts attacks or disguises!)
+	if now < rig.flinchUntil
+		and anim ~= "LivingRock_DisguisedFloor"
+		and anim ~= "LivingRock_DisguisedCeiling"
+		and anim ~= "LivingRock_GolemRightSwipe"
+		and anim ~= "LivingRock_GolemLeftSwipe"
+		and anim ~= "LivingRock_GolemOverheadSmash"
+	then
+		local f = math.clamp((rig.flinchUntil - now) / 0.16, 0, 1)
+		bodyDelta = bodyDelta * CFrame.Angles(0.08 * f, 0, math.sin(f * 18) * 0.05)
+	end
+
+	rig.bodyMotor.C0 = rig.bodyOrigC0 * bodyDelta
+	if rig.headMotor and rig.headOrigC0 then
+		rig.headMotor.C0 = rig.headOrigC0 * headDelta
+	end
+	if rig.leftArmMotor and rig.leftArmOrigC0 then
+		rig.leftArmMotor.C0 = rig.leftArmOrigC0 * lArmDelta
+	end
+	if rig.rightArmMotor and rig.rightArmOrigC0 then
+		rig.rightArmMotor.C0 = rig.rightArmOrigC0 * rArmDelta
+	end
+	if rig.leftLegMotor and rig.leftLegOrigC0 then
+		rig.leftLegMotor.C0 = rig.leftLegOrigC0 * lLegDelta
+	end
+	if rig.rightLegMotor and rig.rightLegOrigC0 then
+		rig.rightLegMotor.C0 = rig.rightLegOrigC0 * rLegDelta
+	end
 end
 
 local function applyEnemyAnim(st: TrackedEnemy)
 	local m = st.model
 	local animName = (m:GetAttribute("EnemyAnim") :: string?) or ""
+	if st.mossRig then
+		local speed = (m:GetAttribute("EnemyAnimSpeed") :: number?) or 1
+		local t0 = (m:GetAttribute("EnemyAnimT") :: number?) or workspace:GetServerTimeNow()
+		local offset = math.max(0, workspace:GetServerTimeNow() - t0)
+		local fallbackAnim = if st.archetype == "Pebble" then "Pebble_Idle" else "Mossbud_Idle"
+		st.mossRig.animName = if animName ~= "" then animName else fallbackAnim
+		st.mossRig.animSpeed = speed
+		st.mossRig.animStartedAt = os.clock() - offset
+		if animName == "Mossbud_HitFlinch" or animName == "Pebble_HitFlinch" then
+			st.mossRig.flinchUntil = os.clock() + 0.24
+		end
+		stepMossbudPose(st, os.clock())
+		return
+	end
+	if st.golemRig then
+		local speed = (m:GetAttribute("EnemyAnimSpeed") :: number?) or 1
+		local t0 = (m:GetAttribute("EnemyAnimT") :: number?) or workspace:GetServerTimeNow()
+		local offset = math.max(0, workspace:GetServerTimeNow() - t0)
+		st.golemRig.animName = if animName ~= "" then animName else "LivingRock_Idle"
+		st.golemRig.animSpeed = speed
+		st.golemRig.animStartedAt = os.clock() - offset
+		stepGolemPose(st, os.clock())
+		return
+	end
 	if animName == "" then
 		if st.activeTrack then
 			st.activeTrack:Stop(0.15)
@@ -372,6 +811,12 @@ local function applyEnemyAnim(st: TrackedEnemy)
 		end
 	end
 	st.activeTrack = tr
+	if animName == "Thief_Backstep" then
+		local dirAttr = m:GetAttribute("EnemyBackstepDir")
+		local dashDir = if typeof(dirAttr) == "Vector3" and dirAttr.Magnitude > 0.1 then dirAttr.Unit else st.root.CFrame.LookVector
+		PilgrammedVFX.PlayRollDash(m, st.root, dashDir, false)
+		SfxController.Play("DashWhoosh", st.root, { isLocal = false, pitchMult = 1.04 })
+	end
 end
 
 local function trackEnemy(model: Instance)
@@ -386,20 +831,72 @@ local function trackEnemy(model: Instance)
 	end
 
 	local archetype = (model:GetAttribute("EnemyArchetype") :: string?) or "Thief"
-	local tracks: { [string]: any }
-	if archetype == "Slime" then
-		tracks = {
-			Slime_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Idle")),
-			Slime_Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Run")),
-			Slime_SlimeHop = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_SlimeHop")),
-			Slime_SlimeJumpSlam = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_SlimeJumpSlam")),
-			Slime_Stagger = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_Stagger")),
-			Slime_HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Slime_HitFlinch")),
-		}
+	local tracks: { [string]: any } = {}
+	local mossRig: MossRigState? = nil
+	local golemRig: GolemRigState? = nil
+	if archetype == "Mossbud" or archetype == "Pebble" then
+		local bodyMotorInst = root:FindFirstChild("Body")
+		local bodyPart = model:FindFirstChild("Body")
+		local leftLegInst = if bodyPart then bodyPart:FindFirstChild("LeftLeg") else nil
+		local rightLegInst = if bodyPart then bodyPart:FindFirstChild("RightLeg") else nil
+		if bodyMotorInst and bodyMotorInst:IsA("Motor6D") then
+			local leftM = if leftLegInst and leftLegInst:IsA("Motor6D") then leftLegInst else nil
+			local rightM = if rightLegInst and rightLegInst:IsA("Motor6D") then rightLegInst else nil
+			mossRig = {
+				bodyMotor = bodyMotorInst,
+				bodyOrigC0 = bodyMotorInst.C0,
+				leftLegMotor = leftM,
+				leftLegOrigC0 = if leftM then leftM.C0 else nil,
+				rightLegMotor = rightM,
+				rightLegOrigC0 = if rightM then rightM.C0 else nil,
+				nameplate = nil,
+				animName = (model:GetAttribute("EnemyAnim") :: string?)
+					or (if archetype == "Pebble" then "Pebble_Idle" else "Mossbud_Burrowed"),
+				animSpeed = 1,
+				animStartedAt = os.clock(),
+				flinchUntil = 0,
+				phaseOffset = math.random() * math.pi * 2,
+			}
+		end
+	elseif archetype == "LivingRock" then
+		local bodyMotorInst = root:FindFirstChild("BodyMotor")
+		local torsoPart = model:FindFirstChild("Torso")
+		local function getMotor(parent: Instance?, name: string): Motor6D?
+			local inst = if parent then parent:FindFirstChild(name) else nil
+			return if inst and inst:IsA("Motor6D") then inst else nil
+		end
+		if bodyMotorInst and bodyMotorInst:IsA("Motor6D") then
+			local headM = getMotor(torsoPart, "HeadMotor")
+			local lArmM = getMotor(torsoPart, "LeftArmMotor")
+			local rArmM = getMotor(torsoPart, "RightArmMotor")
+			local lLegM = getMotor(torsoPart, "LeftLegMotor")
+			local rLegM = getMotor(torsoPart, "RightLegMotor")
+			golemRig = {
+				bodyMotor = bodyMotorInst,
+				bodyOrigC0 = bodyMotorInst.C0,
+				headMotor = headM,
+				headOrigC0 = if headM then headM.C0 else nil,
+				leftArmMotor = lArmM,
+				leftArmOrigC0 = if lArmM then lArmM.C0 else nil,
+				rightArmMotor = rArmM,
+				rightArmOrigC0 = if rArmM then rArmM.C0 else nil,
+				leftLegMotor = lLegM,
+				leftLegOrigC0 = if lLegM then lLegM.C0 else nil,
+				rightLegMotor = rLegM,
+				rightLegOrigC0 = if rLegM then rLegM.C0 else nil,
+				nameplate = nil,
+				animName = (model:GetAttribute("EnemyAnim") :: string?) or "LivingRock_DisguisedFloor",
+				animSpeed = 1,
+				animStartedAt = os.clock(),
+				flinchUntil = 0,
+				phaseOffset = math.random() * math.pi * 2,
+			}
+		end
 	else
 		tracks = {
 			Thief_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
 			Thief_Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Run")),
+			Thief_Backstep = KeyframePlayer.Load(model, R6Clips.Get("Roll")),
 			Thief_Combo1 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo1")),
 			Thief_Combo2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
 			Thief_Combo3 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),
@@ -417,7 +914,7 @@ local function trackEnemy(model: Instance)
 			tr.Enabled = enabled
 		end
 	end
-	if archetype ~= "Slime" then
+	if archetype ~= "Mossbud" and archetype ~= "Pebble" and archetype ~= "LivingRock" then
 		local activeTrailOwner: any? = nil
 		for _, swingTr in { tracks.Thief_Combo1, tracks.Thief_Combo2, tracks.Thief_Combo3, tracks.Thief_SpinSlash } do
 			swingTr:GetMarkerReachedSignal("TrailOn"):Connect(function()
@@ -446,22 +943,39 @@ local function trackEnemy(model: Instance)
 		archetype = archetype,
 		tracks = tracks,
 		activeTrack = nil,
+		mossRig = mossRig,
+		golemRig = golemRig,
 		activeTelegraphCancel = nil,
 		conns = {},
 	}
 	trackedEnemies[model] = st
+	if mossRig then
+		mossbudAgents[model] = st
+	elseif golemRig then
+		golemAgents[model] = st
+	end
 
-	attachNameplate(model, head, hum)
+	local nameplate = attachNameplate(model, head, hum)
+	if mossRig then
+		mossRig.nameplate = nameplate
+	elseif golemRig then
+		golemRig.nameplate = nameplate
+	end
 
 	-- React to AnimT changes (written last by server per Enemy Animation State Protocol)
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyAnimT"):Connect(function()
 		applyEnemyAnim(st)
 	end))
 
-	-- Aggro "!" alert indicator & telegraph cancellation on Stagger/Hitstun/Dead
+	-- Aggro "!" alert indicator, Burrowed camouflage nameplate toggle, & telegraph cancellation on Stagger/Hitstun/Dead
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyState"):Connect(function()
 		local stateName = model:GetAttribute("EnemyState")
-		if stateName == "Alert" then
+		if st.mossRig and st.mossRig.nameplate and st.mossRig.nameplate.Parent then
+			st.mossRig.nameplate.Enabled = (hum.Health > 0) and (stateName ~= "Burrowed")
+		elseif st.golemRig and st.golemRig.nameplate and st.golemRig.nameplate.Parent then
+			st.golemRig.nameplate.Enabled = (hum.Health > 0) and (stateName ~= "Burrowed")
+		end
+		if stateName == "Alert" or stateName == "Emerging" then
 			spawnPopup(head, "!", Color3.fromRGB(255, 224, 72), 26, 1.8, 0.55)
 		elseif stateName == "Staggered" or stateName == "Hitstun" or stateName == "Dead" then
 			if st.activeTelegraphCancel then
@@ -481,7 +995,14 @@ local function trackEnemy(model: Instance)
 		if stName == "Staggered" or stName == "Dead" or hum.Health <= 0 then
 			return
 		end
-		local flinch = if archetype == "Slime" then st.tracks.Slime_HitFlinch else st.tracks.Thief_HitFlinch
+		if st.mossRig then
+			st.mossRig.flinchUntil = os.clock() + 0.22
+			return
+		elseif st.golemRig then
+			st.golemRig.flinchUntil = os.clock() + 0.16
+			return
+		end
+		local flinch = st.tracks.Thief_HitFlinch
 		if flinch then
 			flinch.Looped = false
 			flinch:Stop(0)
@@ -489,7 +1010,7 @@ local function trackEnemy(model: Instance)
 		end
 	end))
 
-	-- Enemy attack telegraph VFX: Sword glints + SpinSlash wind gust + Prairie Slime Ground Telegraph Ring!
+	-- Enemy attack telegraph VFX: Sword glints + SpinSlash wind gust + Mossbud/Pebble SpinRoll + Living Rock Heavy Slams!
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyTelegraphT"):Connect(function()
 		if st.activeTelegraphCancel then
 			st.activeTelegraphCancel()
@@ -499,22 +1020,49 @@ local function trackEnemy(model: Instance)
 		if atkId == "" or atkId == nil then
 			return
 		end
-		if atkId == "SlimeJumpSlam" then
-			local torso = model:FindFirstChild("Torso")
-			if torso and torso:IsA("BasePart") then
-				PilgrammedVFX.PlayBladeGlint(torso, true)
+		if atkId == "MossSpinRoll" then
+			local body = model:FindFirstChild("Body")
+			if body and body:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(body, true)
 			end
-			PilgrammedVFX.PlayHeavyChargeRing(root, false)
-			local tPos = model:GetAttribute("EnemyTelegraphPos")
-			local tRad = (model:GetAttribute("EnemyTelegraphRadius") :: number?) or 10.5
-			local tDur = (model:GetAttribute("EnemyTelegraphDur") :: number?) or 1.05
-			local ringPos = if typeof(tPos) == "Vector3" then tPos else root.Position
-			st.activeTelegraphCancel = PilgrammedVFX.PlayGroundTelegraphRing(ringPos, tRad, tDur, Color3.fromRGB(255, 222, 68))
+			local windDur = if archetype == "Pebble" then 0.44 else 0.48
+			st.activeTelegraphCancel = PilgrammedVFX.PlayMossRollDust(model, root, windDur, true)
 			return
-		elseif atkId == "SlimeHop" then
-			local torso = model:FindFirstChild("Torso")
-			if torso and torso:IsA("BasePart") then
-				PilgrammedVFX.PlayBladeGlint(torso, false)
+		elseif atkId == "GolemRightSwipe" then
+			local rightArm = model:FindFirstChild("RightArm")
+			if rightArm and rightArm:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(rightArm, true)
+			end
+			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.50, false)
+			return
+		elseif atkId == "GolemLeftSwipe" then
+			local leftArm = model:FindFirstChild("LeftArm")
+			if leftArm and leftArm:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(leftArm, true)
+			end
+			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.50, false)
+			return
+		elseif atkId == "GolemOverheadSmash" then
+			local torsoPart = model:FindFirstChild("Torso")
+			if torsoPart and torsoPart:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(torsoPart, true)
+			end
+			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.72, false)
+			st.activeTelegraphCancel = PilgrammedVFX.PlayGroundTelegraphRing(
+				root.Position,
+				11.0,
+				0.86,
+				Color3.fromRGB(255, 214, 68)
+			)
+			return
+		elseif atkId == "Backstep" or atkId == "ApproachDash" then
+			-- Brief readable crouch/dust telegraph cue before the Thief/Brute launches into the evasive or approach roll
+			PilgrammedVFX.PlayDodgeFlash(model, root, false)
+			return
+		elseif atkId == "MossHeadbutt" then
+			local body = model:FindFirstChild("Body")
+			if body and body:IsA("BasePart") then
+				PilgrammedVFX.PlayBladeGlint(body, false)
 			end
 			return
 		end
@@ -538,6 +1086,10 @@ local function trackEnemy(model: Instance)
 		end
 	end))
 
+	table.insert(st.conns, hum.Died:Connect(function()
+		SfxController.Play("EnemyDeath", root)
+	end))
+
 	table.insert(st.conns, model.Destroying:Connect(function()
 		cleanupEnemy(model)
 	end))
@@ -555,6 +1107,7 @@ function EnemyClient.Start()
 	started = true
 	R6EnemyClips.PreloadAll()
 	R6Clips.Get("HeavyHit")
+	R6Clips.Get("Roll")
 
 	local combatFeedback = Net.WaitForCombatFeedbackEvent()
 	combatFeedback.OnClientEvent:Connect(function(
@@ -580,6 +1133,7 @@ function EnemyClient.Start()
 
 		if kind == "Dodge" then
 			PilgrammedVFX.PlayDodgeFlash(targetModel, root, isLocal)
+			SfxController.Play("DashWhoosh", root, { isLocal = isLocal, pitchMult = 1.18, volumeMult = 0.85 })
 			spawnPopup(root, "DODGE!", Color3.fromRGB(160, 244, 255), 22, 2.6, 0.72)
 		elseif kind == "LowMana" then
 			if isLocal then
@@ -588,13 +1142,58 @@ function EnemyClient.Start()
 		elseif kind == "Parry" then
 			CombatClient.PlayParrySuccess(targetModel)
 			PilgrammedVFX.PlayParryFlash(root, isLocal)
+			SfxController.Play("ParryClang", root, { isLocal = isLocal })
 			spawnPopup(root, "PARRY!", Color3.fromRGB(255, 228, 92), 25, 3.0, 0.85)
 			if isLocal then
 				triggerHeavyCameraShake(0.45, 0.16)
 			end
+		elseif kind == "MossPopOut" then
+			PilgrammedVFX.PlayMossBurrowBurst(root.Position, true)
+			SfxController.Play("MossPopOut", root)
+		elseif kind == "MossBurrow" then
+			PilgrammedVFX.PlayMossBurrowBurst(root.Position, false)
+			SfxController.Play("MossBurrow", root)
+		elseif kind == "MossRollStart" then
+			local dur = if typeof(amount) == "number" then math.max(0.3, amount / 10) else 0.92
+			PilgrammedVFX.PlayMossRollDust(targetModel, root, dur, false)
+			SfxController.Play("MossSpinRoll", root)
+		elseif kind == "RockAmbushWarn" then
+			local warnPos = if typeof(sourceModel) == "Vector3" then sourceModel else root.Position
+			local isCeil = (amount == 1)
+			PilgrammedVFX.PlayRockAmbushWarn(warnPos, isCeil)
+			SfxController.Play("LivingRockCrack", root)
+		elseif kind == "RockAmbushSlam" then
+			local slamPos = if typeof(sourceModel) == "Vector3" then sourceModel else root.Position
+			PilgrammedVFX.PlayRockSlamImpact(slamPos, 10.0)
+			SfxController.Play("LivingRockSlam", root)
+			local myChar = LocalPlayer.Character
+			local myHrp = if myChar then myChar:FindFirstChild("HumanoidRootPart") else nil
+			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - slamPos).Magnitude <= 36 then
+				triggerHeavyCameraShake(0.36, 0.20)
+			end
+		elseif kind == "GolemSwipe" then
+			local hitPos = if typeof(sourceModel) == "Vector3" then sourceModel else root.Position
+			PilgrammedVFX.PlayRockSlamImpact(hitPos, 5.8)
+			SfxController.Play("LivingRockStep", root, { pitchMult = 0.85, volumeMult = 1.25 })
+			local myChar = LocalPlayer.Character
+			local myHrp = if myChar then myChar:FindFirstChild("HumanoidRootPart") else nil
+			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - hitPos).Magnitude <= 26 then
+				triggerHeavyCameraShake(0.22, 0.14)
+			end
+		elseif kind == "GolemSlam" then
+			local slamPos = if typeof(sourceModel) == "Vector3" then sourceModel else root.Position
+			local rad = if typeof(amount) == "number" then math.max(6, amount / 10) else 11.0
+			PilgrammedVFX.PlayRockSlamImpact(slamPos, rad)
+			SfxController.Play("LivingRockSlam", root)
+			local myChar = LocalPlayer.Character
+			local myHrp = if myChar then myChar:FindFirstChild("HumanoidRootPart") else nil
+			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - slamPos).Magnitude <= 38 then
+				triggerHeavyCameraShake(0.42, 0.22)
+			end
 		elseif kind == "SlimeSlam" then
 			local rad = if typeof(amount) == "number" then math.max(5, amount / 10) else 10.5
 			PilgrammedVFX.PlaySlimeSlamImpact(root.Position, rad)
+			SfxController.Play("SlimeSlam", root)
 			local myChar = LocalPlayer.Character
 			local myHrp = if myChar then myChar:FindFirstChild("HumanoidRootPart") else nil
 			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - root.Position).Magnitude <= 26 then
@@ -603,6 +1202,7 @@ function EnemyClient.Start()
 		elseif kind == "Stagger" then
 			local headInst = targetModel:FindFirstChild("Head")
 			local dur = if typeof(amount) == "number" then math.max(0.8, amount / 10) else 2.2
+			SfxController.Play("EnemyStagger", root, { isLocal = (sourceModel == LocalPlayer.Character) })
 			if headInst and headInst:IsA("BasePart") then
 				PilgrammedVFX.PlayStaggerStars(headInst, dur)
 				spawnPopup(headInst, "STAGGERED!", Color3.fromRGB(255, 214, 72), 21, 2.5, 0.95)
@@ -623,6 +1223,7 @@ function EnemyClient.Start()
 		elseif kind == "Block" then
 			local dmg = if typeof(amount) == "number" then math.floor(amount + 0.5) else 0
 			PilgrammedVFX.PlayBlockSparks(root.Position + Vector3.new(0, 0.4, 0), false)
+			SfxController.Play("BlockClank", root, { isLocal = isLocal or (sourceModel == LocalPlayer.Character) })
 			spawnPopup(root, "BLOCKED -" .. tostring(dmg), Color3.fromRGB(166, 216, 255), 18, 2.0, 0.65)
 			if isLocal and typeof(kbDir) == "Vector3" and typeof(kbPower) == "number" and kbPower > 0 then
 				local flat = Vector3.new(kbDir.X, 0, kbDir.Z)
@@ -634,6 +1235,7 @@ function EnemyClient.Start()
 			local dmg = if typeof(amount) == "number" then math.floor(amount + 0.5) else 0
 			CombatClient.OnGuardBroken(targetModel)
 			PilgrammedVFX.PlayBlockSparks(root.Position + Vector3.new(0, 0.4, 0), true)
+			SfxController.Play("GuardBreak", root, { isLocal = isLocal or (sourceModel == LocalPlayer.Character) })
 			spawnPopup(root, "GUARD BREAK! -" .. tostring(dmg), Color3.fromRGB(255, 138, 56), 22, 2.8, 0.85)
 			playPlayerHeavyHitAnim(targetModel)
 			if isLocal then
@@ -649,6 +1251,25 @@ function EnemyClient.Start()
 			local dmg = if typeof(amount) == "number" then math.floor(amount + 0.5) else 0
 			PilgrammedVFX.PlayHitSparks(root.Position, isLocal or heavy)
 			local dealtByLocal = (sourceModel == LocalPlayer.Character) and (not isLocal)
+			if isLocal then
+				SfxController.Play("PlayerHurt", nil, { isLocal = true, volumeMult = if heavy then 1.18 else 1.0 })
+			elseif dealtByLocal then
+				local wasPredicted = SfxController.ConsumePredictedHit(targetModel)
+				if critKind == "Crit" or critKind == "SuperCrit" then
+					SfxController.Play("HitCrit", nil, {
+						isLocal = true,
+						pitchMult = if critKind == "SuperCrit" then 1.08 else 1.0,
+					})
+				elseif not wasPredicted then
+					SfxController.Play("HitNormal", nil, {
+						isLocal = true,
+						volumeMult = if heavy then 1.15 else 1.0,
+						pitchMult = if heavy then 0.92 else 1.0,
+					})
+				end
+			else
+				SfxController.Play("HitNormal", root)
+			end
 			if dealtByLocal and dmg > 0 then
 				PilgrammedStatusHud.RecordDamage(dmg)
 			end
@@ -705,6 +1326,28 @@ function EnemyClient.Start()
 					local liftY = if heavy then 10 elseif kbPower >= 14 then 6 else 0
 					root.AssemblyLinearVelocity = flat.Unit * kbPower + Vector3.new(0, liftY, 0)
 				end
+			end
+		end
+	end)
+
+	RunService.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
+		local now = os.clock()
+		for model, st in mossbudAgents do
+			if not model.Parent or not st.root.Parent then
+				continue
+			end
+			if not camPos or (st.root.Position - camPos).Magnitude <= 165 then
+				stepMossbudPose(st, now)
+			end
+		end
+		for model, st in golemAgents do
+			if not model.Parent or not st.root.Parent then
+				continue
+			end
+			if not camPos or (st.root.Position - camPos).Magnitude <= 175 then
+				stepGolemPose(st, now)
 			end
 		end
 	end)

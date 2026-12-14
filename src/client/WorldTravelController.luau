@@ -16,6 +16,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
+local ZoneAudioController = require(script.Parent:WaitForChild("ZoneAudioController"))
 
 local LocalPlayer = Players.LocalPlayer
 local PILGRAMMED_FONT = InkTheme.FONT_BOLD
@@ -190,7 +192,7 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 	mirrorModal.ZIndex = 12
 	mirrorModal.Parent = gui
 
-	InkTheme.CreateInkCloudBackdrop(mirrorModal, InkTheme.COLORS.CloudDeep, 0.12, 12, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(mirrorModal, InkTheme.COLORS.CloudDeep, 0.12, 12, true, 0.91, true)
 
 	local mTitle = Instance.new("TextLabel")
 	mTitle.Position = UDim2.fromOffset(16, 10)
@@ -209,7 +211,10 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 
 	local mClose = InkTheme.CreateSketchCloseButton(mirrorModal, UDim2.new(1, -8, 0, 10), 42, 16)
 	mClose.Activated:Connect(function()
-		mirrorModal.Visible = false
+		if mirrorModal.Visible then
+			mirrorModal.Visible = false
+			SfxController.PlayUI("MenuClose")
+		end
 	end)
 
 	local mList = Instance.new("ScrollingFrame")
@@ -330,6 +335,9 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 			end
 		end
 
+		if not mirrorModal.Visible then
+			SfxController.PlayUI("MenuOpen")
+		end
 		mirrorModal.Visible = true
 	end
 
@@ -475,21 +483,17 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 		runLightingTween(frostBot, ti, { BackgroundTransparency = targetFrostTrans })
 	end
 
-	local acc = 0
-	RunService.Heartbeat:Connect(function(dt: number)
-		acc += dt
-		if acc < 0.2 then
-			return
-		end
-		acc = 0
+	local function resolveCurrentZone(forceImmediate: boolean)
 		local char = LocalPlayer.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 		if hrp and hrp:IsA("BasePart") then
 			local z = WorldZones.ResolveZone(hrp.Position, if activeZoneId ~= "" then activeZoneId else nil)
 			if z.id ~= activeZoneId then
-				local first = (activeZoneId == "")
+				local first = (activeZoneId == "") or forceImmediate
 				activeZoneId = z.id
+				LocalPlayer:SetAttribute("CurrentZoneId", z.id)
 				applyLightingPreset(z, first)
+				ZoneAudioController.SetZone(z.id, first)
 				showZoneBanner(z)
 			end
 			if mirrorModal.Visible then
@@ -506,6 +510,26 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 				end
 			end
 		end
+	end
+
+	LocalPlayer.CharacterAdded:Connect(function(char: Model)
+		local hrp = char:WaitForChild("HumanoidRootPart", 5)
+		if hrp then
+			resolveCurrentZone(true)
+		end
+	end)
+	task.defer(function()
+		resolveCurrentZone(true)
+	end)
+
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		acc += dt
+		if acc < 0.2 then
+			return
+		end
+		acc = 0
+		resolveCurrentZone(false)
 	end)
 end
 

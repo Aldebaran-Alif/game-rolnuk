@@ -1,9 +1,10 @@
 --!strict
 -- Pure-procedural, client-only R6 "Air Stomp / Fast Fall" controller.
--- Press 'C' while airborne (Jumping/Freefall) to freeze briefly in mid-air (0.38s) in an
--- inverted Superman fist-first dive pose, then plunge downward (AssemblyLinearVelocity.Y = -140);
--- on touchdown, snap into a Ground Punch Landing Pose (~1.15s), trigger GroundSlamVFX scaled
--- by fallDistance, and send validated Start/Impact intents to Server.AirStomp.
+-- Temporarily disabled from base movement; reserved for a future Weapon Technique.
+local AIR_STOMP_ENABLED = false
+if not AIR_STOMP_ENABLED then
+	return
+end
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")

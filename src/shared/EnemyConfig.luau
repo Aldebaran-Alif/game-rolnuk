@@ -2,8 +2,17 @@
 -- Data-driven enemy configuration (Pilgrammed-inspired R6 enemies & Prairie Slime).
 -- Attack hit times are shared between server hitboxes and client animations.
 
-export type EnemyArchetype = "Thief" | "ArmoredThief" | "Slime"
-export type AttackId = "Combo1" | "Combo2" | "Combo3" | "SpinSlash" | "SlimeHop" | "SlimeJumpSlam"
+export type EnemyArchetype = "Thief" | "ArmoredThief" | "Mossbud" | "Pebble" | "LivingRock"
+export type AttackId =
+	"Combo1"
+	| "Combo2"
+	| "Combo3"
+	| "SpinSlash"
+	| "MossHeadbutt"
+	| "MossSpinRoll"
+	| "GolemRightSwipe"
+	| "GolemLeftSwipe"
+	| "GolemOverheadSmash"
 
 export type AttackDef = {
 	id: AttackId,
@@ -21,7 +30,9 @@ export type AttackDef = {
 	lungeSpeed: number, -- forward step burst during strike
 	cooldown: number,
 	heavy: boolean, -- true = yellow heavy warning glint + HeavyHit recoil anim on player
-	jumpHeight: number?, -- optional parabolic jump apex height (SlimeJumpSlam)
+	jumpHeight: number?, -- optional parabolic jump apex height
+	rollSpeed: number?, -- optional continuous spinning forward roll speed (MossSpinRoll)
+	rollEndTime: number?, -- optional time when spinning roll finishes and recovery begins
 	telegraphRadius: number?, -- optional ground AoE telegraph circle radius
 }
 
@@ -31,6 +42,25 @@ export type AttackPattern = {
 	maxRange: number,
 	weight: number,
 	usesHeavy: boolean,
+}
+
+export type ThiefHeadVariant = {
+	id: string,
+	hatId: number?,
+	recolorRed: boolean?,
+	weight: number,
+}
+
+export type CavePoolKind = "Pebble" | "LivingRockFloor" | "LivingRockCeiling"
+
+export type CaveSpawnSpec = {
+	enemyId: "Pebble" | "LivingRock",
+	position: Vector3,
+	yawDeg: number,
+	wanderRadius: number,
+	ambushMode: ("Floor" | "Ceiling")?,
+	ceilingY: number?,
+	oreKind: ("Copper" | "Iron")?,
 }
 
 export type EnemyDef = {
@@ -52,6 +82,9 @@ export type EnemyDef = {
 	hitstunChainMax: number,
 	hitstunChainWindow: number,
 	hitstunImmuneDuration: number,
+	isNeutral: boolean?, -- passive/neutral mob: wanders peacefully, only fights back if attacked!
+	staggerImmune: boolean?, -- Big/Heavy mob: immune to Parry Stagger & Hitstun!
+	isCaveEnemy: boolean?, -- subterranean mob: uses cave floor raycasts & stays inside mine bounds
 	weaponPool: { string }?,
 	attacks: { AttackDef },
 	patterns: { AttackPattern },
@@ -139,11 +172,28 @@ local EnemyConfig = {
 	IFrameGraceSeconds = 0.06,
 	MaxAttackersPerTarget = 2,
 
+	-- Classic Pilgrammed R6 HumanoidDescription specs for all The Prairie Thieves
+	ThiefAppearance = {
+		SkinColor = Color3.fromRGB(214, 214, 218), -- whitish-grey Pilgrammed Thief skin
+		FaceBundleId = 10772390057471, -- Roblox Dynamic Head Bundle "Mysterious"
+		FaceHeadAssetId = 82341909053958, -- Resolved Head asset inside Mysterious bundle (10772390057471)
+		ShirtId = 5109860974, -- Classic Pilgrammed Thief Shirt
+		PantsId = 5109838395, -- Classic Pilgrammed Thief Pants
+		ArmoredHelmHatId = 15103686774, -- Viking Helm ONLY for High-DEF Armored Thief variant
+		DuragColor = Color3.fromRGB(168, 28, 34), -- Crimson red durag tint for Hat 127290326482794
+		RegularHeadVariants = {
+			{ id = "Bald", hatId = nil, recolorRed = false, weight = 30 },
+			{ id = "Durag", hatId = 127290326482794, recolorRed = true, weight = 34 },
+			{ id = "Pot", hatId = 6837506, recolorRed = false, weight = 18 },
+			{ id = "WeldingMask", hatId = 10832141, recolorRed = false, weight = 18 },
+		} :: { ThiefHeadVariant },
+	},
+
 	-- Prairie enemy population caps (total 23 active mobs spread across The Prairie)
 	PrairiePopulation = {
 		Thief = 12,
 		ArmoredThief = 5,
-		PrairieSlime = 6,
+		Mossbud = 6,
 	},
 
 	-- Legacy fallback spawn points in Bandit Meadows east of Havenbrook Bridge
@@ -152,7 +202,78 @@ local EnemyConfig = {
 		{ enemyId = "Thief", position = Vector3.new(86, 3.6, -14), yawDeg = 80 },
 		{ enemyId = "Thief", position = Vector3.new(106, 3.6, 10), yawDeg = 120 },
 		{ enemyId = "ArmoredThief", position = Vector3.new(138, 3.6, -24), yawDeg = 70 },
-		{ enemyId = "PrairieSlime", position = Vector3.new(118, 3.6, 32), yawDeg = 135 },
+		{ enemyId = "Mossbud", position = Vector3.new(118, 3.6, 32), yawDeg = 135 },
+	},
+
+	-- Active population caps & minimum spacing inside Bandit Mine & Depths (strictly outside Arena Boss!)
+	CavePopulation = {
+		Pebble = 6,
+		LivingRockFloor = 3,
+		LivingRockCeiling = 2,
+		MinSpacing = 18,
+	},
+
+	-- Wide randomized candidate spawn pools across every corridor, mining branch, shaft & ceiling (strictly outside Boss Arena Z > -558!)
+	-- On initial spawn and every respawn, ThiefService shuffles & picks an unoccupied, raycast-validated site.
+	CaveSpawnPools = {
+		Pebble = {
+			-- Upper Main Mine Gallery (0..3)
+			{ enemyId = "Pebble", position = Vector3.new(328, 18.0, -176), yawDeg = 180, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(338, 18.0, -189), yawDeg = -130, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(330, 23.0, -222), yawDeg = 90, wanderRadius = 9 },
+			{ enemyId = "Pebble", position = Vector3.new(332, 26.0, -255), yawDeg = 0, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(330, 29.0, -284), yawDeg = 45, wanderRadius = 8 },
+			-- Upper Branch 1 (Eastern Copper Pocket)
+			{ enemyId = "Pebble", position = Vector3.new(356, 23.0, -219), yawDeg = -90, wanderRadius = 7 },
+			{ enemyId = "Pebble", position = Vector3.new(379, 26.0, -217), yawDeg = -60, wanderRadius = 7 },
+			-- Upper Branch 2 (Upper Iron Alcove)
+			{ enemyId = "Pebble", position = Vector3.new(360, 29.0, -278), yawDeg = 60, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(383, 31.0, -282), yawDeg = 140, wanderRadius = 7 },
+			-- First Chasm Ravine Floor & North Bridge Landing
+			{ enemyId = "Pebble", position = Vector3.new(360, 17.5, -310), yawDeg = -35, wanderRadius = 9 },
+			{ enemyId = "Pebble", position = Vector3.new(362, 24.0, -340), yawDeg = 120, wanderRadius = 8 },
+			-- Deep Mine Shaft Elbow & Crossroads Hub
+			{ enemyId = "Pebble", position = Vector3.new(329, -4.0, -444), yawDeg = 90, wanderRadius = 7 },
+			{ enemyId = "Pebble", position = Vector3.new(414, -30.0, -446), yawDeg = -45, wanderRadius = 9 },
+			-- Branch A: Deep Mining Cavern (West / East / North)
+			{ enemyId = "Pebble", position = Vector3.new(475, -34.0, -438), yawDeg = 110, wanderRadius = 10 },
+			{ enemyId = "Pebble", position = Vector3.new(502, -34.0, -444), yawDeg = -100, wanderRadius = 11 },
+			{ enemyId = "Pebble", position = Vector3.new(496, -34.0, -422), yawDeg = 175, wanderRadius = 10 },
+			-- Branch B: Bandit Outpost Open Floor & King's Gauntlet Elbow
+			{ enemyId = "Pebble", position = Vector3.new(370, -28.0, -378), yawDeg = -20, wanderRadius = 8 },
+			{ enemyId = "Pebble", position = Vector3.new(417, -34.0, -502), yawDeg = 180, wanderRadius = 8 },
+		} :: { CaveSpawnSpec },
+
+		LivingRockFloor = {
+			-- Upper Galleries & Mining Branches
+			{ enemyId = "LivingRock", position = Vector3.new(326, 23.0, -226), yawDeg = 45, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(332, 26.0, -254), yawDeg = 0, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(326, 29.0, -283), yawDeg = 35, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(377, 26.0, -219), yawDeg = -90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(379, 31.0, -278), yawDeg = -110, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+			-- First Chasm Ravine Iron Floor (strictly clear of water pool, spur wall & escape ramp!)
+			{ enemyId = "LivingRock", position = Vector3.new(350, 17.5, -313), yawDeg = -45, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+			-- Deep Crossroads Hub & Deep Mining Cavern
+			{ enemyId = "LivingRock", position = Vector3.new(424, -30.0, -434), yawDeg = -135, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -440), yawDeg = -90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+			{ enemyId = "LivingRock", position = Vector3.new(498, -34.0, -460), yawDeg = 180, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+			-- King's Gauntlet Turn (outside Boss Gate!)
+			{ enemyId = "LivingRock", position = Vector3.new(362, -38.0, -503), yawDeg = 90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+		} :: { CaveSpawnSpec },
+
+		LivingRockCeiling = {
+			-- Upper Galleries & Upper Iron Branch Ceilings (verified 12-15 studs clear!)
+			{ enemyId = "LivingRock", position = Vector3.new(332, 18.0, -172), yawDeg = 180, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 33.0, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(332, 23.0, -229), yawDeg = 0, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 37.0, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(332, 29.0, -280), yawDeg = 0, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 41.5, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(362, 29.0, -278), yawDeg = -90, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 41.0, oreKind = "Iron" },
+			-- Deep Crossroads, Deep Mining Cavern, Outpost Corridor & King's Gauntlet Ceilings (13.5-17.5 studs clear!)
+			{ enemyId = "LivingRock", position = Vector3.new(411, -30.0, -440), yawDeg = 90, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -424), yawDeg = -45, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Iron" },
+			{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -456), yawDeg = -135, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Iron" },
+			{ enemyId = "LivingRock", position = Vector3.new(417, -30.0, -392), yawDeg = 0, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Copper" },
+			{ enemyId = "LivingRock", position = Vector3.new(417, -34.0, -496), yawDeg = 180, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Iron" },
+		} :: { CaveSpawnSpec },
 	},
 
 	Defs = {
@@ -183,7 +304,7 @@ local EnemyConfig = {
 		ArmoredThief = {
 			id = "ArmoredThief",
 			archetype = "ArmoredThief",
-			displayName = "Armored Thief",
+			displayName = "Brute",
 			maxHealth = 115,
 			defense = 5, -- flat 5 DEF (drops to 1 DEF while Parried/Staggered!)
 			walkSpeed = 13.5,
@@ -209,63 +330,204 @@ local EnemyConfig = {
 			},
 		} :: EnemyDef,
 
-		PrairieSlime = {
-			id = "PrairieSlime",
-			archetype = "Slime",
-			displayName = "Prairie Slime",
+		Mossbud = {
+			id = "Mossbud",
+			archetype = "Mossbud",
+			displayName = "Mossbud",
 			maxHealth = 95,
-			defense = 2,
-			walkSpeed = 10.5,
+			defense = 3,
+			walkSpeed = 12.0,
 			attackSpeedMult = 1.0,
-			aggroRange = 34,
-			leashRange = 74,
+			aggroRange = 30,
+			leashRange = 72,
 			respawnDelay = 7.5,
-			heavyCooldown = 2.4,
-			comboBreakRange = 16.0,
-			staggerDuration = 1.40,
+			heavyCooldown = 2.5,
+			comboBreakRange = 24.0,
+			staggerDuration = 1.45,
 			hitstunDuration = 0.24,
-			heavyHitstunDuration = 0.38,
+			heavyHitstunDuration = 0.36,
 			hitstunChainMax = 3,
 			hitstunChainWindow = 2.2,
 			hitstunImmuneDuration = 1.00,
 			attacks = {
 				{
-					id = "SlimeHop",
-					range = 8.2,
-					reach = 7.8,
+					id = "MossHeadbutt",
+					range = 7.6,
+					reach = 7.2,
 					halfAngleDeg = 76,
 					heightTol = 5.5,
-					windup = 0.34,
-					hitTime = 0.44,
-					duration = 0.78,
+					windup = 0.30,
+					hitTime = 0.42,
+					duration = 0.74,
 					damage = 11,
-					knockback = 13,
+					knockback = 14,
 					lungeSpeed = 24,
 					cooldown = 0,
 					heavy = false,
 				},
 				{
-					id = "SlimeJumpSlam",
-					range = 16.0,
-					reach = 10.5, -- wide 360-deg slam shockwave matching ground telegraph ring!
+					id = "MossSpinRoll",
+					range = 24.0,
+					reach = 4.9, -- active rolling boulder hitbox while spinning forward!
 					halfAngleDeg = 180,
-					heightTol = 7.0,
-					windup = 0.65, -- deep crouching charge + yellow ground telegraph ring
-					hitTime = 1.08, -- 0.43s parabolic air arc -> exact slam impact!
-					duration = 1.62,
-					damage = 19,
-					knockback = 26,
+					heightTol = 5.5,
+					windup = 0.48, -- brief tremble + dust telegraph before launching
+					hitTime = 0.48, -- roll starts immediately at end of windup
+					rollEndTime = 1.40, -- 0.92s continuous forward spin (~36 studs!)
+					duration = 1.88, -- 0.48s crisp recovery after stopping
+					damage = 18,
+					knockback = 24,
 					lungeSpeed = 0,
-					cooldown = 2.4,
-					heavy = true, -- trains Dodge [Q] out of ring or timed Parry [F] on impact!
-					jumpHeight = 14.0,
-					telegraphRadius = 10.5,
+					rollSpeed = 42,
+					cooldown = 2.5,
+					heavy = true, -- dodgeable with [Q] and parryable with [F] to stagger!
 				},
 			},
 			patterns = {
-				{ id = "JumpSlam", steps = { "SlimeJumpSlam" }, maxRange = 16.0, weight = 52, usesHeavy = true },
-				{ id = "HopStrike", steps = { "SlimeHop" }, maxRange = 8.2, weight = 30, usesHeavy = false },
-				{ id = "HopIntoSlam", steps = { "SlimeHop", "SlimeJumpSlam" }, maxRange = 8.2, weight = 24, usesHeavy = true },
+				{ id = "SpinRollCharge", steps = { "MossSpinRoll" }, maxRange = 24.0, weight = 54, usesHeavy = true },
+				{ id = "HeadbuttStrike", steps = { "MossHeadbutt" }, maxRange = 7.6, weight = 30, usesHeavy = false },
+				{ id = "HeadbuttIntoRoll", steps = { "MossHeadbutt", "MossSpinRoll" }, maxRange = 7.6, weight = 24, usesHeavy = true },
+			},
+		} :: EnemyDef,
+
+		Pebble = {
+			id = "Pebble",
+			archetype = "Pebble",
+			displayName = "Pebble",
+			maxHealth = 75,
+			defense = 4,
+			walkSpeed = 11.0,
+			attackSpeedMult = 1.0,
+			aggroRange = 22,
+			leashRange = 36,
+			respawnDelay = 12.0,
+			heavyCooldown = 3.0,
+			comboBreakRange = 18.0,
+			staggerDuration = 1.35,
+			hitstunDuration = 0.24,
+			heavyHitstunDuration = 0.34,
+			hitstunChainMax = 3,
+			hitstunChainWindow = 2.0,
+			hitstunImmuneDuration = 1.0,
+			isNeutral = true, -- wanders peacefully in Bandit Mine; only fights back if attacked!
+			isCaveEnemy = true,
+			attacks = {
+				{
+					id = "MossHeadbutt",
+					range = 7.2,
+					reach = 6.8,
+					halfAngleDeg = 76,
+					heightTol = 5.0,
+					windup = 0.30,
+					hitTime = 0.42,
+					duration = 0.74,
+					damage = 9,
+					knockback = 12,
+					lungeSpeed = 18,
+					cooldown = 0,
+					heavy = false,
+				},
+				{
+					id = "MossSpinRoll",
+					range = 18.0,
+					reach = 4.6,
+					halfAngleDeg = 180,
+					heightTol = 5.0,
+					windup = 0.44,
+					hitTime = 0.44,
+					rollEndTime = 1.12, -- tighter cavern-safe roll (~22 studs)
+					duration = 1.56,
+					damage = 14,
+					knockback = 18,
+					lungeSpeed = 0,
+					rollSpeed = 34,
+					cooldown = 3.0,
+					heavy = true,
+				},
+			},
+			patterns = {
+				{ id = "PebbleHeadbutt", steps = { "MossHeadbutt" }, maxRange = 7.2, weight = 52, usesHeavy = false },
+				{ id = "PebbleRoll", steps = { "MossSpinRoll" }, maxRange = 18.0, weight = 36, usesHeavy = true },
+				{ id = "HeadbuttRoll", steps = { "MossHeadbutt", "MossSpinRoll" }, maxRange = 7.2, weight = 18, usesHeavy = true },
+			},
+		} :: EnemyDef,
+
+		LivingRock = {
+			id = "LivingRock",
+			archetype = "LivingRock",
+			displayName = "Living Rock",
+			maxHealth = 240,
+			defense = 7, -- heavy stone armor!
+			walkSpeed = 9.5, -- slow, unstoppable stone colossus
+			attackSpeedMult = 1.0,
+			aggroRange = 30,
+			leashRange = 46,
+			respawnDelay = 18.0,
+			heavyCooldown = 2.8,
+			comboBreakRange = 14.0,
+			staggerDuration = 1.0,
+			hitstunDuration = 0.0,
+			heavyHitstunDuration = 0.0,
+			hitstunChainMax = 1,
+			hitstunChainWindow = 1.0,
+			hitstunImmuneDuration = 1.0,
+			staggerImmune = true, -- Big/Heavy Stone Golem: cannot be staggered or hitstunned!
+			isCaveEnemy = true,
+			attacks = {
+				{
+					id = "GolemRightSwipe",
+					range = 10.4,
+					reach = 10.2,
+					halfAngleDeg = 92,
+					heightTol = 7.0,
+					windup = 0.50, -- clear weighty Right Arm pullback for Parry [F] / Roll [Q]
+					hitTime = 0.66,
+					duration = 1.14,
+					damage = 21,
+					knockback = 24,
+					lungeSpeed = 13,
+					cooldown = 0,
+					heavy = true,
+				},
+				{
+					id = "GolemLeftSwipe",
+					range = 10.4,
+					reach = 10.2,
+					halfAngleDeg = 92,
+					heightTol = 7.0,
+					windup = 0.50, -- clear weighty Left Arm pullback for Parry [F] / Roll [Q]
+					hitTime = 0.66,
+					duration = 1.14,
+					damage = 21,
+					knockback = 24,
+					lungeSpeed = 13,
+					cooldown = 0,
+					heavy = true,
+				},
+				{
+					id = "GolemOverheadSmash",
+					range = 11.4,
+					reach = 11.0, -- 360-deg crushing twin-arm boulder slam shockwave!
+					halfAngleDeg = 180,
+					heightTol = 7.5,
+					windup = 0.72, -- unmistakable golden Heavy star + twin-arm overhead lift
+					hitTime = 0.88,
+					duration = 1.54,
+					damage = 32,
+					knockback = 32,
+					lungeSpeed = 10,
+					cooldown = 3.2,
+					heavy = true,
+					telegraphRadius = 11.0,
+				},
+			},
+			patterns = {
+				{ id = "RightSwipeSingle", steps = { "GolemRightSwipe" }, maxRange = 10.4, weight = 24, usesHeavy = false },
+				{ id = "LeftSwipeSingle", steps = { "GolemLeftSwipe" }, maxRange = 10.4, weight = 24, usesHeavy = false },
+				{ id = "RightLeftCombo", steps = { "GolemRightSwipe", "GolemLeftSwipe" }, maxRange = 10.4, weight = 30, usesHeavy = false },
+				{ id = "LeftRightCombo", steps = { "GolemLeftSwipe", "GolemRightSwipe" }, maxRange = 10.4, weight = 18, usesHeavy = false },
+				{ id = "OverheadCrusher", steps = { "GolemOverheadSmash" }, maxRange = 11.4, weight = 26, usesHeavy = true },
+				{ id = "RightLeftOverhead", steps = { "GolemRightSwipe", "GolemLeftSwipe", "GolemOverheadSmash" }, maxRange = 10.4, weight = 16, usesHeavy = true },
 			},
 		} :: EnemyDef,
 	},

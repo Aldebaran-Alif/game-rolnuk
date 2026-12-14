@@ -15,8 +15,10 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MountainOutpostDialogues = require(Shared:WaitForChild("MountainOutpostDialogues"))
 local Net = require(Shared:WaitForChild("Net"))
 local QuestDefs = require(Shared:WaitForChild("QuestDefs"))
+local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
+local CombatService = require(script.Parent:WaitForChild("CombatService"))
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
@@ -858,6 +860,29 @@ local function buildCaptainBramDialogue(slot: PlayerDataService.SaveSlotData, to
 		local entry = slot.quests.active[qid]
 		local def = QuestDefs.Get(qid)
 		if entry and def and entry.state == "ReadyToTurnIn" then
+			if def.rewardWeaponChoices and #def.rewardWeaponChoices > 0 then
+				local choices: { { id: string, label: string } } = {}
+				for _, wid in def.rewardWeaponChoices do
+					local wSpec = WeaponCatalog.Get(wid)
+					local wLabel = if wSpec then wSpec.displayName else wid
+					table.insert(choices, {
+						id = "turnin:" .. qid .. ":" .. wid,
+						label = wLabel,
+					})
+				end
+				table.insert(choices, { id = "close", label = "Later" })
+				return {
+					sessionToken = token,
+					speaker = spk,
+					text = string.format(
+						"Well fought! Those %d Thieves won't trouble Havenbrook anytime soon. Choose one weapon as your reward (+%dG, +%d EXP) — scouts spotted strange signs in a dark cave nearby, and you'll need proper gear when we investigate it!",
+						def.requiredAmount,
+						def.goldReward,
+						def.expReward
+					),
+					choices = choices,
+				}
+			end
 			return {
 				sessionToken = token,
 				speaker = spk,
@@ -896,8 +921,8 @@ local function buildCaptainBramDialogue(slot: PlayerDataService.SaveSlotData, to
 	local avail = chooseAvailableQuest(slot, nowUnix)
 	if avail then
 		local promptText = if avail.id == "bandit_trouble"
-			then "Traveler! Bandits have camped east across Havenbrook Bridge. Help me clear out 5 Thieves — they drop Gold, EXP, and even their own weapons!"
-			else "More Thieves wandered back into Bandit Meadows. Ready for another 5-Thief bounty?"
+			then "Traveler! Bandits have camped east across Havenbrook Bridge. Defeat 5 Thieves and I'll let you pick your first real weapon — Magic Branch, Iron Sword, or Handwraps!"
+			else "More Thieves wandered back into Bandit Meadows. Ready for another 5-Thief bounty while we scout out that mysterious cave?"
 		return {
 			sessionToken = token,
 			speaker = spk,
@@ -1052,7 +1077,6 @@ function QuestDialogueService.Start()
 			slot.tutorialStep = 2
 			PlayerDataService.MarkDirty(plr)
 			pushQuestSnapshot(plr, slot)
-			QuestDialogueService.NotifyQuestBanner(plr, "Updated", "First Impressions", "Report to Captain Bram in Havenbrook!", true)
 		end
 	end)
 
@@ -1075,21 +1099,6 @@ function QuestDialogueService.Start()
 				changed = true
 				if entry.progress >= def.requiredAmount then
 					entry.state = "ReadyToTurnIn"
-					QuestDialogueService.NotifyQuestBanner(
-						player,
-						"Updated",
-						def.title,
-						"Ready! Return to " .. WorldZones.QuestNpc.displayName,
-						true
-					)
-				else
-					QuestDialogueService.NotifyQuestBanner(
-						player,
-						"Updated",
-						def.title,
-						string.format("%s (%d / %d)", def.shortObjective, entry.progress, def.requiredAmount),
-						false
-					)
 				end
 			end
 		end
@@ -1241,29 +1250,75 @@ function QuestDialogueService.Start()
 
 		local prefixTurnIn = "turnin:"
 		if string.sub(choiceId, 1, #prefixTurnIn) == prefixTurnIn then
-			local qid = string.sub(choiceId, #prefixTurnIn + 1)
+			local rest = string.sub(choiceId, #prefixTurnIn + 1)
+			local sepIdx = string.find(rest, ":", 1, true)
+			local qid = if sepIdx then string.sub(rest, 1, sepIdx - 1) else rest
+			local chosenWeaponId: string? = if sepIdx then string.sub(rest, sepIdx + 1) else nil
+
 			local def = QuestDefs.Get(qid)
 			local entry = slot.quests.active[qid]
 			if not (def and entry and entry.state == "ReadyToTurnIn") then
 				closeSession(player)
 				return
 			end
+
+			-- Strict server whitelist check when quest offers a reward weapon choice
+			local chosenWeaponName: string? = nil
+			if def.rewardWeaponChoices and #def.rewardWeaponChoices > 0 then
+				if not chosenWeaponId or table.find(def.rewardWeaponChoices, chosenWeaponId) == nil then
+					closeSession(player)
+					return
+				end
+				local wSpec = WeaponCatalog.Get(chosenWeaponId)
+				if not wSpec then
+					closeSession(player)
+					return
+				end
+				chosenWeaponName = wSpec.displayName
+			end
+
 			-- Atomic turn-in before granting rewards (zero yield, anti-dupe!)
 			slot.quests.active[qid] = nil
 			slot.quests.completed[qid] = (slot.quests.completed[qid] or 0) + 1
 			if def.repeatable and def.cooldownSec > 0 then
 				slot.quests.cooldowns[qid] = os.time() + def.cooldownSec
 			end
+
+			if chosenWeaponId then
+				local granted = CombatService.GrantWeapon(player, chosenWeaponId)
+				if not granted and not table.find(slot.ownedWeapons, chosenWeaponId) then
+					table.insert(slot.ownedWeapons, chosenWeaponId)
+				end
+			end
+
 			PlayerDataService.MarkDirty(player)
-			closeSession(player)
+			PlayerDataService.PushProfileState(player)
 			pushQuestSnapshot(player, slot)
-			QuestDialogueService.NotifyQuestBanner(
-				player,
-				"Completed",
-				def.title,
-				string.format("+%dG  •  +%d EXP", def.goldReward, def.expReward)
-			)
+
+			local rewardSub = if chosenWeaponName
+				then string.format("+%dG  •  +%d EXP  •  %s", def.goldReward, def.expReward, chosenWeaponName)
+				else string.format("+%dG  •  +%d EXP", def.goldReward, def.expReward)
+			QuestDialogueService.NotifyQuestBanner(player, "Completed", def.title, rewardSub)
 			ProgressionService.GrantReward(player, def.goldReward, def.expReward, "Quest: " .. def.title)
+
+			if chosenWeaponName then
+				-- Brief story beat hinting at the upcoming dark cave & boss quest
+				local nextTok = sess.token + 1
+				sess.token = nextTok
+				questSync:FireClient(player, "DialogueScreen", {
+					sessionToken = nextTok,
+					speaker = WorldZones.QuestNpc.displayName .. " — " .. WorldZones.QuestNpc.roleTitle,
+					text = string.format(
+						"Fine choice! Take good care of that %s. Keep honing your skills — once the path to that mysterious cave opens up, I'll need you to head inside and face whatever is lurking in the dark.",
+						chosenWeaponName
+					),
+					choices = {
+						{ id = "close", label = "I'll be ready!" },
+					},
+				})
+			else
+				closeSession(player)
+			end
 		end
 	end)
 

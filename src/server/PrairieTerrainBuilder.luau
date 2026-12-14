@@ -14,8 +14,10 @@
 --   Exports SampleWalkableGround(x, z) and GetTreeSites() for varied-size choppable trees & Thieves.
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PrairieTerrainBuilder = {}
+local BanditMineBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BanditMineBuilder"))
 local BigBayBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BigBayBuilder"))
 local ForestBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("ForestBuilder"))
 local MountainBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("MountainBuilder"))
@@ -871,8 +873,8 @@ local TREE_SITES: { TreeSite } = {
 	{ x = 236, z = -156, forcedTier = "Large" },
 	{ x = 248, z = -218, forcedTier = "Medium" },
 	{ x = 246, z = -272, forcedTier = "Giant" },
-	{ x = 296, z = -192, forcedTier = "Small" },
-	{ x = 312, z = -256, forcedTier = "Large" },
+	{ x = 278, z = -196, forcedTier = "Small" },
+	{ x = 282, z = -256, forcedTier = "Large" },
 	{ x = 368, z = -254, forcedTier = "Medium" },
 	-- Central Great Prairie (X = 64..280)
 	{ x = 66, z = -88, forcedTier = "Medium" },
@@ -1006,9 +1008,52 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 
 	-- ---------------------------------------------------------------- 1. Vast Continental Ocean & River Gorge Water
 	-- Overlap 12 studs under shifted Big Bay Terrain Water basin (X = 340..1140, Z = -1000..-524) so zero seam shows!
-	makePart(terrainFolder, "SeaFloor", Vector3.new(4400, 2, 4000), CFrame.new(400, -13.5, 0), Color3.fromRGB(164, 156, 118), Enum.Material.Sand, true, false)
-	local seaMain = makePart(terrainFolder, "CoastalSea_Main", Vector3.new(4400, 2, 2536), CFrame.new(400, -1.6, 732), WATER_OCEAN, Enum.Material.SmoothPlastic, true, false)
-	seaMain.Transparency = 0.08
+	-- Cut a hidden shaft opening strictly underneath solid MegaCliffNW_Corner (X = 314..418, Z = -456..-336)
+	-- so Bandit Mine's deep descent tunnel passes cleanly below SeaFloor without any water/sand slice inside the cave!
+	local function buildSlabWithHole(
+		namePrefix: string,
+		x1: number,
+		x2: number,
+		z1: number,
+		z2: number,
+		yCenter: number,
+		thickness: number,
+		hx1: number,
+		hx2: number,
+		hz1: number,
+		hz2: number,
+		col: Color3,
+		mat: Enum.Material,
+		transparency: number
+	)
+		local strips = {
+			{ suf = "W", sx1 = x1, sx2 = hx1, sz1 = z1, sz2 = z2 },
+			{ suf = "E", sx1 = hx2, sx2 = x2, sz1 = z1, sz2 = z2 },
+			{ suf = "N", sx1 = hx1, sx2 = hx2, sz1 = z1, sz2 = hz1 },
+			{ suf = "S", sx1 = hx1, sx2 = hx2, sz1 = hz2, sz2 = z2 },
+		}
+		for _, st in strips do
+			local w = st.sx2 - st.sx1
+			local d = st.sz2 - st.sz1
+			if w > 0.5 and d > 0.5 then
+				local p = makePart(
+					terrainFolder,
+					namePrefix .. "_" .. st.suf,
+					Vector3.new(w, thickness, d),
+					CFrame.new((st.sx1 + st.sx2) * 0.5, yCenter, (st.sz1 + st.sz2) * 0.5),
+					col,
+					mat,
+					true,
+					false
+				)
+				if transparency > 0 then
+					p.Transparency = transparency
+				end
+			end
+		end
+	end
+	buildSlabWithHole("SeaFloor", -1800, 2600, -2000, 2000, -13.5, 2, 314, 418, -456, -336, Color3.fromRGB(164, 156, 118), Enum.Material.Sand, 0)
+	buildSlabWithHole("CoastalSea_Main", -1800, 2600, -536, 2000, -1.6, 2, 314, 418, -456, -336, WATER_OCEAN, Enum.Material.SmoothPlastic, 0.08)
 	local seaWest = makePart(terrainFolder, "CoastalSea_FarWest", Vector3.new(2152, 2, 1476), CFrame.new(-724, -1.35, -1262), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
 	seaWest.Transparency = 0.06
 	local seaEast = makePart(terrainFolder, "CoastalSea_FarEast", Vector3.new(1472, 2, 1476), CFrame.new(1864, -1.35, -1262), Color3.fromRGB(16, 126, 198), Enum.Material.SmoothPlastic, true, false)
@@ -1204,12 +1249,12 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 	buildSlopeRamp(terrainFolder, "EastPrairieDropE", 290, 312, -26, 26, 8.0, 12.0, "-X", DIRT_ROAD, Enum.Material.Ground)
 	buildCrossroadsSignpost(landmarksFolder, Vector3.new(204, 12.0, 0))
 
-	-- NORTHERN PRAIRIE HIGHLANDS & BANDIT KING'S DEN (X = 126..304, Z = -255..-115)
+	-- NORTHERN PRAIRIE HIGHLANDS & PLAYABLE BANDIT MINE -> BANDIT KING'S DEN (X = 126..304, Z = -255..-115)
 	buildSteppedPlateau(terrainFolder, "NorthEastPlainsMid", 126, 298, -248, -130, 4.0, 8.0, GRASS_MID)
 	buildSlopeRamp(terrainFolder, "NorthBayRoadRamp1", 176, 216, -130, -112, 4.0, 8.0, "-Z", DIRT_ROAD, Enum.Material.Ground)
 	buildSteppedPlateau(terrainFolder, "BanditDenMesa", 238, 304, -228, -136, 8.0, 14.0, GRASS_HIGH, CLIFF_DARK)
 	buildSlopeRamp(terrainFolder, "BanditDenRampW", 220, 238, -186, -158, 8.0, 14.0, "+X", GRASS_HIGH, Enum.Material.Grass)
-	buildBanditDenGate(landmarksFolder, Vector3.new(288, 14.0, -172))
+	BanditMineBuilder.Build(terrainFolder, landmarksFolder)
 
 	-- EASTERN PRAIRIE APPROACH APRON (X = 286..314, Z = -46..+46, Y = 8.0) connecting flush to Central Forest Canyon Stairs!
 	buildSteppedPlateau(terrainFolder, "EastPrairieApproachApron", 286, 314, -46, 46, 4.0, 8.0, GRASS_MID)
@@ -1329,6 +1374,96 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 					false,
 					false
 				)
+			end
+		end
+	end
+
+	-- Natural Red Mossbud-Matching Flowers scattered across The Prairie (blends seamlessly with burrowed Mossbuds!)
+	local redFlowersFolder = Instance.new("Folder")
+	redFlowersFolder.Name = "PrairieRedFlowers"
+	redFlowersFolder.Parent = natureFolder
+
+	local npcModels = ReplicatedStorage:FindFirstChild("ModelEnemies/NPC")
+	local pebbleRef = if npcModels then npcModels:FindFirstChild("Pebble") else nil
+	local flowerTemplate: BasePart? = nil
+	if pebbleRef then
+		local fl = pebbleRef:FindFirstChild("Flower", true)
+		if fl and fl:IsA("BasePart") then
+			flowerTemplate = fl
+		end
+	end
+
+	local redFlowerRng = Random.new(202614)
+	local mossStemCol = Color3.fromRGB(48, 108, 42)
+	local redFallbackCols = {
+		Color3.fromRGB(190, 104, 98),
+		Color3.fromRGB(198, 92, 86),
+		Color3.fromRGB(178, 86, 84),
+	}
+
+	local function placeOneRedFlower(fx: number, fz: number, gy: number, idx: number)
+		local yaw = redFlowerRng:NextNumber(0, math.pi * 2)
+		local scaleMul = redFlowerRng:NextNumber(0.84, 1.06)
+
+		-- Subtle mossy base tuft under each red flower (sits flush on the grass)
+		makePart(
+			redFlowersFolder,
+			"RedFlowerBase_" .. tostring(idx),
+			Vector3.new(1.15 * scaleMul, 0.28, 1.15 * scaleMul),
+			CFrame.new(fx, gy + 0.10, fz) * CFrame.Angles(0, yaw, 0),
+			mossStemCol,
+			Enum.Material.Grass,
+			false,
+			false
+		)
+
+		if flowerTemplate then
+			local cl = flowerTemplate:Clone()
+			cl.Name = "PrairieRedFlower_" .. tostring(idx)
+			for _, ch in cl:GetChildren() do
+				if ch:IsA("WeldConstraint") or ch:IsA("Weld") or ch:IsA("Motor6D") then
+					ch:Destroy()
+				end
+			end
+			cl.Anchored = true
+			cl.CanCollide = false
+			cl.CanQuery = false
+			cl.CanTouch = false
+			cl.CastShadow = false
+			cl.Size = flowerTemplate.Size * scaleMul
+			cl.CFrame = CFrame.new(fx, gy + 0.36 * scaleMul, fz) * CFrame.Angles(0, yaw, 0)
+			cl.Parent = redFlowersFolder
+		else
+			makePart(
+				redFlowersFolder,
+				"PrairieRedFlower_" .. tostring(idx),
+				Vector3.new(2.2 * scaleMul, 0.36, 2.2 * scaleMul),
+				CFrame.new(fx, gy + 0.34, fz) * CFrame.Angles(0, yaw, 0),
+				redFallbackCols[(idx % #redFallbackCols) + 1],
+				Enum.Material.Grass,
+				false,
+				false
+			)
+		end
+	end
+
+	local redCount = 0
+	for cluster = 1, 32 do
+		local cx = redFlowerRng:NextNumber(82, 310)
+		local cz = redFlowerRng:NextNumber(-215, 215)
+		local onMainRoad = (math.abs(cz) < 16 and cx < 320) or (math.abs(cx - 196) < 16 and math.abs(cz) < 220)
+		if not onMainRoad then
+			local countInCluster = redFlowerRng:NextInteger(1, 3)
+			for j = 1, countInCluster do
+				local ox = if j == 1 then 0 else redFlowerRng:NextNumber(-9.5, 9.5)
+				local oz = if j == 1 then 0 else redFlowerRng:NextNumber(-9.5, 9.5)
+				local fx = cx + ox
+				local fz = cz + oz
+				local gy = PrairieTerrainBuilder.SampleWalkableGround(fx, fz)
+				if gy and gy >= 3.5 and gy <= 16.5 then
+					redCount += 1
+					placeOneRedFlower(fx, fz, gy, redCount)
+				end
 			end
 		end
 	end

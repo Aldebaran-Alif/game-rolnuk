@@ -17,6 +17,7 @@ local ShopCatalog = require(Shared:WaitForChild("ShopCatalog"))
 local SkillCatalog = require(Shared:WaitForChild("SkillCatalog"))
 local StatFormula = require(Shared:WaitForChild("StatFormula"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 local FONT_BOLD = InkTheme.FONT_BOLD
@@ -124,7 +125,7 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 	win.ZIndex = 2
 	win.Parent = backdrop
 
-	InkTheme.CreateInkCloudBackdrop(win, InkTheme.COLORS.CloudSlate, 0.14, 2, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(win, InkTheme.COLORS.CloudSlate, 0.14, 2, true, 0.91, true)
 
 	local winScale = Instance.new("UIScale")
 	winScale.Scale = 1
@@ -240,17 +241,25 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 		gold = 0,
 		bankGold = 0,
 		potions = 3,
-		ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" },
+		ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" },
 		ownedGear = {},
 		equipped = { helmet = nil, armor = nil, accessories = {} },
 		skills = {},
 	}
 
 	local function setMenu(mode: ActiveMenu)
+		local prevMode = activeMenu
 		activeMenu = mode
 		local open = (mode ~= "None")
 		backdrop.Visible = open
 		LocalPlayer:SetAttribute("MenuModalOpen", open)
+		if prevMode ~= mode then
+			if open then
+				SfxController.PlayUI("MenuOpen")
+			elseif prevMode ~= "None" then
+				SfxController.PlayUI("MenuClose")
+			end
+		end
 	end
 
 	local function hasWeapon(wid: string): boolean
@@ -535,14 +544,24 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 			resetSkillsBtn.Visible = false
 			footerLbl.Text = "Equip gear at the Cabinet inside the Inn (1F)! Chop Prairie trees for Wood & Apples (Press G to eat Apple)."
 
-			-- Materials Pouch Row: Sell Wood, Apples, or Prairie Slime Gel for Gold!
-			local mats = (slotState.materials :: { wood: number?, apple: number?, slime_gel: number? }?) or {}
+			-- Materials Pouch Row: Sell Wood, Apples, Moss Petals, Stone, Copper Ore, & Iron Ore for Gold!
+			local mats = (slotState.materials :: {
+				wood: number?,
+				apple: number?,
+				slime_gel: number?,
+				stone: number?,
+				copper_ore: number?,
+				iron_ore: number?,
+			}?) or {}
 			local woodCount = math.floor(mats.wood or 0)
 			local appleCount = math.floor(mats.apple or 0)
 			local gelCount = math.floor(mats.slime_gel or 0)
+			local stoneCount = math.floor(mats.stone or 0)
+			local copperCount = math.floor(mats.copper_ore or 0)
+			local ironCount = math.floor(mats.iron_ore or 0)
 			local matCard = makeBox(bodyScroll, "MaterialsSellBar", Color3.fromRGB(26, 22, 18), Color3.fromRGB(218, 174, 102), 1.4)
 			matCard.LayoutOrder = 0
-			matCard.Size = UDim2.new(1, -6, 0, 74)
+			matCard.Size = UDim2.new(1, -6, 0, 114)
 			matCard.ZIndex = 4
 
 			local matLbl = Instance.new("TextLabel")
@@ -550,10 +569,18 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 			matLbl.Size = UDim2.new(1, -20, 0, 22)
 			matLbl.BackgroundTransparency = 1
 			matLbl.FontFace = FONT_BOLD
-			matLbl.TextSize = 13
+			matLbl.TextSize = 12
 			matLbl.TextXAlignment = Enum.TextXAlignment.Left
 			matLbl.TextColor3 = Color3.fromRGB(246, 226, 178)
-			matLbl.Text = string.format("Materials Pouch:  Wood: %d   |   Apples: %d   |   Slime Gel: %d", woodCount, appleCount, gelCount)
+			matLbl.Text = string.format(
+				"Materials: Wood %d | Apples %d | Petals %d | Stone %d | Copper %d | Iron %d",
+				woodCount,
+				appleCount,
+				gelCount,
+				stoneCount,
+				copperCount,
+				ironCount
+			)
 			matLbl.ZIndex = 5
 			matLbl.Parent = matCard
 
@@ -566,7 +593,7 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 				12,
 				6
 			)
-			sellWoodBtn.Position = UDim2.new(0, 10, 0, 32)
+			sellWoodBtn.Position = UDim2.new(0, 10, 0, 30)
 			sellWoodBtn.Activated:Connect(function()
 				shopAction:FireServer("SellMaterial", "wood")
 			end)
@@ -580,7 +607,7 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 				12,
 				6
 			)
-			sellAppleBtn.Position = UDim2.new(0.34, 4, 0, 32)
+			sellAppleBtn.Position = UDim2.new(0.34, 4, 0, 30)
 			sellAppleBtn.Activated:Connect(function()
 				shopAction:FireServer("SellMaterial", "apple")
 			end)
@@ -589,14 +616,56 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 				matCard,
 				"SellGelBtn",
 				UDim2.new(0.32, -8, 0, 34),
-				if gelCount > 0 then Color3.fromRGB(54, 148, 62) else InkTheme.COLORS.InkCharcoal,
-				if gelCount > 0 then string.format("Sell Gel (+%dG)", gelCount * 8) else "Sell Gel (8G)",
+				if gelCount > 0 then Color3.fromRGB(168, 78, 74) else InkTheme.COLORS.InkCharcoal,
+				if gelCount > 0 then string.format("Sell Petals (+%dG)", gelCount * 8) else "Sell Petals (8G)",
 				12,
 				6
 			)
-			sellGelBtn.Position = UDim2.new(0.68, -2, 0, 32)
+			sellGelBtn.Position = UDim2.new(0.68, -2, 0, 30)
 			sellGelBtn.Activated:Connect(function()
 				shopAction:FireServer("SellMaterial", "slime_gel")
+			end)
+
+			local sellStoneBtn = InkTheme.CreateWobblyLabeledButton(
+				matCard,
+				"SellStoneBtn",
+				UDim2.new(0.32, -8, 0, 34),
+				if stoneCount > 0 then Color3.fromRGB(116, 114, 108) else InkTheme.COLORS.InkCharcoal,
+				if stoneCount > 0 then string.format("Sell Stone (+%dG)", stoneCount * 4) else "Sell Stone (4G)",
+				12,
+				6
+			)
+			sellStoneBtn.Position = UDim2.new(0, 10, 0, 72)
+			sellStoneBtn.Activated:Connect(function()
+				shopAction:FireServer("SellMaterial", "stone")
+			end)
+
+			local sellCopperBtn = InkTheme.CreateWobblyLabeledButton(
+				matCard,
+				"SellCopperBtn",
+				UDim2.new(0.32, -8, 0, 34),
+				if copperCount > 0 then Color3.fromRGB(178, 98, 46) else InkTheme.COLORS.InkCharcoal,
+				if copperCount > 0 then string.format("Sell Copper (+%dG)", copperCount * 10) else "Sell Copper (10G)",
+				12,
+				6
+			)
+			sellCopperBtn.Position = UDim2.new(0.34, 4, 0, 72)
+			sellCopperBtn.Activated:Connect(function()
+				shopAction:FireServer("SellMaterial", "copper_ore")
+			end)
+
+			local sellIronBtn = InkTheme.CreateWobblyLabeledButton(
+				matCard,
+				"SellIronBtn",
+				UDim2.new(0.32, -8, 0, 34),
+				if ironCount > 0 then Color3.fromRGB(108, 126, 146) else InkTheme.COLORS.InkCharcoal,
+				if ironCount > 0 then string.format("Sell Iron (+%dG)", ironCount * 18) else "Sell Iron (18G)",
+				12,
+				6
+			)
+			sellIronBtn.Position = UDim2.new(0.68, -2, 0, 72)
+			sellIronBtn.Activated:Connect(function()
+				shopAction:FireServer("SellMaterial", "iron_ore")
 			end)
 
 			local ownedGear = (slotState.ownedGear :: { [string]: boolean }?) or {}

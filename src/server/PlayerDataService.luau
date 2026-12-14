@@ -43,6 +43,9 @@ export type SaveSlotData = {
 		wood: number,
 		apple: number,
 		slime_gel: number,
+		stone: number,
+		copper_ore: number,
+		iron_ore: number,
 	},
 	ownedWeapons: { string },
 	ownedGear: { [string]: boolean },
@@ -70,6 +73,14 @@ export type PlayerSettings = {
 	guideBeam: boolean,
 	showDps: boolean,
 	hudScale: number,
+	musicVolume: number,
+	ambienceVolume: number,
+	sfxVolume: number,
+	uiVolume: number,
+	musicMuted: boolean,
+	ambienceMuted: boolean,
+	sfxMuted: boolean,
+	uiMuted: boolean,
 }
 
 export type PlayerDoc = {
@@ -124,6 +135,14 @@ local function newDefaultSettings(): PlayerSettings
 		guideBeam = true,
 		showDps = true,
 		hudScale = 1.0,
+		musicVolume = 0.70,
+		ambienceVolume = 0.75,
+		sfxVolume = 0.85,
+		uiVolume = 0.80,
+		musicMuted = false,
+		ambienceMuted = false,
+		sfxMuted = false,
+		uiMuted = false,
 	}
 end
 
@@ -142,8 +161,11 @@ local function newEmptySlot(nowUnix: number): SaveSlotData
 			wood = 0,
 			apple = 0,
 			slime_gel = 0,
+			stone = 0,
+			copper_ore = 0,
+			iron_ore = 0,
 		},
-		ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" },
+		ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" },
 		ownedGear = {},
 		equipped = {
 			helmet = nil,
@@ -189,14 +211,17 @@ local function reconcileSlot(raw: any): SaveSlotData
 	s.potions = if type(s.potions) == "number" then math.max(0, math.floor(s.potions)) else 0
 	s.kills = if type(s.kills) == "number" then math.max(0, math.floor(s.kills)) else 0
 	if type(s.materials) ~= "table" then
-		s.materials = { wood = 0, apple = 0, slime_gel = 0 }
+		s.materials = { wood = 0, apple = 0, slime_gel = 0, stone = 0, copper_ore = 0, iron_ore = 0 }
 	else
 		s.materials.wood = if type(s.materials.wood) == "number" then math.max(0, math.floor(s.materials.wood)) else 0
 		s.materials.apple = if type(s.materials.apple) == "number" then math.max(0, math.floor(s.materials.apple)) else 0
 		s.materials.slime_gel = if type(s.materials.slime_gel) == "number" then math.max(0, math.floor(s.materials.slime_gel)) else 0
+		s.materials.stone = if type(s.materials.stone) == "number" then math.max(0, math.floor(s.materials.stone)) else 0
+		s.materials.copper_ore = if type(s.materials.copper_ore) == "number" then math.max(0, math.floor(s.materials.copper_ore)) else 0
+		s.materials.iron_ore = if type(s.materials.iron_ore) == "number" then math.max(0, math.floor(s.materials.iron_ore)) else 0
 	end
 	if type(s.ownedWeapons) ~= "table" or #s.ownedWeapons == 0 then
-		s.ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" }
+		s.ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" }
 	end
 	if type(s.ownedGear) ~= "table" then
 		s.ownedGear = {}
@@ -226,6 +251,20 @@ local function reconcileSlot(raw: any): SaveSlotData
 	if type(s.quests.cooldowns) ~= "table" then
 		s.quests.cooldowns = {}
 	end
+	-- Migrate pre-update starter slots: swap starter MagicBranch -> OldPickaxe if Bandit Trouble hasn't been completed yet
+	do
+		local weapons = s.ownedWeapons :: { string }
+		local hasPick = table.find(weapons, "OldPickaxe") ~= nil
+		local completedBandit = (s.quests.completed.bandit_trouble or 0) > 0
+		if not hasPick then
+			local branchIdx = table.find(weapons, "MagicBranch")
+			if branchIdx and not completedBandit then
+				weapons[branchIdx] = "OldPickaxe"
+			elseif #weapons < 9 then
+				table.insert(weapons, "OldPickaxe")
+			end
+		end
+	end
 	if type(s.unlockedMirrors) ~= "table" then
 		s.unlockedMirrors = { havenbrook_plaza_mirror = true }
 	end
@@ -254,6 +293,30 @@ local function reconcileDoc(raw: any): PlayerDoc
 		else
 			st.hudScale = math.clamp(math.floor(st.hudScale * 20 + 0.5) / 20, 0.75, 1.40)
 		end
+		if type(st.musicVolume) ~= "number" or st.musicVolume ~= st.musicVolume or math.abs(st.musicVolume) == math.huge then
+			st.musicVolume = 0.70
+		else
+			st.musicVolume = math.clamp(math.floor(st.musicVolume * 20 + 0.5) / 20, 0, 1)
+		end
+		if type(st.ambienceVolume) ~= "number" or st.ambienceVolume ~= st.ambienceVolume or math.abs(st.ambienceVolume) == math.huge then
+			st.ambienceVolume = 0.75
+		else
+			st.ambienceVolume = math.clamp(math.floor(st.ambienceVolume * 20 + 0.5) / 20, 0, 1)
+		end
+		if type(st.sfxVolume) ~= "number" or st.sfxVolume ~= st.sfxVolume or math.abs(st.sfxVolume) == math.huge then
+			st.sfxVolume = 0.85
+		else
+			st.sfxVolume = math.clamp(math.floor(st.sfxVolume * 20 + 0.5) / 20, 0, 1)
+		end
+		if type(st.uiVolume) ~= "number" or st.uiVolume ~= st.uiVolume or math.abs(st.uiVolume) == math.huge then
+			st.uiVolume = 0.80
+		else
+			st.uiVolume = math.clamp(math.floor(st.uiVolume * 20 + 0.5) / 20, 0, 1)
+		end
+		if type(st.musicMuted) ~= "boolean" then st.musicMuted = false end
+		if type(st.ambienceMuted) ~= "boolean" then st.ambienceMuted = false end
+		if type(st.sfxMuted) ~= "boolean" then st.sfxMuted = false end
+		if type(st.uiMuted) ~= "boolean" then st.uiMuted = false end
 	end
 	if type(raw.Slots) ~= "table" then
 		raw.Slots = {}
@@ -539,11 +602,22 @@ local function activateSlot(player: Player, sess: LoadedSession, slotId: string)
 	player:SetAttribute("Mat_Wood", slot.materials.wood)
 	player:SetAttribute("Mat_Apple", slot.materials.apple)
 	player:SetAttribute("Mat_SlimeGel", slot.materials.slime_gel)
+	player:SetAttribute("Mat_Stone", slot.materials.stone)
+	player:SetAttribute("Mat_CopperOre", slot.materials.copper_ore)
+	player:SetAttribute("Mat_IronOre", slot.materials.iron_ore)
 	player:SetAttribute("SettingDamageNumbers", sess.doc.Settings.damageNumbers)
 	player:SetAttribute("SettingGuideBeam", sess.doc.Settings.guideBeam)
 	player:SetAttribute("SettingShowDps", sess.doc.Settings.showDps)
 	player:SetAttribute("SettingReducedMotion", sess.doc.Settings.reducedMotion)
 	player:SetAttribute("SettingHudScale", sess.doc.Settings.hudScale)
+	player:SetAttribute("SettingMusicVolume", sess.doc.Settings.musicVolume)
+	player:SetAttribute("SettingAmbienceVolume", sess.doc.Settings.ambienceVolume)
+	player:SetAttribute("SettingSfxVolume", sess.doc.Settings.sfxVolume)
+	player:SetAttribute("SettingUiVolume", sess.doc.Settings.uiVolume)
+	player:SetAttribute("SettingMusicMuted", sess.doc.Settings.musicMuted)
+	player:SetAttribute("SettingAmbienceMuted", sess.doc.Settings.ambienceMuted)
+	player:SetAttribute("SettingSfxMuted", sess.doc.Settings.sfxMuted)
+	player:SetAttribute("SettingUiMuted", sess.doc.Settings.uiMuted)
 
 	for _, fn in slotActivatedHandlers do
 		fn(player, slot, slotId)
@@ -678,6 +752,27 @@ function PlayerDataService.Start()
 			sess.dirty = true
 			PlayerDataService.PushProfileState(player)
 			return
+		elseif key == "musicVolume" or key == "ambienceVolume" or key == "sfxVolume" or key == "uiVolume" then
+			if typeof(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
+				return
+			end
+			local snapped = math.clamp(math.floor(value * 20 + 0.5) / 20, 0, 1)
+			if key == "musicVolume" then
+				sess.doc.Settings.musicVolume = snapped
+				player:SetAttribute("SettingMusicVolume", snapped)
+			elseif key == "ambienceVolume" then
+				sess.doc.Settings.ambienceVolume = snapped
+				player:SetAttribute("SettingAmbienceVolume", snapped)
+			elseif key == "sfxVolume" then
+				sess.doc.Settings.sfxVolume = snapped
+				player:SetAttribute("SettingSfxVolume", snapped)
+			else
+				sess.doc.Settings.uiVolume = snapped
+				player:SetAttribute("SettingUiVolume", snapped)
+			end
+			sess.dirty = true
+			PlayerDataService.PushProfileState(player)
+			return
 		end
 		if typeof(value) ~= "boolean" then
 			return
@@ -694,6 +789,18 @@ function PlayerDataService.Start()
 		elseif key == "showDps" then
 			sess.doc.Settings.showDps = value
 			player:SetAttribute("SettingShowDps", value)
+		elseif key == "musicMuted" then
+			sess.doc.Settings.musicMuted = value
+			player:SetAttribute("SettingMusicMuted", value)
+		elseif key == "ambienceMuted" then
+			sess.doc.Settings.ambienceMuted = value
+			player:SetAttribute("SettingAmbienceMuted", value)
+		elseif key == "sfxMuted" then
+			sess.doc.Settings.sfxMuted = value
+			player:SetAttribute("SettingSfxMuted", value)
+		elseif key == "uiMuted" then
+			sess.doc.Settings.uiMuted = value
+			player:SetAttribute("SettingUiMuted", value)
 		else
 			return
 		end

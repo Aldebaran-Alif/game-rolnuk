@@ -10,6 +10,8 @@ local AssetService = game:GetService("AssetService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
+
 local SERIF_FAMILY = Font.fromEnum(Enum.Font.Bodoni).Family
 
 local PilgrammedInkTheme = {}
@@ -50,8 +52,12 @@ PilgrammedInkTheme.COLORS = table.freeze({
 local ASSET_OVERRIDES: { [string]: string } = table.freeze({
 	WobblyFill = "rbxassetid://95782978779720",
 	WobblyBorder = "rbxassetid://115357922445194",
+	HotbarSlotFill = "rbxassetid://115103337715484",
+	HotbarSlotBorder = "rbxassetid://115961607456676",
+	BarSketchBg = "rbxassetid://83461254148051",
+	BarSketchFrame = "rbxassetid://89528537813897",
 	InkCloud = "rbxassetid://108624545157927",
-	FiligreeSwirls = "rbxassetid://121300057216920",
+	FiligreeSwirls = "rbxassetid://117120080110498",
 	TooltipInkCard = "rbxassetid://70875091213558",
 	BrushRibbon = "rbxassetid://84879543579420",
 	SketchCloseX = "rbxassetid://101963279741569",
@@ -408,6 +414,34 @@ local function ensureTextures()
 		scaleMult = 1.0,
 		content = nil,
 	}
+
+	-- 12 & 13. HotbarSlotFill + HotbarSlotBorder (256x256, ScaleType.Stretch — bold Pilgrammed wobbly slot contour!)
+	textures.HotbarSlotFill = {
+		imageUrl = ASSET_OVERRIDES.HotbarSlotFill,
+		sliceCenter = nil,
+		scaleMult = 1.0,
+		content = nil,
+	}
+	textures.HotbarSlotBorder = {
+		imageUrl = ASSET_OVERRIDES.HotbarSlotBorder,
+		sliceCenter = nil,
+		scaleMult = 1.0,
+		content = nil,
+	}
+
+	-- 14 & 15. BarSketchBg + BarSketchFrame (512x64, ScaleType.Stretch — organic hand-inked HP/Mana/Quest bar frame!)
+	textures.BarSketchBg = {
+		imageUrl = ASSET_OVERRIDES.BarSketchBg,
+		sliceCenter = nil,
+		scaleMult = 1.0,
+		content = nil,
+	}
+	textures.BarSketchFrame = {
+		imageUrl = ASSET_OVERRIDES.BarSketchFrame,
+		sliceCenter = nil,
+		scaleMult = 1.0,
+		content = nil,
+	}
 end
 
 local function applyTextureToImage(img: ImageLabel, key: string, sliceScale: number?): boolean
@@ -585,7 +619,7 @@ local function attachProceduralCloud(
 	end
 
 	if withFiligree then
-		attachProceduralFiligree(cg, Color3.fromRGB(196, 206, 222), filigreeTransparency or 0.85, zIndex + 1, false)
+		attachProceduralFiligree(cg, Color3.fromRGB(196, 206, 222), math.clamp(math.max(filigreeTransparency or 0.91, 0.90), 0.90, 0.96), zIndex + 1, false)
 	end
 end
 
@@ -833,8 +867,8 @@ function PilgrammedInkTheme.CreateInkCloudBackdrop(
 			fil.Position = UDim2.fromScale(0.58, 0.52)
 			fil.Size = UDim2.fromScale(0.84, 0.82)
 			fil.BackgroundTransparency = 1
-			fil.ImageColor3 = Color3.fromRGB(220, 228, 240)
-			fil.ImageTransparency = filigreeTransparency or 0.78
+			fil.ImageColor3 = Color3.fromRGB(206, 214, 228)
+			fil.ImageTransparency = math.clamp(math.max(filigreeTransparency or 0.90, 0.89), 0.89, 0.96)
 			fil.Active = false
 			fil.ZIndex = zIndex + 1
 			fil.Parent = cloud
@@ -951,6 +985,13 @@ function PilgrammedInkTheme.CreateWobblyCardButton(
 	local sc = Instance.new("UIScale")
 	sc.Scale = 1
 	sc.Parent = btn
+
+	btn.MouseEnter:Connect(function()
+		SfxController.PlayUI("UIHover")
+	end)
+	btn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
+	end)
 
 	return btn, fill, border, sc
 end
@@ -1272,9 +1313,13 @@ function PilgrammedInkTheme.CreateSketchCloseButton(parent: Instance, pos: UDim2
 	local popIn = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	local popOut = TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	btn.MouseEnter:Connect(function()
+		SfxController.PlayUI("UIHover")
 		if not GuiService.ReducedMotionEnabled then
 			TweenService:Create(sc, popIn, { Scale = 1.12 }):Play()
 		end
+	end)
+	btn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
 	end)
 	btn.MouseLeave:Connect(function()
 		if not GuiService.ReducedMotionEnabled then
@@ -1478,6 +1523,125 @@ function PilgrammedInkTheme.CreateInkSplatter(
 	return sp
 end
 
+-- Expressive full-image ScaleType.Stretch hand-inked wobbly square button (built for 58x58 Hotbar slots!)
+function PilgrammedInkTheme.CreateStretchWobblySlotButton(
+	parent: Instance,
+	name: string,
+	size: UDim2,
+	fillColor: Color3,
+	borderColor: Color3?,
+	zIndex: number,
+	quarterTurns: number?
+): (TextButton, ImageLabel, ImageLabel, UIScale)
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = size
+	btn.BackgroundTransparency = 1
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.Text = ""
+	btn.ZIndex = zIndex
+	btn.Parent = parent
+
+	local rotDeg = ((quarterTurns or 0) % 4) * 90
+
+	local fill = Instance.new("ImageLabel")
+	fill.Name = "WobblyFill"
+	fill.AnchorPoint = Vector2.new(0.5, 0.5)
+	fill.Position = UDim2.fromScale(0.5, 0.5)
+	fill.Size = UDim2.new(1, 10, 1, 10)
+	fill.Rotation = rotDeg
+	fill.BackgroundTransparency = 1
+	fill.ImageColor3 = fillColor
+	fill.Active = false
+	fill.ZIndex = zIndex
+	fill.Parent = btn
+
+	local resolvedBorder = borderColor or PilgrammedInkTheme.COLORS.InkWhite
+	local border = Instance.new("ImageLabel")
+	border.Name = "WobblyBorder"
+	border.AnchorPoint = Vector2.new(0.5, 0.5)
+	border.Position = UDim2.fromScale(0.5, 0.5)
+	border.Size = UDim2.new(1, 10, 1, 10)
+	border.Rotation = rotDeg
+	border.BackgroundTransparency = 1
+	border.ImageColor3 = resolvedBorder
+	border.Active = false
+	border.ZIndex = zIndex + 3
+	border.Parent = btn
+
+	local okFill = applyTextureToImage(fill, "HotbarSlotFill", nil)
+	local okBord = applyTextureToImage(border, "HotbarSlotBorder", nil)
+	if okFill and okBord then
+		fill.ScaleType = Enum.ScaleType.Stretch
+		border.ScaleType = Enum.ScaleType.Stretch
+	else
+		attachProceduralWobblyBox(fill, border, name, fillColor, 0, resolvedBorder, zIndex)
+	end
+
+	local sc = Instance.new("UIScale")
+	sc.Scale = 1
+	sc.Parent = btn
+
+	btn.MouseEnter:Connect(function()
+		SfxController.PlayUI("UIHover")
+	end)
+	btn.Activated:Connect(function()
+		SfxController.PlayUI("UIClick")
+	end)
+
+	return btn, fill, border, sc
+end
+
+-- Hand-drawn horizontal ink sketch frame (ScaleType.Stretch) for HP/Mana/EXP & Quest progress bars (zero straight UIStroke!)
+function PilgrammedInkTheme.CreateSketchBarFrame(
+	parent: Instance,
+	zIndex: number,
+	bgColor: Color3?,
+	borderColor: Color3?,
+	bgTransparency: number?,
+	flip180: boolean?
+): (ImageLabel, ImageLabel)
+	local rot = if flip180 then 180 else 0
+
+	local bg = Instance.new("ImageLabel")
+	bg.Name = "SketchBarBg"
+	bg.AnchorPoint = Vector2.new(0.5, 0.5)
+	bg.Position = UDim2.fromScale(0.5, 0.5)
+	bg.Size = UDim2.new(1, 8, 1, 8)
+	bg.Rotation = rot
+	bg.BackgroundTransparency = 1
+	bg.ImageColor3 = bgColor or Color3.fromRGB(14, 12, 18)
+	bg.ImageTransparency = bgTransparency or 0.04
+	bg.Active = false
+	bg.ZIndex = zIndex
+	bg.Parent = parent
+
+	local rim = Instance.new("ImageLabel")
+	rim.Name = "SketchBarFrame"
+	rim.AnchorPoint = Vector2.new(0.5, 0.5)
+	rim.Position = UDim2.fromScale(0.5, 0.5)
+	rim.Size = UDim2.new(1, 8, 1, 8)
+	rim.Rotation = rot
+	rim.BackgroundTransparency = 1
+	rim.ImageColor3 = borderColor or PilgrammedInkTheme.COLORS.InkWhite
+	rim.ImageTransparency = 0
+	rim.Active = false
+	rim.ZIndex = zIndex + 5
+	rim.Parent = parent
+
+	local okBg = applyTextureToImage(bg, "BarSketchBg", nil)
+	local okRim = applyTextureToImage(rim, "BarSketchFrame", nil)
+	if okBg and okRim then
+		bg.ScaleType = Enum.ScaleType.Stretch
+		rim.ScaleType = Enum.ScaleType.Stretch
+	else
+		attachProceduralWobblyBox(bg, rim, parent.Name, bg.ImageColor3, bg.ImageTransparency, rim.ImageColor3, zIndex)
+	end
+
+	return bg, rim
+end
+
 -- Turnkey 1-call Pilgrammed Modal Window (for any existing or future RPG menu — zero manual styling needed!)
 function PilgrammedInkTheme.CreateWobblyModalWindow(
 	parent: Instance,
@@ -1498,7 +1662,7 @@ function PilgrammedInkTheme.CreateWobblyModalWindow(
 	win.ZIndex = zIndex
 	win.Parent = parent
 
-	PilgrammedInkTheme.CreateInkCloudBackdrop(win, cloudColor, 0.14, zIndex, true, 0.80, true)
+	PilgrammedInkTheme.CreateInkCloudBackdrop(win, cloudColor, 0.14, zIndex, true, 0.91, true)
 
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Name = "ModalTitle"

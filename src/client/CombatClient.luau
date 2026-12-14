@@ -21,6 +21,7 @@ local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 
 local PilgrammedHotbarHud = require(script.Parent:WaitForChild("PilgrammedHotbarHud"))
 local PilgrammedVFX = require(script.Parent:WaitForChild("PilgrammedVFX"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -77,10 +78,12 @@ local branchHeavyCooldownEnd = 0
 
 -- Shared action locks
 local attackLockEnd = 0
+local swingSlowEnd = 0
 local localParryReadyAt = 0
 local potionCooldownEnd = 0
 local bufferedM1At: number? = nil
 local swingToken = 0
+local lastBlockSyncAt = -math.huge
 
 local combatAction: RemoteEvent? = nil
 local hotbar: PilgrammedHotbarHud.HotbarHandle? = nil
@@ -553,12 +556,22 @@ local function faceFlat(root: BasePart, dir: Vector3)
 	end
 end
 
+function CombatClient.IsLocalBlocking(): boolean
+	return blockingLocal
+end
+
+function CombatClient.IsLocalSwinging(now: number?): boolean
+	return (now or os.clock()) < swingSlowEnd
+end
+
 local function stopLocalBlock(sendRemote: boolean)
-	if not blockingLocal then
+	local char = LocalPlayer.Character
+	local serverStillBlocking = (char ~= nil and char:GetAttribute(CombatConfig.AttrBlocking) == true)
+		or (LocalPlayer:GetAttribute(CombatConfig.AttrBlocking) == true)
+	if not blockingLocal and not serverStillBlocking then
 		return
 	end
 	blockingLocal = false
-	local char = LocalPlayer.Character
 	if char and char:GetAttribute("LocalBlocking") == true then
 		char:SetAttribute("LocalBlocking", false)
 	end
@@ -578,6 +591,7 @@ local function stopLocalBlock(sendRemote: boolean)
 		end
 	end
 	if sendRemote and combatAction then
+		lastBlockSyncAt = os.clock()
 		combatAction:FireServer("BlockEnd")
 	end
 end
@@ -614,11 +628,8 @@ function CombatClient.PlayParrySuccess(targetModel: Model)
 
 	if targetModel == LocalPlayer.Character then
 		localParryReadyAt = 0
-		blockingLocal = false
 		blockKeyHeld = false
-		if targetModel:GetAttribute("LocalBlocking") == true then
-			targetModel:SetAttribute("LocalBlocking", false)
-		end
+		stopLocalBlock(true)
 	end
 end
 
@@ -650,7 +661,9 @@ local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: n
 
 	lastSwingAt = now
 	nextSwingAt = now + minGapT
-	attackLockEnd = now + durT * 0.78
+	local swingDur = durT * 0.78
+	attackLockEnd = now + swingDur
+	swingSlowEnd = math.max(swingSlowEnd, now + swingDur)
 
 	if comboStep == #CombatConfig.ComboSteps then
 		local cdLen = durT * 0.50 + CombatConfig.PostComboCooldown / math.max(0.85, spd)
@@ -670,6 +683,13 @@ local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: n
 	track:Play(if chained then 0.055 else 0.08, 1, spd)
 	activeSwingTrack = track
 
+	-- Client-predicted instant sword swing SFX with gentle semitone combo climb (1.00 -> 1.06 -> 1.12)
+	SfxController.Play("SwordSwing", nil, {
+		isLocal = true,
+		pitchMult = 1.0 + (stepDef.step - 1) * 0.06,
+		volumeMult = if stepDef.step == 3 then 1.12 else 1.0,
+	})
+
 	swingToken += 1
 	local tok = swingToken
 	local stepIdx = stepDef.step
@@ -683,6 +703,24 @@ local function performSwordM1(char: Model, hum: Humanoid, root: BasePart, now: n
 		end
 		if stepIdx == 3 then
 			PilgrammedVFX.PlaySwordSlashArc(root, aimDir, stepIdx)
+		end
+		-- Client-predicted instant neutral hit contact against nearest living enemy inside swing reach
+		local enemyFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
+		if enemyFolder then
+			local reach = (CombatConfig.MeleeRange or 9.5) + 1.5
+			for _, enemy in enemyFolder:GetChildren() do
+				if enemy:IsA("Model") then
+					local eHum = enemy:FindFirstChildOfClass("Humanoid")
+					local eRoot = enemy:FindFirstChild("HumanoidRootPart")
+					if eHum and eHum.Health > 0 and eRoot and eRoot:IsA("BasePart") then
+						local offset = eRoot.Position - root.Position
+						if offset.Magnitude <= reach and offset.Unit:Dot(aimDir) >= 0.15 then
+							SfxController.PlayPredictedHit(enemy)
+							break
+						end
+					end
+				end
+			end
 		end
 	end)
 
@@ -719,6 +757,7 @@ local function performSwordAerial(char: Model, hum: Humanoid, root: BasePart, no
 	trs.Aerial:Stop(0)
 	trs.Aerial:Play(0.05, 1, spd)
 	activeSwingTrack = trs.Aerial
+	SfxController.Play("SwordSwing", nil, { isLocal = true, pitchMult = 1.12, volumeMult = 1.08 })
 
 	local curVel = root.AssemblyLinearVelocity
 	root.AssemblyLinearVelocity = aimDir * airDef.forwardBoost + Vector3.new(0, math.max(curVel.Y, airDef.airHopY), 0)
@@ -752,7 +791,9 @@ local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart,
 	bufferedM1At = nil
 	comboStep = 0
 	heavyCooldownEnd = now + heavyDef.cooldown
-	attackLockEnd = now + (heavyDef.duration / spd) * 0.80
+	local heavySwingDur = (heavyDef.duration / spd) * 0.80
+	attackLockEnd = now + heavySwingDur
+	swingSlowEnd = math.max(swingSlowEnd, now + heavySwingDur)
 
 	local aimDir = computeMeleeAimDir(root)
 	faceFlat(root, aimDir)
@@ -766,6 +807,7 @@ local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart,
 	activeSwingTrack = trs.HeavySpin
 
 	PilgrammedVFX.PlayHeavyChargeRing(root, true)
+	SfxController.Play("HeavyCharge", nil, { isLocal = true })
 	local heavyBlade = findEquippedWeaponGlowOrBlade(char)
 	if heavyBlade then
 		PilgrammedVFX.PlayBladeGlint(heavyBlade, true)
@@ -807,7 +849,9 @@ local function performMagicM1(char: Model, root: BasePart, now: number)
 
 	stopLocalBlock(true)
 	branchNextM1At = now + m1Def.cooldown
-	attackLockEnd = now + m1Def.cooldown * 0.65
+	local magicSwingDur = m1Def.cooldown * 0.65
+	attackLockEnd = now + magicSwingDur
+	swingSlowEnd = math.max(swingSlowEnd, now + magicSwingDur)
 	branchCastIndex = (branchCastIndex % 2) + 1
 
 	local spellDir = computeSpellAimDir(char, root)
@@ -821,6 +865,7 @@ local function performMagicM1(char: Model, root: BasePart, now: number)
 	track:Stop(0)
 	track:Play(0.05, 1, 1)
 	activeSwingTrack = track
+	SfxController.Play("MagicCast", nil, { isLocal = true })
 
 	if combatAction then
 		combatAction:FireServer("MagicM1", spellDir)
@@ -848,6 +893,7 @@ local function performMagicHeavy(char: Model, root: BasePart, now: number)
 	bufferedM1At = nil
 	branchHeavyCooldownEnd = now + heavyDef.cooldown
 	attackLockEnd = now + 0.45
+	swingSlowEnd = math.max(swingSlowEnd, now + 0.45)
 
 	local spellDir = computeSpellAimDir(char, root)
 	faceFlat(root, spellDir)
@@ -860,6 +906,8 @@ local function performMagicHeavy(char: Model, root: BasePart, now: number)
 	trs.BranchHeavy:Play(0.06, 1, 1)
 	activeSwingTrack = trs.BranchHeavy
 	PilgrammedVFX.PlayHeavyChargeRing(root, true)
+	SfxController.Play("HeavyCharge", nil, { isLocal = true })
+	SfxController.Play("MagicCast", nil, { isLocal = true, pitchMult = 0.84, volumeMult = 1.15 })
 
 	if combatAction then
 		combatAction:FireServer("MagicHeavy", spellDir)
@@ -899,6 +947,7 @@ local function startLocalBlock(char: Model, hum: Humanoid, now: number)
 
 	if now >= localParryReadyAt then
 		localParryReadyAt = now + CombatConfig.ParryCooldown
+		SfxController.Play("BlockRaise", nil, { isLocal = true })
 		-- Play snappy Parry Startup intercept snap right over the active parry window!
 		local parryStartTrack = if unarmed then trs.UnarmedParryStart else trs.ParryStart
 		parryStartTrack.Looped = false
@@ -982,13 +1031,20 @@ local function bindRemoteCharacter(player: Player, char: Model)
 		if clip == "Sword_Combo1" then
 			trs.Combo1:Stop(0)
 			trs.Combo1:Play(0.05, 1, rSpd)
+			if root then
+				SfxController.Play("SwordSwing", root)
+			end
 		elseif clip == "Sword_Combo2" then
 			trs.Combo2:Stop(0)
 			trs.Combo2:Play(0.05, 1, rSpd)
+			if root then
+				SfxController.Play("SwordSwing", root, { pitchMult = 1.06 })
+			end
 		elseif clip == "Sword_Combo3" then
 			trs.Combo3:Stop(0)
 			trs.Combo3:Play(0.05, 1, rSpd)
 			if root then
+				SfxController.Play("SwordSwing", root, { pitchMult = 1.12 })
 				task.delay(0.18 / rSpd, function()
 					if root.Parent then
 						PilgrammedVFX.PlaySwordSlashArc(root, root.CFrame.LookVector, 3)
@@ -999,6 +1055,7 @@ local function bindRemoteCharacter(player: Player, char: Model)
 			trs.Aerial:Stop(0)
 			trs.Aerial:Play(0.05, 1, rSpd)
 			if root then
+				SfxController.Play("SwordSwing", root, { pitchMult = 1.12 })
 				task.delay(0.14 / rSpd, function()
 					if root.Parent then
 						PilgrammedVFX.PlayAerialSlash(root, root.CFrame.LookVector)
@@ -1010,6 +1067,7 @@ local function bindRemoteCharacter(player: Player, char: Model)
 			trs.HeavySpin:Play(0.06, 1, rSpd)
 			if root then
 				PilgrammedVFX.PlayHeavyChargeRing(root, false)
+				SfxController.Play("HeavyCharge", root)
 				task.delay(CombatConfig.HeavySpin.windup / rSpd, function()
 					if root.Parent then
 						PilgrammedVFX.PlaySpinWindGust(root, CombatConfig.HeavySpin.spinDuration / rSpd, false)
@@ -1019,14 +1077,21 @@ local function bindRemoteCharacter(player: Player, char: Model)
 		elseif clip == "Branch_Cast1" then
 			trs.BranchCast1:Stop(0)
 			trs.BranchCast1:Play(0.05, 1, 1)
+			if root then
+				SfxController.Play("MagicCast", root)
+			end
 		elseif clip == "Branch_Cast2" then
 			trs.BranchCast2:Stop(0)
 			trs.BranchCast2:Play(0.05, 1, 1)
+			if root then
+				SfxController.Play("MagicCast", root)
+			end
 		elseif clip == "Branch_HeavyCast" then
 			trs.BranchHeavy:Stop(0)
 			trs.BranchHeavy:Play(0.06, 1, 1)
 			if root then
 				PilgrammedVFX.PlayHeavyChargeRing(root, false)
+				SfxController.Play("MagicCast", root, { pitchMult = 0.85 })
 			end
 		end
 	end)
@@ -1080,6 +1145,7 @@ local function bindLocalCharacter(char: Model)
 	swingToken += 1
 	nextSwingAt = 0
 	comboCooldownEnd = 0
+	swingSlowEnd = 0
 	aerialCooldownEnd = 0
 	heavyCooldownEnd = 0
 	branchNextM1At = 0
@@ -1117,10 +1183,20 @@ local function bindLocalCharacter(char: Model)
 		end
 	end)
 
+	local prevEquippedId = getEquippedWeaponId(char)
 	char:GetAttributeChangedSignal(CombatConfig.AttrEquippedWeapon):Connect(function()
+		local nextId = getEquippedWeaponId(char)
+		if nextId ~= prevEquippedId then
+			if nextId ~= "" then
+				SfxController.PlayUI("WeaponEquip")
+			else
+				SfxController.PlayUI("WeaponUnequip")
+			end
+			prevEquippedId = nextId
+		end
 		refreshHotbar()
 		KeyframePlayer.MarkDirty(char)
-		if getEquippedWeaponId(char) == "" then
+		if nextId == "" then
 			stopLocalBlock(false)
 			bufferedM1At = nil
 		end
@@ -1416,6 +1492,19 @@ function CombatClient.Start()
 				bufferedM1At = nil
 			elseif hum.FloorMaterial ~= Enum.Material.Air then
 				tryBasicAttack(char, hum, root, now, false)
+			end
+		end
+
+		-- Anti-stuck watchdog: if F is released (or movement/stun cancels block), ensure local & server block always clear cleanly!
+		if not blockKeyHeld then
+			local srvBlocking = char:GetAttribute(CombatConfig.AttrBlocking) == true
+				or LocalPlayer:GetAttribute(CombatConfig.AttrBlocking) == true
+			if blockingLocal or (srvBlocking and (now - lastBlockSyncAt) >= 0.14) then
+				stopLocalBlock(true)
+			end
+		elseif isMovementBlocked(char) or isGuardBroken(char) or isHitstunned(char) then
+			if blockingLocal then
+				stopLocalBlock(true)
 			end
 		end
 

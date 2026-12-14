@@ -31,6 +31,7 @@ local StatFormula = require(Shared:WaitForChild("StatFormula"))
 local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -150,7 +151,7 @@ end
 
 -- Genuine 9-Slice hand-drawn scalloped ink-cloud + curly doodle filigree overlay
 local function buildInkCloudBackdrop(parent: Instance, bgColor: Color3, transparency: number, baseZ: number, withFiligree: boolean)
-	InkTheme.CreateInkCloudBackdrop(parent, bgColor, transparency, baseZ, withFiligree, 0.84)
+	InkTheme.CreateInkCloudBackdrop(parent, bgColor, transparency, baseZ, withFiligree, 0.92)
 end
 
 -- Crisp procedural vector silhouettes for Bag cards (100% font-independent, zero [X] missing glyphs!)
@@ -367,14 +368,14 @@ function PilgrammedBagController.Start(
 		gold = 0,
 		bankGold = 0,
 		potions = 3,
-		ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" },
+		ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" },
 		ownedGear = {},
 		equipped = { helmet = nil, armor = nil, accessories = {} },
 		skills = {},
 		unlockedMirrors = { havenbrook_mirror = true },
 		materials = { wood = 0, apple = 0 },
 	}
-	local hotbarSlots: { string } = { "OldSword", "HealthPotion", "MagicBranch" }
+	local hotbarSlots: { string } = { "OldSword", "HealthPotion", "OldPickaxe" }
 	local lockedWeapons: { [string]: boolean } = {}
 	local activePromptCount = 0
 
@@ -1146,7 +1147,17 @@ function PilgrammedBagController.Start(
 		local wood = (LocalPlayer:GetAttribute("Mat_Wood") :: number?) or 0
 		local apples = (LocalPlayer:GetAttribute("Mat_Apple") :: number?) or 0
 		local slimeGel = (LocalPlayer:GetAttribute("Mat_SlimeGel") :: number?) or 0
-		local mats = slotState.materials :: { wood: number?, apple: number?, slime_gel: number? }?
+		local stone = (LocalPlayer:GetAttribute("Mat_Stone") :: number?) or 0
+		local copperOre = (LocalPlayer:GetAttribute("Mat_CopperOre") :: number?) or 0
+		local ironOre = (LocalPlayer:GetAttribute("Mat_IronOre") :: number?) or 0
+		local mats = slotState.materials :: {
+			wood: number?,
+			apple: number?,
+			slime_gel: number?,
+			stone: number?,
+			copper_ore: number?,
+			iron_ore: number?,
+		}?
 		if mats then
 			if typeof(mats.wood) == "number" then
 				wood = mats.wood
@@ -1156,6 +1167,15 @@ function PilgrammedBagController.Start(
 			end
 			if typeof(mats.slime_gel) == "number" then
 				slimeGel = mats.slime_gel
+			end
+			if typeof(mats.stone) == "number" then
+				stone = mats.stone
+			end
+			if typeof(mats.copper_ore) == "number" then
+				copperOre = mats.copper_ore
+			end
+			if typeof(mats.iron_ore) == "number" then
+				ironOre = mats.iron_ore
 			end
 		end
 		local potions = getSlotNumber("potions", "Potions", 0)
@@ -1191,14 +1211,47 @@ function PilgrammedBagController.Start(
 			})
 			table.insert(items, {
 				id = "slime_gel",
-				name = "Slime Gel",
+				name = "Moss Petal",
 				count = math.floor(slimeGel),
 				tier = 2,
-				color = Color3.fromRGB(132, 238, 118),
+				color = Color3.fromRGB(224, 128, 118),
+				iconChar = "✿",
+				iconTint = Color3.fromRGB(190, 104, 98),
+				description = "A vivid crimson petal plucked from an ambushing Prairie Mossbud.",
+				subNote = string.format("Sell value: 8G each at Blacksmith\nDefeat Mossbuds hiding in The Prairie  •  Owned: x%d", math.floor(slimeGel)),
+			})
+			table.insert(items, {
+				id = "stone",
+				name = "Stone",
+				count = math.floor(stone),
+				tier = 1,
+				color = Color3.fromRGB(186, 184, 178),
+				iconChar = "■",
+				iconTint = Color3.fromRGB(132, 130, 124),
+				description = "Rough cavern rock chipped from deposits inside Bandit Mine.",
+				subNote = string.format("Sell value: 4G each at Blacksmith\nMine deposits with Old Pickaxe  •  Owned: x%d", math.floor(stone)),
+			})
+			table.insert(items, {
+				id = "copper_ore",
+				name = "Copper Ore",
+				count = math.floor(copperOre),
+				tier = 2,
+				color = Color3.fromRGB(242, 162, 92),
 				iconChar = "◆",
-				iconTint = Color3.fromRGB(86, 208, 82),
-				description = "Bouncy emerald jelly dropped by Prairie Slimes.",
-				subNote = string.format("Sell value: 8G each at Blacksmith\nDefeat Prairie Slimes in The Prairie  •  Owned: x%d", math.floor(slimeGel)),
+				iconTint = Color3.fromRGB(218, 128, 66),
+				description = "Raw orange-veined copper mined from the Bandit Mine galleries.",
+				subNote = string.format("Sell value: 10G each at Blacksmith\nFound in Bandit Mine branches  •  Owned: x%d", math.floor(copperOre)),
+			})
+			table.insert(items, {
+				id = "iron_ore",
+				name = "Iron Ore",
+				count = math.floor(ironOre),
+				tier = 3,
+				color = Color3.fromRGB(214, 224, 238),
+				iconChar = "◈",
+				iconTint = Color3.fromRGB(178, 194, 214),
+				description = "Dense silvery iron ore harvested from the deep veins near Bandit King's Den.",
+				subNote = string.format("Sell value: 18G each at Blacksmith\nFound in deep Bandit Mine & Den  •  Owned: x%d", math.floor(ironOre)),
 			})
 			table.insert(items, {
 				id = "health_potion",
@@ -1425,7 +1478,7 @@ function PilgrammedBagController.Start(
 			end
 		end
 		if #list == 0 then
-			for _, wid in { "OldSword", "HealthPotion", "MagicBranch" } do
+			for _, wid in { "OldSword", "HealthPotion", "OldPickaxe" } do
 				addId(wid)
 			end
 		end
@@ -1745,6 +1798,7 @@ function PilgrammedBagController.Start(
 
 	-- ================================================================ 5. View Management & Single-Modal Sync
 	local function setActiveView(nextView: ActiveView)
+		local prevView = activeView
 		if nextView ~= "None" and closeExternalModalsCb then
 			closeExternalModalsCb()
 		end
@@ -1753,6 +1807,13 @@ function PilgrammedBagController.Start(
 		backdrop.Visible = isOpen
 		bagWin.Visible = (nextView == "MaterialsBag")
 		wepWin.Visible = (nextView == "WeaponBackpack")
+		if prevView ~= nextView then
+			if isOpen then
+				SfxController.PlayUI("MenuOpen")
+			elseif prevView ~= "None" then
+				SfxController.PlayUI("MenuClose")
+			end
+		end
 		if not isOpen then
 			hideTooltip()
 		end

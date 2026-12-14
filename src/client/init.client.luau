@@ -17,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CombatConfig = require(Shared:WaitForChild("CombatConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Net = require(Shared:WaitForChild("Net"))
+local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 local KeyframePlayer = require(Shared:WaitForChild("KeyframePlayer"))
 local R6Clips = require(Shared:WaitForChild("R6Clips"))
 local PilgrammedBagController = require(script:WaitForChild("PilgrammedBagController"))
@@ -27,11 +28,12 @@ local PilgrammedMenusController = require(script:WaitForChild("PilgrammedMenusCo
 local PilgrammedRightHud = require(script:WaitForChild("PilgrammedRightHud"))
 local PilgrammedStatusHud = require(script:WaitForChild("PilgrammedStatusHud"))
 local PilgrammedVFX = require(script:WaitForChild("PilgrammedVFX"))
-local GroundSlamVFX = require(script:WaitForChild("GroundSlamVFX"))
 local QuestHudController = require(script:WaitForChild("QuestHudController"))
 local TitleSaveController = require(script:WaitForChild("TitleSaveController"))
 local WorldAmbientVFX = require(script:WaitForChild("WorldAmbientVFX"))
 local WorldTravelController = require(script:WaitForChild("WorldTravelController"))
+local ZoneAudioController = require(script:WaitForChild("ZoneAudioController"))
+local SfxController = require(script:WaitForChild("SfxController"))
 local CombatClient = require(script:WaitForChild("CombatClient"))
 local EnemyClient = require(script:WaitForChild("EnemyClient"))
 
@@ -48,12 +50,14 @@ PilgrammedCustomizerController.Start(PilgrammedStatusHud.ShowToast, function()
 	PilgrammedBagController.CloseAll()
 end)
 PilgrammedMenusController.Start(PilgrammedStatusHud.ShowToast)
+ZoneAudioController.Start()
+SfxController.Start()
 WorldTravelController.Start(PilgrammedStatusHud.ShowToast)
 WorldAmbientVFX.Start()
 QuestHudController.Start()
 CombatClient.Start()
 EnemyClient.Start()
-GroundSlamVFX.Start()
+-- GroundSlamVFX temporarily disabled from base fall movement (reserved for future Weapon Technique)
 
 local controlsModule: any = nil
 task.spawn(function()
@@ -253,19 +257,15 @@ local function checkMantleClearance(character: Model, ledgePoint: Vector3): bool
 	return true
 end
 
--- ================================================================ Speed Stack
+-- ================================================================ Centralized WalkSpeed Recompute
 local function applySpeed(humanoid: Humanoid)
 	local char = humanoid.Parent
-	if char and char:IsA("Model") and char:GetAttribute(CombatConfig.AttrBlocking) == true then
-		humanoid.WalkSpeed = CombatConfig.BlockWalkSpeed
-		return
-	end
-	local mult = 1
-	for _, v in speedMults do
-		mult *= v
-	end
-	local bonusWalk = (LocalPlayer:GetAttribute("BonusWalkSpeed") :: number?) or 0
-	humanoid.WalkSpeed = (MovementConfig.WalkSpeed + bonusWalk) * mult
+	local charModel = if char and char:IsA("Model") then char else nil
+	PlayerSpeed.Apply(LocalPlayer, charModel, humanoid, {
+		sprinting = sprintEnabled,
+		blocking = CombatClient.IsLocalBlocking(),
+		swinging = CombatClient.IsLocalSwinging(os.clock()),
+	})
 end
 
 LocalPlayer:GetAttributeChangedSignal("BonusWalkSpeed"):Connect(function()
@@ -584,6 +584,16 @@ local function setupCharacterAnims(player: Player, character: Model)
 		KeyframePlayer.SetImportant(character, true)
 	end
 
+	-- Mute default Roblox RbxCharacterSounds "Jumping" sound so normal jumps stay silent (only Double Jump plays SFX!)
+	local function muteDefaultJumpSound(inst: Instance)
+		if inst:IsA("Sound") and inst.Name == "Jumping" then
+			inst.Volume = 0
+		end
+	end
+	for _, ch in root:GetChildren() do
+		muteDefaultJumpSound(ch)
+	end
+
 	local tracks: AnimTracks = {
 		Idle = loadClipTrack(character, animator, "Idle", Enum.AnimationPriority.Core, true),
 		Walk = loadClipTrack(character, animator, "Walk", Enum.AnimationPriority.Movement, true),
@@ -621,6 +631,8 @@ local function setupCharacterAnims(player: Player, character: Model)
 	}
 	setLocoState(entry, "Idle", 0.08, 1)
 
+	table.insert(entry.conns, root.ChildAdded:Connect(muteDefaultJumpSound))
+
 	if player == LocalPlayer then
 		lastLocalActivityAt = os.clock()
 		localSitDirty = false
@@ -651,15 +663,19 @@ local function setupCharacterAnims(player: Player, character: Model)
 		if clipName == "Roll" then
 			entry.tracks.Roll:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DashLeft" then
 			entry.tracks.DashLeft:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DashRight" then
 			entry.tracks.DashRight:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayRollDash(character, root, root.AssemblyLinearVelocity, false)
+			SfxController.Play("DashWhoosh", root.Position, { isLocal = false })
 		elseif clipName == "DoubleJump" then
 			entry.tracks.DoubleJump:Play(0.05, 1, 1.0)
 			PilgrammedVFX.PlayDoubleJump(character, root, false)
+			SfxController.Play("DoubleJump", root.Position, { isLocal = false })
 		end
 	end))
 
@@ -960,6 +976,7 @@ local function performGroundRoll(hum: Humanoid, root: BasePart)
 		char:SetAttribute("LocalRolling", true)
 		PilgrammedVFX.PlayRollDash(char, root, moveDir, true)
 	end
+	SfxController.Play("DashWhoosh", nil, { isLocal = true })
 	movementEvent:FireServer("RollDash", clipName)
 
 	task.delay(MovementConfig.DashDuration, function()
@@ -1033,6 +1050,7 @@ local function performAirDive(hum: Humanoid, root: BasePart)
 		char:SetAttribute("LocalDiving", true)
 		PilgrammedVFX.StartDive(char, root, moveDir, true)
 	end
+	SfxController.Play("DiveWhoosh", nil, { isLocal = true })
 	movementEvent:FireServer("Dive")
 end
 
@@ -1084,6 +1102,7 @@ local function performDoubleJump(hum: Humanoid, root: BasePart)
 	if char then
 		PilgrammedVFX.PlayDoubleJump(char, root, true)
 	end
+	SfxController.Play("DoubleJump", nil, { isLocal = true })
 	movementEvent:FireServer("DoubleJump")
 end
 
@@ -1235,6 +1254,9 @@ RunService:BindToRenderStep("PilgrammedMoveController", Enum.RenderPriority.Inpu
 	if not (char and hum and root) or moveState == "Locked" then
 		return
 	end
+
+	-- Keep WalkSpeed continuously synchronized with active state (Sprint / Block / Swing Slowdown / Stun / Normal)
+	applySpeed(hum)
 
 	if moveState == "RollDash" or moveState == "Dive" then
 		hum:Move(moveDir, false)

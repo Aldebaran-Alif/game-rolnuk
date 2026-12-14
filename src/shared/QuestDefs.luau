@@ -14,6 +14,7 @@ export type QuestDef = {
 	repeatable: boolean,
 	cooldownSec: number,
 	prereqQuestId: string?,
+	rewardWeaponChoices: { string }?,
 	shortObjective: string, -- <= 8 words for young player accessibility
 }
 
@@ -34,6 +35,7 @@ QuestDefs.Defs = {
 		repeatable = false,
 		cooldownSec = 0,
 		prereqQuestId = nil,
+		rewardWeaponChoices = { "MagicBranch", "IronSword", "Handwraps" },
 		shortObjective = "Defeat Thieves in Bandit Meadows",
 	},
 	meadow_bounty = {
