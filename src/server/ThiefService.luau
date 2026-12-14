@@ -35,11 +35,16 @@ local FALLBACK_MYSTERIOUS_TEX = "rbxassetid://72023926629761"
 
 local ThiefService = {}
 
-type EnemyState = "Idle" | "Burrowed" | "Emerging" | "Burrowing" | "Alert" | "Chase" | "Attack" | "Backstep" | "Recover" | "Hitstun" | "Staggered" | "Return" | "Dead"
+type EnemyState = "Idle" | "Burrowed" | "AmbushWarn" | "Emerging" | "Burrowing" | "Alert" | "Chase" | "Attack" | "Backstep" | "Recover" | "Hitstun" | "Staggered" | "Return" | "Dead"
 
 local MOSSBUD_AMBUSH_RANGE = 16.5
 local MOSSBUD_EMERGE_DURATION = 0.50
 local MOSSBUD_BURROW_DURATION = 0.42
+local LIVING_ROCK_AMBUSH_RANGE = 17.5
+local LIVING_ROCK_WARN_DURATION = 0.54
+local LIVING_ROCK_EMERGE_DURATION = 0.54
+local LIVING_ROCK_DROP_TIME = 0.28
+local LIVING_ROCK_RETURN_DURATION = 0.56
 
 local BACKSTEP_TELEGRAPH = 0.13
 local BACKSTEP_DURATION = 0.36 -- matches player MovementConfig.DashDuration (0.36s)
@@ -64,6 +69,11 @@ type ThiefAgent = {
 	root: BasePart,
 	homePos: Vector3,
 	homeYaw: number,
+	caveSpawn: EnemyConfig.CaveSpawnSpec?,
+	ambushMode: ("Floor" | "Ceiling")?,
+	ceilingPos: Vector3?,
+	ambushSlammed: boolean,
+	wanderRadius: number,
 	state: EnemyState,
 	stateEnteredAt: number,
 	target: Player?,
@@ -499,8 +509,7 @@ local function buildThiefModel(
 	return model, hum, hrp
 end
 
--- Build a Prairie Mossbud from the user's Pebble model in ReplicatedStorage["ModelEnemies/NPC"].Pebble
--- (with defensive FlowerWeld + invisible Head attachment for nameplate/stagger stars + procedural fallback).
+-- Procedural fallback Mossbud/Pebble model if template is missing in ReplicatedStorage
 local function buildFallbackMossbudModel(): Model
 	local model = Instance.new("Model")
 	local mossCol = Color3.fromRGB(108, 134, 86)
@@ -543,6 +552,267 @@ local function buildFallbackMossbudModel(): Model
 	return model
 end
 
+-- Build a Passive/Neutral Cave Pebble cloned from ReplicatedStorage["ModelEnemies/NPC"].Pebble:
+-- removes head Flower completely & blends stone body colors/materials with Bandit Mine walls!
+local function buildPebbleModel(
+	def: EnemyConfig.EnemyDef,
+	spawnPos: Vector3,
+	yawDeg: number
+): (Model, Humanoid, BasePart)
+	local modelFolder = ReplicatedStorage:FindFirstChild("ModelEnemies/NPC")
+	local template = if modelFolder then modelFolder:FindFirstChild("Pebble") else nil
+	local model: Model
+	if template and template:IsA("Model") then
+		model = template:Clone()
+	else
+		model = buildFallbackMossbudModel()
+	end
+	model.Name = def.displayName
+
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BaseScript") then
+			desc:Destroy()
+		end
+	end
+
+	-- Remove the red Flower so Cave Pebble looks purely like a smooth cave rock creature!
+	local flowerInst = model:FindFirstChild("Flower", true)
+	if flowerInst then
+		flowerInst:Destroy()
+	end
+
+	local hrpInst = model:FindFirstChild("HumanoidRootPart")
+	local bodyInst = model:FindFirstChild("Body")
+	local humInst = model:FindFirstChildOfClass("Humanoid")
+	if not (hrpInst and hrpInst:IsA("BasePart") and bodyInst and bodyInst:IsA("BasePart") and humInst) then
+		model:Destroy()
+		model = buildFallbackMossbudModel()
+		local f2 = model:FindFirstChild("Flower", true)
+		if f2 then
+			f2:Destroy()
+		end
+		model.Name = def.displayName
+		hrpInst = model:FindFirstChild("HumanoidRootPart")
+		bodyInst = model:FindFirstChild("Body")
+		humInst = model:FindFirstChildOfClass("Humanoid")
+	end
+
+	local hrp = hrpInst :: BasePart
+	local body = bodyInst :: BasePart
+	local hum = humInst :: Humanoid
+
+	-- Blend rock body & legs naturally with Bandit Mine stone walls (warm grey-brown cave rock & slate!)
+	local caveRockCol = Color3.fromRGB(84, 78, 72)
+	local caveSlateCol = Color3.fromRGB(64, 59, 54)
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+			if desc == hrp then
+				desc.Transparency = 1
+				desc.CanCollide = true
+			else
+				desc.CanCollide = false
+				desc.Massless = true
+				local nm = desc.Name
+				if nm == "Body" then
+					desc.Color = caveRockCol
+					desc.Material = Enum.Material.Rock
+				elseif nm == "Rock1" or nm == "Rock2" then
+					desc.Color = caveSlateCol
+					desc.Material = Enum.Material.Slate
+				elseif nm == "LeftLeg" or nm == "RightLeg" then
+					desc.Color = caveSlateCol
+					desc.Material = Enum.Material.Slate
+				end
+			end
+		end
+	end
+
+	model.PrimaryPart = hrp
+	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	model:PivotTo(baseCF)
+
+	-- Invisible massless Head welded above Body for overhead nameplate & stagger stars
+	local headInst = model:FindFirstChild("Head")
+	if not (headInst and headInst:IsA("BasePart")) then
+		local head = makePart("Head", Vector3.new(1.2, 0.8, 1.2), caveRockCol, Enum.Material.SmoothPlastic, false)
+		head.Transparency = 1
+		head.CanQuery = false
+		head.CanTouch = false
+		head.Massless = true
+		head.Parent = model
+		weldParts(body, head, CFrame.new(0, 1.85, 0))
+	end
+
+	hum.HipHeight = 0
+	hum.MaxHealth = def.maxHealth
+	hum.Health = def.maxHealth
+	hum.WalkSpeed = def.walkSpeed
+	hum.AutoRotate = true
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model:SetAttribute("EnemyId", def.id)
+	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemyDefense", def.defense)
+	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyDisplayName", def.displayName)
+	model:SetAttribute("EnemyNeutral", true)
+	model:SetAttribute("EnemyState", "Idle")
+	model:SetAttribute("EnemyAnim", "Pebble_Idle")
+	model:SetAttribute("EnemyAnimSpeed", 1)
+	model:SetAttribute("EnemyAnimLoop", true)
+	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
+	model:SetAttribute("EnemyTelegraph", "")
+	model:SetAttribute("EnemyTelegraphT", 0)
+
+	model.Parent = getEnemiesFolder()
+	pcall(function()
+		hrp:SetNetworkOwner(nil)
+	end)
+
+	return model, hum, hrp
+end
+
+-- Build a Faceless Ambush Stone Golem (Living Rock): larger than R6 player (~7.6 studs tall),
+-- matching Bandit Mine cave rock/slate tones with protruding metallic Copper or Iron Ore crystals!
+local function buildLivingRockModel(
+	def: EnemyConfig.EnemyDef,
+	spawnPos: Vector3,
+	yawDeg: number,
+	ambushMode: "Floor" | "Ceiling",
+	ceilingY: number?,
+	oreKind: "Copper" | "Iron"
+): (Model, Humanoid, BasePart, Vector3?)
+	local model = Instance.new("Model")
+	model.Name = def.displayName
+
+	local stoneMain = Color3.fromRGB(72, 66, 60)
+	local stoneDark = Color3.fromRGB(56, 51, 47)
+	local stoneRim = Color3.fromRGB(88, 80, 72)
+	local oreCol = if oreKind == "Iron" then Color3.fromRGB(204, 214, 226) else Color3.fromRGB(218, 128, 66)
+	local oreRefl = if oreKind == "Iron" then 0.28 else 0.18
+
+	local function makeStonePart(name: string, size: Vector3, col: Color3, mat: Enum.Material, refl: number?): Part
+		local p = makePart(name, size, col, mat, false)
+		p.Massless = true
+		p.Reflectance = refl or 0
+		p.Parent = model
+		return p
+	end
+
+	-- Root collider sized for hulking golem (4.2 x 5.4 x 3.4, HipHeight 1.1 -> center = groundY + 3.8!)
+	local hrp = makePart("HumanoidRootPart", Vector3.new(4.2, 5.4, 3.4), stoneMain, Enum.Material.SmoothPlastic, false)
+	hrp.Transparency = 1
+	hrp.Parent = model
+
+	local torso = makeStonePart("Torso", Vector3.new(4.4, 3.6, 2.8), stoneMain, Enum.Material.Rock)
+	-- Faceless monolithic head stone (zero eyes or mouth — pure weathered cavern crag!)
+	local head = makeStonePart("Head", Vector3.new(2.2, 1.75, 2.0), stoneDark, Enum.Material.Slate)
+	local leftArm = makeStonePart("LeftArm", Vector3.new(1.7, 4.3, 1.7), stoneMain, Enum.Material.Rock)
+	local rightArm = makeStonePart("RightArm", Vector3.new(1.7, 4.3, 1.7), stoneMain, Enum.Material.Rock)
+	local leftLeg = makeStonePart("LeftLeg", Vector3.new(1.75, 2.8, 1.85), stoneDark, Enum.Material.Slate)
+	local rightLeg = makeStonePart("RightLeg", Vector3.new(1.75, 2.8, 1.85), stoneDark, Enum.Material.Slate)
+
+	local ceilPos: Vector3? = nil
+	local startPos = spawnPos
+	if ambushMode == "Ceiling" and ceilingY then
+		ceilPos = Vector3.new(spawnPos.X, ceilingY - 2.6, spawnPos.Z)
+		startPos = ceilPos
+	end
+	local baseCF = CFrame.new(startPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+
+	hrp.CFrame = baseCF
+	torso.CFrame = baseCF * CFrame.new(0, 0.7, 0)
+	head.CFrame = torso.CFrame * CFrame.new(0, 2.25, -0.15)
+	leftArm.CFrame = torso.CFrame * CFrame.new(-3.05, -0.4, 0)
+	rightArm.CFrame = torso.CFrame * CFrame.new(3.05, -0.4, 0)
+	leftLeg.CFrame = torso.CFrame * CFrame.new(-1.25, -3.15, 0)
+	rightLeg.CFrame = torso.CFrame * CFrame.new(1.25, -3.15, 0)
+
+	-- Articulated Motor6D joints for smooth procedural 60 FPS Golem animations
+	createMotor("BodyMotor", hrp, torso, CFrame.new(0, 0.7, 0), CFrame.identity)
+	createMotor("HeadMotor", torso, head, CFrame.new(0, 2.25, -0.15), CFrame.identity)
+	createMotor("LeftArmMotor", torso, leftArm, CFrame.new(-3.05, 1.15, 0), CFrame.new(0, 1.55, 0))
+	createMotor("RightArmMotor", torso, rightArm, CFrame.new(3.05, 1.15, 0), CFrame.new(0, 1.55, 0))
+	createMotor("LeftLegMotor", torso, leftLeg, CFrame.new(-1.25, -1.75, 0), CFrame.new(0, 1.4, 0))
+	createMotor("RightLegMotor", torso, rightLeg, CFrame.new(1.25, -1.75, 0), CFrame.new(0, 1.4, 0))
+
+	-- Layered rugged boulder armor plates & protruding metallic Copper/Iron ore crystals!
+	local chestRidge = makeStonePart("ChestRidge", Vector3.new(3.6, 2.0, 1.2), stoneRim, Enum.Material.Rock)
+	weldParts(torso, chestRidge, CFrame.new(0, 0.4, -1.25) * CFrame.Angles(0.08, 0, 0))
+	local backHump = makeStonePart("BackHump", Vector3.new(3.9, 2.8, 1.6), stoneDark, Enum.Material.Slate)
+	weldParts(torso, backHump, CFrame.new(0, 0.7, 1.35) * CFrame.Angles(-0.14, 0, 0))
+	local shoulderL = makeStonePart("ShoulderCapL", Vector3.new(2.2, 1.7, 2.3), stoneRim, Enum.Material.Rock)
+	weldParts(leftArm, shoulderL, CFrame.new(-0.15, 1.5, 0) * CFrame.Angles(0, 0, 0.16))
+	local shoulderR = makeStonePart("ShoulderCapR", Vector3.new(2.2, 1.7, 2.3), stoneRim, Enum.Material.Rock)
+	weldParts(rightArm, shoulderR, CFrame.new(0.15, 1.5, 0) * CFrame.Angles(0, 0, -0.16))
+	local fistL = makeStonePart("FistL", Vector3.new(2.15, 1.9, 2.1), stoneDark, Enum.Material.Rock)
+	weldParts(leftArm, fistL, CFrame.new(0, -1.7, -0.1))
+	local fistR = makeStonePart("FistR", Vector3.new(2.15, 1.9, 2.1), stoneDark, Enum.Material.Rock)
+	weldParts(rightArm, fistR, CFrame.new(0, -1.7, -0.1))
+	local browRidge = makeStonePart("HeadCrown", Vector3.new(1.8, 0.85, 1.65), stoneRim, Enum.Material.Rock)
+	weldParts(head, browRidge, CFrame.new(0.1, 0.85, 0.1) * CFrame.Angles(0.12, 0.25, -0.08))
+
+	-- Protruding metallic Ore Chunks (Copper or Iron!) embedded in shoulders, back, chest & fists
+	local oreSpecs = {
+		{ parent = leftArm, sz = Vector3.new(1.15, 1.35, 1.1), cf = CFrame.new(-0.95, 1.9, -0.2) * CFrame.Angles(0.25, 0.4, 0.48) },
+		{ parent = rightArm, sz = Vector3.new(1.25, 1.45, 1.15), cf = CFrame.new(0.98, 1.85, 0.25) * CFrame.Angles(-0.22, -0.3, -0.52) },
+		{ parent = torso, sz = Vector3.new(1.4, 1.2, 1.25), cf = CFrame.new(1.1, 0.8, -1.55) * CFrame.Angles(0.32, -0.45, 0.20) },
+		{ parent = torso, sz = Vector3.new(1.65, 1.55, 1.4), cf = CFrame.new(-0.6, 1.55, 1.85) * CFrame.Angles(-0.35, 0.5, -0.25) },
+		{ parent = torso, sz = Vector3.new(1.3, 1.4, 1.25), cf = CFrame.new(1.25, 0.35, 1.75) * CFrame.Angles(0.28, -0.35, 0.42) },
+		{ parent = rightArm, sz = Vector3.new(0.95, 1.05, 0.95), cf = CFrame.new(0.85, -1.4, -0.45) * CFrame.Angles(0.2, 0.5, -0.3) },
+		{ parent = head, sz = Vector3.new(0.8, 0.95, 0.8), cf = CFrame.new(-0.7, 0.9, 0.25) * CFrame.Angles(-0.2, 0.4, 0.38) },
+	}
+	for idx, ospec in oreSpecs do
+		local oreChunk = makeStonePart("OreCrystal_" .. tostring(idx), ospec.sz, oreCol, Enum.Material.Metal, oreRefl)
+		weldParts(ospec.parent, oreChunk, ospec.cf)
+	end
+
+	-- Start disguised (anchored on floor or ceiling!)
+	hrp.Anchored = true
+	hrp.CanCollide = false
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.HipHeight = 1.1
+	hum.MaxHealth = def.maxHealth
+	hum.Health = def.maxHealth
+	hum.WalkSpeed = 0
+	hum.AutoRotate = false
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	hum.Parent = model
+
+	model.PrimaryPart = hrp
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model:SetAttribute("EnemyId", def.id)
+	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemyDefense", def.defense)
+	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyStaggerImmune", true)
+	model:SetAttribute("AmbushMode", ambushMode)
+	model:SetAttribute("OreKind", oreKind)
+	model:SetAttribute("EnemyDisplayName", def.displayName)
+	model:SetAttribute("EnemyState", "Burrowed")
+	model:SetAttribute("EnemyAnim", if ambushMode == "Ceiling" then "LivingRock_DisguisedCeiling" else "LivingRock_DisguisedFloor")
+	model:SetAttribute("EnemyAnimSpeed", 1)
+	model:SetAttribute("EnemyAnimLoop", true)
+	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
+	model:SetAttribute("EnemyTelegraph", "")
+	model:SetAttribute("EnemyTelegraphT", 0)
+
+	model.Parent = getEnemiesFolder()
+	pcall(function()
+		hrp:SetNetworkOwner(nil)
+	end)
+
+	return model, hum, hrp, ceilPos
+end
+
+-- Build a Prairie Mossbud from the user's Pebble model in ReplicatedStorage["ModelEnemies/NPC"].Pebble
+-- (with defensive FlowerWeld + invisible Head attachment for nameplate/stagger stars + procedural fallback).
 local function buildMossbudModel(
 	def: EnemyConfig.EnemyDef,
 	spawnPos: Vector3,
@@ -667,6 +937,308 @@ local function buildMossbudModel(
 	return model, hum, hrp
 end
 
+-- Procedural fallback Mossbud/Pebble model if template is missing in ReplicatedStorage
+local function buildFallbackMossbudModel(): Model
+	local model = Instance.new("Model")
+	local mossCol = Color3.fromRGB(108, 134, 86)
+	local rockCol = Color3.fromRGB(134, 134, 128)
+	local flowerCol = Color3.fromRGB(190, 104, 98)
+
+	local hrp = makePart("HumanoidRootPart", Vector3.new(3, 4, 3), rockCol, Enum.Material.SmoothPlastic, true)
+	hrp.Transparency = 1
+	hrp.Parent = model
+
+	local body = makePart("Body", Vector3.new(3, 3, 3), rockCol, Enum.Material.Slate, false)
+	body.Massless = true
+	body.Parent = model
+
+	local leftLeg = makePart("LeftLeg", Vector3.new(1, 1, 1), mossCol, Enum.Material.Grass, false)
+	leftLeg.Massless = true
+	leftLeg.Parent = model
+	local rightLeg = makePart("RightLeg", Vector3.new(1, 1, 1), mossCol, Enum.Material.Grass, false)
+	rightLeg.Massless = true
+	rightLeg.Parent = model
+
+	local flower = makePart("Flower", Vector3.new(2.7, 0.42, 2.8), flowerCol, Enum.Material.Grass, false)
+	flower.Massless = true
+	flower.Parent = model
+
+	hrp.CFrame = CFrame.identity
+	body.CFrame = CFrame.new(0, 0.5, 0)
+	leftLeg.CFrame = CFrame.new(1, -1.5, 0)
+	rightLeg.CFrame = CFrame.new(-1, -1.5, 0)
+	createMotor("Body", hrp, body, CFrame.new(0, 0.5, 0), CFrame.identity)
+	createMotor("LeftLeg", body, leftLeg, CFrame.new(1, -1.5, 0), CFrame.new(0, 0.5, 0))
+	createMotor("RightLeg", body, rightLeg, CFrame.new(-1, -1.5, 0), CFrame.new(0, 0.5, 0))
+	weldParts(body, flower, CFrame.new(0, 1.9, 0))
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.HipHeight = 0
+	hum.Parent = model
+	model.PrimaryPart = hrp
+	return model
+end
+
+-- Build a Passive/Neutral Cave Pebble cloned from ReplicatedStorage["ModelEnemies/NPC"].Pebble:
+-- removes head Flower completely & blends stone body colors/materials with Bandit Mine walls!
+local function buildPebbleModel(
+	def: EnemyConfig.EnemyDef,
+	spawnPos: Vector3,
+	yawDeg: number
+): (Model, Humanoid, BasePart)
+	local modelFolder = ReplicatedStorage:FindFirstChild("ModelEnemies/NPC")
+	local template = if modelFolder then modelFolder:FindFirstChild("Pebble") else nil
+	local model: Model
+	if template and template:IsA("Model") then
+		model = template:Clone()
+	else
+		model = buildFallbackMossbudModel()
+	end
+	model.Name = def.displayName
+
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BaseScript") then
+			desc:Destroy()
+		end
+	end
+
+	-- Remove the red Flower so Cave Pebble looks purely like a smooth cave rock creature!
+	local flowerInst = model:FindFirstChild("Flower", true)
+	if flowerInst then
+		flowerInst:Destroy()
+	end
+
+	local hrpInst = model:FindFirstChild("HumanoidRootPart")
+	local bodyInst = model:FindFirstChild("Body")
+	local humInst = model:FindFirstChildOfClass("Humanoid")
+	if not (hrpInst and hrpInst:IsA("BasePart") and bodyInst and bodyInst:IsA("BasePart") and humInst) then
+		model:Destroy()
+		model = buildFallbackMossbudModel()
+		local f2 = model:FindFirstChild("Flower", true)
+		if f2 then
+			f2:Destroy()
+		end
+		model.Name = def.displayName
+		hrpInst = model:FindFirstChild("HumanoidRootPart")
+		bodyInst = model:FindFirstChild("Body")
+		humInst = model:FindFirstChildOfClass("Humanoid")
+	end
+
+	local hrp = hrpInst :: BasePart
+	local body = bodyInst :: BasePart
+	local hum = humInst :: Humanoid
+
+	-- Blend rock body & legs naturally with Bandit Mine stone walls (warm grey-brown cave rock & slate!)
+	local caveRockCol = Color3.fromRGB(84, 78, 72)
+	local caveSlateCol = Color3.fromRGB(64, 59, 54)
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+			if desc == hrp then
+				desc.Transparency = 1
+				desc.CanCollide = true
+			else
+				desc.CanCollide = false
+				desc.Massless = true
+				local nm = desc.Name
+				if nm == "Body" then
+					desc.Color = caveRockCol
+					desc.Material = Enum.Material.Rock
+				elseif nm == "Rock1" or nm == "Rock2" then
+					desc.Color = caveSlateCol
+					desc.Material = Enum.Material.Slate
+				elseif nm == "LeftLeg" or nm == "RightLeg" then
+					desc.Color = caveSlateCol
+					desc.Material = Enum.Material.Slate
+				end
+			end
+		end
+	end
+
+	model.PrimaryPart = hrp
+	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	model:PivotTo(baseCF)
+
+	-- Invisible massless Head welded above Body for overhead nameplate & stagger stars
+	local headInst = model:FindFirstChild("Head")
+	if not (headInst and headInst:IsA("BasePart")) then
+		local head = makePart("Head", Vector3.new(1.2, 0.8, 1.2), caveRockCol, Enum.Material.SmoothPlastic, false)
+		head.Transparency = 1
+		head.CanQuery = false
+		head.CanTouch = false
+		head.Massless = true
+		head.Parent = model
+		weldParts(body, head, CFrame.new(0, 1.85, 0))
+	end
+
+	hum.HipHeight = 0
+	hum.MaxHealth = def.maxHealth
+	hum.Health = def.maxHealth
+	hum.WalkSpeed = def.walkSpeed
+	hum.AutoRotate = true
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model:SetAttribute("EnemyId", def.id)
+	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemyDefense", def.defense)
+	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyDisplayName", def.displayName)
+	model:SetAttribute("EnemyNeutral", true)
+	model:SetAttribute("EnemyState", "Idle")
+	model:SetAttribute("EnemyAnim", "Pebble_Idle")
+	model:SetAttribute("EnemyAnimSpeed", 1)
+	model:SetAttribute("EnemyAnimLoop", true)
+	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
+	model:SetAttribute("EnemyTelegraph", "")
+	model:SetAttribute("EnemyTelegraphT", 0)
+
+	model.Parent = getEnemiesFolder()
+	pcall(function()
+		hrp:SetNetworkOwner(nil)
+	end)
+
+	return model, hum, hrp
+end
+
+-- Build a Faceless Ambush Stone Golem (Living Rock): larger than R6 player (~7.6 studs tall),
+-- matching Bandit Mine cave rock/slate tones with protruding metallic Copper or Iron Ore crystals!
+local function buildLivingRockModel(
+	def: EnemyConfig.EnemyDef,
+	spawnPos: Vector3,
+	yawDeg: number,
+	ambushMode: "Floor" | "Ceiling",
+	ceilingY: number?,
+	oreKind: "Copper" | "Iron"
+): (Model, Humanoid, BasePart, Vector3?)
+	local model = Instance.new("Model")
+	model.Name = def.displayName
+
+	local stoneMain = Color3.fromRGB(72, 66, 60)
+	local stoneDark = Color3.fromRGB(56, 51, 47)
+	local stoneRim = Color3.fromRGB(88, 80, 72)
+	local oreCol = if oreKind == "Iron" then Color3.fromRGB(204, 214, 226) else Color3.fromRGB(218, 128, 66)
+	local oreRefl = if oreKind == "Iron" then 0.28 else 0.18
+
+	local function makeStonePart(name: string, size: Vector3, col: Color3, mat: Enum.Material, refl: number?): Part
+		local p = makePart(name, size, col, mat, false)
+		p.Massless = true
+		p.Reflectance = refl or 0
+		p.Parent = model
+		return p
+	end
+
+	-- Root collider sized for hulking golem (4.2 x 5.4 x 3.4, HipHeight 1.1 -> center = groundY + 3.8!)
+	local hrp = makePart("HumanoidRootPart", Vector3.new(4.2, 5.4, 3.4), stoneMain, Enum.Material.SmoothPlastic, false)
+	hrp.Transparency = 1
+	hrp.Parent = model
+
+	local torso = makeStonePart("Torso", Vector3.new(4.4, 3.6, 2.8), stoneMain, Enum.Material.Rock)
+	-- Faceless monolithic head stone (zero eyes or mouth — pure weathered cavern crag!)
+	local head = makeStonePart("Head", Vector3.new(2.2, 1.75, 2.0), stoneDark, Enum.Material.Slate)
+	local leftArm = makeStonePart("LeftArm", Vector3.new(1.7, 4.3, 1.7), stoneMain, Enum.Material.Rock)
+	local rightArm = makeStonePart("RightArm", Vector3.new(1.7, 4.3, 1.7), stoneMain, Enum.Material.Rock)
+	local leftLeg = makeStonePart("LeftLeg", Vector3.new(1.75, 2.8, 1.85), stoneDark, Enum.Material.Slate)
+	local rightLeg = makeStonePart("RightLeg", Vector3.new(1.75, 2.8, 1.85), stoneDark, Enum.Material.Slate)
+
+	local ceilPos: Vector3? = nil
+	local startPos = spawnPos
+	if ambushMode == "Ceiling" and ceilingY then
+		ceilPos = Vector3.new(spawnPos.X, ceilingY - 2.6, spawnPos.Z)
+		startPos = ceilPos
+	end
+	local baseCF = CFrame.new(startPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+
+	hrp.CFrame = baseCF
+	torso.CFrame = baseCF * CFrame.new(0, 0.7, 0)
+	head.CFrame = torso.CFrame * CFrame.new(0, 2.25, -0.15)
+	leftArm.CFrame = torso.CFrame * CFrame.new(-3.05, -0.4, 0)
+	rightArm.CFrame = torso.CFrame * CFrame.new(3.05, -0.4, 0)
+	leftLeg.CFrame = torso.CFrame * CFrame.new(-1.25, -3.15, 0)
+	rightLeg.CFrame = torso.CFrame * CFrame.new(1.25, -3.15, 0)
+
+	-- Articulated Motor6D joints for smooth procedural 60 FPS Golem animations
+	createMotor("BodyMotor", hrp, torso, CFrame.new(0, 0.7, 0), CFrame.identity)
+	createMotor("HeadMotor", torso, head, CFrame.new(0, 2.25, -0.15), CFrame.identity)
+	createMotor("LeftArmMotor", torso, leftArm, CFrame.new(-3.05, 1.15, 0), CFrame.new(0, 1.55, 0))
+	createMotor("RightArmMotor", torso, rightArm, CFrame.new(3.05, 1.15, 0), CFrame.new(0, 1.55, 0))
+	createMotor("LeftLegMotor", torso, leftLeg, CFrame.new(-1.25, -1.75, 0), CFrame.new(0, 1.4, 0))
+	createMotor("RightLegMotor", torso, rightLeg, CFrame.new(1.25, -1.75, 0), CFrame.new(0, 1.4, 0))
+
+	-- Layered rugged boulder armor plates & protruding metallic Copper/Iron ore crystals!
+	local chestRidge = makeStonePart("ChestRidge", Vector3.new(3.6, 2.0, 1.2), stoneRim, Enum.Material.Rock)
+	weldParts(torso, chestRidge, CFrame.new(0, 0.4, -1.25) * CFrame.Angles(0.08, 0, 0))
+	local backHump = makeStonePart("BackHump", Vector3.new(3.9, 2.8, 1.6), stoneDark, Enum.Material.Slate)
+	weldParts(torso, backHump, CFrame.new(0, 0.7, 1.35) * CFrame.Angles(-0.14, 0, 0))
+	local shoulderL = makeStonePart("ShoulderCapL", Vector3.new(2.2, 1.7, 2.3), stoneRim, Enum.Material.Rock)
+	weldParts(leftArm, shoulderL, CFrame.new(-0.15, 1.5, 0) * CFrame.Angles(0, 0, 0.16))
+	local shoulderR = makeStonePart("ShoulderCapR", Vector3.new(2.2, 1.7, 2.3), stoneRim, Enum.Material.Rock)
+	weldParts(rightArm, shoulderR, CFrame.new(0.15, 1.5, 0) * CFrame.Angles(0, 0, -0.16))
+	local fistL = makeStonePart("FistL", Vector3.new(2.15, 1.9, 2.1), stoneDark, Enum.Material.Rock)
+	weldParts(leftArm, fistL, CFrame.new(0, -1.7, -0.1))
+	local fistR = makeStonePart("FistR", Vector3.new(2.15, 1.9, 2.1), stoneDark, Enum.Material.Rock)
+	weldParts(rightArm, fistR, CFrame.new(0, -1.7, -0.1))
+	local browRidge = makeStonePart("HeadCrown", Vector3.new(1.8, 0.85, 1.65), stoneRim, Enum.Material.Rock)
+	weldParts(head, browRidge, CFrame.new(0.1, 0.85, 0.1) * CFrame.Angles(0.12, 0.25, -0.08))
+
+	-- Protruding metallic Ore Chunks (Copper or Iron!) embedded in shoulders, back, chest & fists
+	local oreSpecs = {
+		{ parent = leftArm, sz = Vector3.new(1.15, 1.35, 1.1), cf = CFrame.new(-0.95, 1.9, -0.2) * CFrame.Angles(0.25, 0.4, 0.48) },
+		{ parent = rightArm, sz = Vector3.new(1.25, 1.45, 1.15), cf = CFrame.new(0.98, 1.85, 0.25) * CFrame.Angles(-0.22, -0.3, -0.52) },
+		{ parent = torso, sz = Vector3.new(1.4, 1.2, 1.25), cf = CFrame.new(1.1, 0.8, -1.55) * CFrame.Angles(0.32, -0.45, 0.20) },
+		{ parent = torso, sz = Vector3.new(1.65, 1.55, 1.4), cf = CFrame.new(-0.6, 1.55, 1.85) * CFrame.Angles(-0.35, 0.5, -0.25) },
+		{ parent = torso, sz = Vector3.new(1.3, 1.4, 1.25), cf = CFrame.new(1.25, 0.35, 1.75) * CFrame.Angles(0.28, -0.35, 0.42) },
+		{ parent = rightArm, sz = Vector3.new(0.95, 1.05, 0.95), cf = CFrame.new(0.85, -1.4, -0.45) * CFrame.Angles(0.2, 0.5, -0.3) },
+		{ parent = head, sz = Vector3.new(0.8, 0.95, 0.8), cf = CFrame.new(-0.7, 0.9, 0.25) * CFrame.Angles(-0.2, 0.4, 0.38) },
+	}
+	for idx, ospec in oreSpecs do
+		local oreChunk = makeStonePart("OreCrystal_" .. tostring(idx), ospec.sz, oreCol, Enum.Material.Metal, oreRefl)
+		weldParts(ospec.parent, oreChunk, ospec.cf)
+	end
+
+	-- Start disguised (anchored on floor or ceiling!)
+	hrp.Anchored = true
+	hrp.CanCollide = false
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.HipHeight = 1.1
+	hum.MaxHealth = def.maxHealth
+	hum.Health = def.maxHealth
+	hum.WalkSpeed = 0
+	hum.AutoRotate = false
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	hum.Parent = model
+
+	model.PrimaryPart = hrp
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model:SetAttribute("EnemyId", def.id)
+	model:SetAttribute("EnemyArchetype", def.archetype)
+	model:SetAttribute("EnemyDefense", def.defense)
+	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyStaggerImmune", true)
+	model:SetAttribute("AmbushMode", ambushMode)
+	model:SetAttribute("OreKind", oreKind)
+	model:SetAttribute("EnemyDisplayName", def.displayName)
+	model:SetAttribute("EnemyState", "Burrowed")
+	model:SetAttribute("EnemyAnim", if ambushMode == "Ceiling" then "LivingRock_DisguisedCeiling" else "LivingRock_DisguisedFloor")
+	model:SetAttribute("EnemyAnimSpeed", 1)
+	model:SetAttribute("EnemyAnimLoop", true)
+	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
+	model:SetAttribute("EnemyTelegraph", "")
+	model:SetAttribute("EnemyTelegraphT", 0)
+
+	model.Parent = getEnemiesFolder()
+	pcall(function()
+		hrp:SetNetworkOwner(nil)
+	end)
+
+	return model, hum, hrp, ceilPos
+end
+
 -- Write order per Enemy Animation State Protocol: Anim, Speed, Loop first, AnimT LAST!
 local function setEnemyAnim(model: Model, animName: string, speed: number, loop: boolean)
 	model:SetAttribute("EnemyAnim", animName)
@@ -740,16 +1312,27 @@ end
 local function findNearestTarget(agent: ThiefAgent): (Player?, number)
 	local bestPlayer: Player? = nil
 	local bestDist = math.huge
+	local refPos = if agent.def.archetype == "LivingRock" and agent.state == "Burrowed" then agent.homePos else agent.root.Position
 	for _, p in Players:GetPlayers() do
 		local char = p.Character
 		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 		if hum and hum.Health > 0 and hrp and hrp:IsA("BasePart") and not WorldZones.IsSafePosition(hrp.Position) then
-			local d = (hrp.Position - agent.root.Position).Magnitude
-			local fromHome = (hrp.Position - agent.homePos).Magnitude
-			if d <= agent.def.aggroRange and fromHome <= agent.def.leashRange and d < bestDist then
-				bestDist = d
-				bestPlayer = p
+			if agent.def.archetype == "LivingRock" and agent.state == "Burrowed" and agent.ambushMode == "Ceiling" and agent.ceilingPos then
+				-- Ceiling Living Rock ambushes when a player passes underneath its cavern ceiling perch!
+				local flatD = Vector3.new(hrp.Position.X - agent.homePos.X, 0, hrp.Position.Z - agent.homePos.Z).Magnitude
+				local validY = hrp.Position.Y >= (agent.homePos.Y - 6.0) and hrp.Position.Y <= (agent.ceilingPos.Y + 3.0)
+				if validY and flatD <= agent.def.aggroRange and flatD < bestDist then
+					bestDist = flatD
+					bestPlayer = p
+				end
+			else
+				local d = (hrp.Position - refPos).Magnitude
+				local fromHome = (hrp.Position - agent.homePos).Magnitude
+				if d <= agent.def.aggroRange and fromHome <= agent.def.leashRange and d < bestDist then
+					bestDist = d
+					bestPlayer = p
+				end
 			end
 		end
 	end
@@ -863,7 +1446,7 @@ local function findSafeDashDir(agent: ThiefAgent, baseVec: Vector3, dist: number
 end
 
 local function tryStartDash(agent: ThiefAgent, mode: "Backstep" | "Approach", refPos: Vector3, now: number): boolean
-	if agent.def.archetype == "Mossbud" then
+	if agent.def.archetype == "Mossbud" or agent.def.archetype == "Pebble" or agent.def.archetype == "LivingRock" then
 		return false
 	end
 	if agent.state == "Dead" or agent.state == "Staggered" or agent.state == "Hitstun" or agent.state == "Backstep" then
@@ -1043,7 +1626,7 @@ local function isClearOfObstacles(pos: Vector3): boolean
 end
 
 local function pickWeaponForEnemy(def: EnemyConfig.EnemyDef): WeaponCatalog.WeaponSpec?
-	if def.archetype == "Mossbud" then
+	if def.archetype == "Mossbud" or def.archetype == "Pebble" or def.archetype == "LivingRock" then
 		return nil
 	end
 	if def.weaponPool and #def.weaponPool > 0 then
@@ -1196,14 +1779,58 @@ local function startMossbudEmerge(agent: ThiefAgent, attacker: Player?, now: num
 	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + MOSSBUD_EMERGE_DURATION + 0.15)
 end
 
-local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: number)
+local function startLivingRockAmbush(agent: ThiefAgent, target: Player?, now: number)
+	if agent.state ~= "Burrowed" and agent.state ~= "Burrowing" then
+		return
+	end
+	agent.target = target
+	agent.ambushSlammed = false
+	local isCeiling = (agent.ambushMode == "Ceiling")
+	setEnemyState(agent, "AmbushWarn")
+	setEnemyAnim(agent.model, if isCeiling then "LivingRock_WarnCeiling" else "LivingRock_WarnFloor", 1, false)
+	local warnPos = if isCeiling and agent.ceilingPos then agent.ceilingPos else agent.homePos
+	combatFeedback:FireAllClients("RockAmbushWarn", agent.model, warnPos, if isCeiling then 1 else 0)
+	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + LIVING_ROCK_WARN_DURATION + LIVING_ROCK_EMERGE_DURATION + 0.25)
+end
+
+local function wakeBurrowedEnemy(agent: ThiefAgent, attacker: Player?, now: number)
+	if agent.def.archetype == "LivingRock" then
+		startLivingRockAmbush(agent, attacker, now)
+	else
+		startMossbudEmerge(agent, attacker, now)
+	end
+end
+
+local function spawnEnemy(
+	def: EnemyConfig.EnemyDef,
+	homePos: Vector3,
+	homeYaw: number,
+	caveSpawn: EnemyConfig.CaveSpawnSpec?
+)
 	local weaponSpec = pickWeaponForEnemy(def)
 	local model: Model, hum: Humanoid, root: BasePart
 	local resolvedHome = homePos
+	local ambushMode: ("Floor" | "Ceiling")? = nil
+	local ceilingPos: Vector3? = nil
 	if def.archetype == "Mossbud" then
 		local gy = PrairieTerrainBuilder.SampleWalkableGround(homePos.X, homePos.Z)
 		resolvedHome = Vector3.new(homePos.X, if gy then (gy + 2.0) else (homePos.Y - 1.0), homePos.Z)
 		model, hum, root = buildMossbudModel(def, resolvedHome, homeYaw)
+	elseif def.archetype == "Pebble" then
+		resolvedHome = Vector3.new(homePos.X, homePos.Y + 2.0, homePos.Z)
+		model, hum, root = buildPebbleModel(def, resolvedHome, homeYaw)
+	elseif def.archetype == "LivingRock" then
+		resolvedHome = Vector3.new(homePos.X, homePos.Y + 3.8, homePos.Z)
+		ambushMode = if caveSpawn and caveSpawn.ambushMode then caveSpawn.ambushMode else "Floor"
+		local oreKind: "Copper" | "Iron" = if caveSpawn and caveSpawn.oreKind then caveSpawn.oreKind else "Copper"
+		model, hum, root, ceilingPos = buildLivingRockModel(
+			def,
+			resolvedHome,
+			homeYaw,
+			ambushMode :: "Floor" | "Ceiling",
+			if caveSpawn then caveSpawn.ceilingY else nil,
+			oreKind
+		)
 	else
 		model, hum, root = buildThiefModel(def, weaponSpec :: WeaponCatalog.WeaponSpec, homePos, homeYaw)
 	end
@@ -1213,8 +1840,12 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		byId[atk.id] = scaleAttackByDef(atk, def, weaponSpec)
 	end
 
-	local animPrefix = if def.archetype == "Mossbud" then "Mossbud_" else "Thief_"
-	local initState: EnemyState = if def.archetype == "Mossbud" then "Burrowed" else "Idle"
+	local animPrefix = if def.archetype == "Mossbud"
+		then "Mossbud_"
+		elseif def.archetype == "Pebble" then "Pebble_"
+		elseif def.archetype == "LivingRock" then "LivingRock_"
+		else "Thief_"
+	local initState: EnemyState = if def.archetype == "Mossbud" or def.archetype == "LivingRock" then "Burrowed" else "Idle"
 	local agent: ThiefAgent = {
 		def = def,
 		weaponSpec = weaponSpec,
@@ -1224,6 +1855,11 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		root = root,
 		homePos = resolvedHome,
 		homeYaw = homeYaw,
+		caveSpawn = caveSpawn,
+		ambushMode = ambushMode,
+		ceilingPos = ceilingPos,
+		ambushSlammed = false,
+		wanderRadius = if caveSpawn and caveSpawn.wanderRadius > 0 then caveSpawn.wanderRadius else 10,
 		state = initState,
 		stateEnteredAt = os.clock(),
 		target = nil,
@@ -1290,9 +1926,13 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 			if model.Parent then
 				model:Destroy()
 			end
-			local minX = if def.archetype == "ArmoredThief" then 118 elseif def.archetype == "Mossbud" then 96 else nil
-			local newPos, newYaw = pickRandomMeadowPosition(minX)
-			spawnEnemy(def, newPos, newYaw)
+			if caveSpawn then
+				spawnEnemy(def, caveSpawn.position, caveSpawn.yawDeg, caveSpawn)
+			else
+				local minX = if def.archetype == "ArmoredThief" then 118 elseif def.archetype == "Mossbud" then 96 else nil
+				local newPos, newYaw = pickRandomMeadowPosition(minX)
+				spawnEnemy(def, newPos, newYaw, nil)
+			end
 		end)
 	end)
 
@@ -1409,6 +2049,104 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 		return
 	end
 
+	-- 60 FPS Smooth Living Rock Ambush Warn, Ceiling Drop Slam, and Return-to-Ceiling transitions!
+	if agent.def.archetype == "LivingRock" then
+		if agent.state == "AmbushWarn" then
+			if (now - agent.stateEnteredAt) >= LIVING_ROCK_WARN_DURATION then
+				agent.ambushSlammed = false
+				local isCeiling = (agent.ambushMode == "Ceiling")
+				setEnemyState(agent, "Emerging")
+				setEnemyAnim(agent.model, if isCeiling then "LivingRock_DropCeiling" else "LivingRock_EmergeFloor", 1, false)
+				if not isCeiling then
+					root.Anchored = false
+					root.CanCollide = true
+					root.AssemblyLinearVelocity = Vector3.zero
+					hum.WalkSpeed = agent.def.walkSpeed
+					hum.AutoRotate = true
+					if targetRoot then
+						faceFlat(root, targetRoot.Position - root.Position)
+					end
+					agent.ambushSlammed = true
+					combatFeedback:FireAllClients("RockAmbushSlam", agent.model, agent.homePos, 0)
+				end
+			end
+			return
+		elseif agent.state == "Emerging" then
+			local elapsed = now - agent.stateEnteredAt
+			local isCeiling = (agent.ambushMode == "Ceiling")
+			if isCeiling and agent.ceilingPos and not agent.ambushSlammed then
+				local u = math.clamp(elapsed / LIVING_ROCK_DROP_TIME, 0, 1)
+				local curPos = agent.ceilingPos:Lerp(agent.homePos, u * u)
+				local yawRad = math.rad(agent.homeYaw)
+				if targetRoot then
+					local flat = Vector3.new(targetRoot.Position.X - agent.homePos.X, 0, targetRoot.Position.Z - agent.homePos.Z)
+					if flat.Magnitude > 1e-4 then
+						root.CFrame = CFrame.lookAt(curPos, curPos + flat.Unit)
+					else
+						root.CFrame = CFrame.new(curPos) * CFrame.Angles(0, yawRad, 0)
+					end
+				else
+					root.CFrame = CFrame.new(curPos) * CFrame.Angles(0, yawRad, 0)
+				end
+				if u >= 1 then
+					agent.ambushSlammed = true
+					root.Anchored = false
+					root.CanCollide = true
+					root.AssemblyLinearVelocity = Vector3.zero
+					hum.WalkSpeed = agent.def.walkSpeed
+					hum.AutoRotate = true
+					combatFeedback:FireAllClients("RockAmbushSlam", agent.model, agent.homePos, 1)
+					-- Fair dodgeable/parryable ceiling crash AoE if player stayed directly beneath!
+					for _, p in Players:GetPlayers() do
+						local char = p.Character
+						local pHum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+						local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+						if char and pHum and pHum.Health > 0 and pHrp and pHrp:IsA("BasePart") then
+							local off = pHrp.Position - agent.homePos
+							local flatD = Vector3.new(off.X, 0, off.Z).Magnitude
+							if math.abs(off.Y) <= 6.5 and flatD <= 9.2 then
+								local kb = if flatD > 1e-4 then Vector3.new(off.X, 0, off.Z).Unit else Vector3.new(0, 0, 1)
+								DamageService.ApplyDamage(char, 18, agent.model, kb, 20, true)
+							end
+						end
+					end
+				end
+			end
+			if elapsed >= LIVING_ROCK_EMERGE_DURATION then
+				if agent.target and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
+					setEnemyState(agent, "Chase")
+					setEnemyAnim(agent.model, "LivingRock_Run", 1, true)
+				else
+					setEnemyState(agent, "Return")
+					setEnemyAnim(agent.model, "LivingRock_Run", 0.85, true)
+				end
+			end
+			return
+		elseif agent.state == "Burrowing" then
+			local elapsed = now - agent.stateEnteredAt
+			local isCeiling = (agent.ambushMode == "Ceiling")
+			if isCeiling and agent.ceilingPos then
+				root.Anchored = true
+				root.CanCollide = false
+				local u = math.clamp(elapsed / LIVING_ROCK_RETURN_DURATION, 0, 1)
+				local curPos = agent.homePos:Lerp(agent.ceilingPos, 1 - (1 - u) ^ 2)
+				root.CFrame = CFrame.new(curPos) * CFrame.Angles(0, math.rad(agent.homeYaw), 0)
+			end
+			if elapsed >= LIVING_ROCK_RETURN_DURATION then
+				root.AssemblyLinearVelocity = Vector3.zero
+				root.Anchored = true
+				root.CanCollide = false
+				hum.WalkSpeed = 0
+				hum.AutoRotate = false
+				local restPos = if isCeiling and agent.ceilingPos then agent.ceilingPos else agent.homePos
+				root.CFrame = CFrame.new(restPos) * CFrame.Angles(0, math.rad(agent.homeYaw), 0)
+				setEnemyState(agent, "Burrowed")
+				setEnemyAnim(agent.model, if isCeiling then "LivingRock_DisguisedCeiling" else "LivingRock_DisguisedFloor", 1, true)
+			end
+			return
+		end
+	end
+
 	-- Attack state runs smoothly on every Heartbeat tick for crisp hit timing
 	if agent.state == "Attack" and agent.activeAttack then
 		local atk = agent.activeAttack
@@ -1450,7 +2188,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 					local nextFlatPos = root.Position + agent.attackDir * stepDist
 					local floorAhead = workspace:Raycast(nextFlatPos + Vector3.new(0, 4.0, 0), Vector3.new(0, -10.5, 0), rayParams)
 					local cliffDrop = if floorAhead then math.abs(floorAhead.Position.Y - (root.Position.Y - 2.0)) > 4.2 else true
-					local outOfBounds = nextFlatPos.X < 58
+					local outOfBounds = ((not agent.def.isCaveEnemy) and nextFlatPos.X < 58)
 						or WorldZones.IsSafePosition(nextFlatPos)
 						or (nextFlatPos - agent.homePos).Magnitude > agent.def.leashRange + 6
 
@@ -1530,6 +2268,9 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 				agent.hitIndex = nextIdx
 				if nextIdx == 1 then
 					agent.model:SetAttribute("EnemyTelegraph", "")
+					if atk.id == "GolemOverheadSmash" then
+						combatFeedback:FireAllClients("GolemSlam", agent.model, root.Position, math.floor(atk.reach * 10 + 0.5))
+					end
 				end
 				local isFinalTick = (nextIdx == totalHits)
 				local tickDmg = if hitDamages and hitDamages[nextIdx] then hitDamages[nextIdx] else atk.damage
@@ -1636,8 +2377,9 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 
 	if agent.state == "Burrowed" then
 		local nearP, nearD = findNearestTarget(agent)
-		if nearP and nearD <= MOSSBUD_AMBUSH_RANGE then
-			startMossbudEmerge(agent, nearP, now)
+		local trigRange = if agent.def.archetype == "LivingRock" then LIVING_ROCK_AMBUSH_RANGE else MOSSBUD_AMBUSH_RANGE
+		if nearP and nearD <= trigRange then
+			wakeBurrowedEnemy(agent, nearP, now)
 		end
 		return
 	end
@@ -1674,7 +2416,8 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 
 	if agent.state == "Return" then
 		local flatHome = Vector3.new(root.Position.X - agent.homePos.X, 0, root.Position.Z - agent.homePos.Z).Magnitude
-		if flatHome <= 3.5 then
+		local arriveRad = if agent.def.archetype == "LivingRock" then 4.8 else 3.5
+		if flatHome <= arriveRad then
 			hum:MoveTo(root.Position)
 			hum.Health = hum.MaxHealth
 			table.clear(agent.contributors)
@@ -1685,6 +2428,13 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 				setEnemyState(agent, "Burrowing")
 				setEnemyAnim(agent.model, "Mossbud_Burrow", 1, false)
 				combatFeedback:FireAllClients("MossBurrow", agent.model, nil, 0)
+			elseif agent.def.archetype == "LivingRock" then
+				hum.WalkSpeed = 0
+				hum.AutoRotate = false
+				local isCeiling = (agent.ambushMode == "Ceiling")
+				setEnemyState(agent, "Burrowing")
+				setEnemyAnim(agent.model, if isCeiling then "LivingRock_ReturnCeiling" else "LivingRock_ReturnFloor", 1, false)
+				combatFeedback:FireAllClients("RockAmbushWarn", agent.model, agent.homePos, 0)
 			else
 				setEnemyState(agent, "Idle")
 				setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
@@ -1695,27 +2445,59 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 			agent.nextMoveCmdAt = now + 0.3
 			hum:MoveTo(agent.homePos)
 		end
-		-- Re-aggro if a player steps close while returning
-		local nearP, nearD = findNearestTarget(agent)
-		if nearP and nearD <= agent.def.aggroRange * 0.75 then
-			agent.target = nearP
-			setEnemyState(agent, "Chase")
-			setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
+		-- Re-aggro if a player steps close while returning (Neutral mobs stay peaceful once disengaged!)
+		if not agent.def.isNeutral then
+			local nearP, nearD = findNearestTarget(agent)
+			if nearP and nearD <= agent.def.aggroRange * 0.75 then
+				agent.target = nearP
+				setEnemyState(agent, "Chase")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
+			end
 		end
 		return
 	end
 
 	if agent.state == "Idle" then
-		if agent.def.archetype == "Mossbud" then
+		if agent.def.archetype == "Mossbud" or agent.def.archetype == "LivingRock" then
 			setEnemyState(agent, "Return")
 			setEnemyAnim(agent.model, agent.animPrefix .. "Run", 0.9, true)
 			return
 		end
-		local nearP = findNearestTarget(agent)
-		if nearP then
-			agent.target = nearP
-			setEnemyState(agent, "Alert")
-			setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1.15, true)
+		if not agent.def.isNeutral then
+			local nearP = findNearestTarget(agent)
+			if nearP then
+				agent.target = nearP
+				setEnemyState(agent, "Alert")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1.15, true)
+				return
+			end
+		end
+		-- Cave-safe wandering for Neutral Pebble vs Prairie hill wandering for Thieves
+		if agent.def.isCaveEnemy then
+			local flatSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
+			local wantAnim = if flatSpeed > 1.2 then (agent.animPrefix .. "Run") else (agent.animPrefix .. "Idle")
+			if agent.model:GetAttribute("EnemyAnim") ~= wantAnim then
+				setEnemyAnim(agent.model, wantAnim, if flatSpeed > 1.2 then 0.72 else 1.0, true)
+			end
+			if now >= agent.nextWanderAt then
+				agent.nextWanderAt = now + rng:NextNumber(3.0, 6.0)
+				local rayParams = buildEnvRaycastParams()
+				for _ = 1, 6 do
+					local ang = rng:NextNumber(0, math.pi * 2)
+					local dist = rng:NextNumber(3.5, agent.wanderRadius)
+					local candXZ = Vector3.new(agent.homePos.X + math.cos(ang) * dist, root.Position.Y, agent.homePos.Z + math.sin(ang) * dist)
+					local toCand = candXZ - root.Position
+					local flatMove = Vector3.new(toCand.X, 0, toCand.Z)
+					if flatMove.Magnitude > 1.0 then
+						local wallHit = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), flatMove.Unit * (flatMove.Magnitude + 1.8), rayParams)
+						local floorHit = workspace:Raycast(candXZ + Vector3.new(0, 3.0, 0), Vector3.new(0, -8.0, 0), rayParams)
+						if not wallHit and floorHit and math.abs(floorHit.Position.Y - (root.Position.Y - 2.0)) <= 2.4 then
+							hum:MoveTo(Vector3.new(candXZ.X, floorHit.Position.Y + 2.0, candXZ.Z))
+							break
+						end
+					end
+				end
+			end
 			return
 		end
 		-- Gentle random patrol across Great Prairie hills (elevation-aware, never walks into Safe Zone or water!)
@@ -1739,7 +2521,15 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 	-- Chase state
 	if agent.state == "Chase" then
 		local distFromHome = (root.Position - agent.homePos).Magnitude
-		if not targetRoot or distFromHome > agent.def.leashRange or WorldZones.IsSafePosition(targetRoot.Position) or root.Position.X < 56 then
+		local targetFromHome = if targetRoot then (targetRoot.Position - agent.homePos).Magnitude else math.huge
+		local prairieOut = (not agent.def.isCaveEnemy) and root.Position.X < 56
+		if
+			not targetRoot
+			or distFromHome > agent.def.leashRange
+			or targetFromHome > agent.def.leashRange + 14
+			or WorldZones.IsSafePosition(targetRoot.Position)
+			or prairieOut
+		then
 			releaseToken(agent)
 			agent.target = nil
 			setEnemyState(agent, "Return")
@@ -1794,7 +2584,13 @@ local started = false
 function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos: Vector3?)
 	for _, agent in agents do
 		if agent.model == targetModel then
-			if agent.state == "Dead" or agent.state == "Burrowed" or agent.humanoid.Health <= 0 or not agent.model.Parent then
+			if agent.def.staggerImmune
+				or agent.state == "Dead"
+				or agent.state == "Burrowed"
+				or agent.state == "AmbushWarn"
+				or agent.humanoid.Health <= 0
+				or not agent.model.Parent
+			then
 				return
 			end
 			local now = os.clock()
@@ -1830,12 +2626,27 @@ local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boole
 	end
 	local now = os.clock()
 	if agent.state == "Burrowed" or agent.state == "Burrowing" then
-		startMossbudEmerge(agent, attacker, now)
+		wakeBurrowedEnemy(agent, attacker, now)
 		return
 	end
-	if agent.state == "Emerging" then
+	if agent.state == "AmbushWarn" or agent.state == "Emerging" then
 		if attacker and not agent.target then
 			agent.target = attacker
+		end
+		return
+	end
+	-- Big/Heavy Stone Golems (Living Rock) cannot be hitstunned or interrupted!
+	if agent.def.staggerImmune then
+		if attacker and not agent.target then
+			local char = attacker.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if hrp and hrp:IsA("BasePart") and not WorldZones.IsSafePosition(hrp.Position) then
+				agent.target = attacker
+				if agent.state == "Idle" or agent.state == "Return" then
+					setEnemyState(agent, "Chase")
+					setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
+				end
+			end
 		end
 		return
 	end
@@ -1903,7 +2714,7 @@ function ThiefService.Start()
 				if hrp and hrp:IsA("BasePart") and not WorldZones.IsSafePosition(hrp.Position) then
 					attackerHrp = hrp
 					if agent.state == "Burrowed" or agent.state == "Burrowing" then
-						startMossbudEmerge(agent, attacker, os.clock())
+						wakeBurrowedEnemy(agent, attacker, os.clock())
 						return
 					end
 					if not agent.target then
@@ -1979,14 +2790,14 @@ function ThiefService.Start()
 		if thiefDef then
 			for _ = 1, pop.Thief do
 				local pos, yaw = pickRandomMeadowPosition(nil)
-				spawnEnemy(thiefDef, pos, yaw)
+				spawnEnemy(thiefDef, pos, yaw, nil)
 			end
 		end
 		local armoredDef = EnemyConfig.Defs.ArmoredThief
 		if armoredDef then
 			for _ = 1, pop.ArmoredThief do
 				local pos, yaw = pickRandomMeadowPosition(118)
-				spawnEnemy(armoredDef, pos, yaw)
+				spawnEnemy(armoredDef, pos, yaw, nil)
 			end
 		end
 	end)
@@ -1996,7 +2807,15 @@ function ThiefService.Start()
 	if mossbudDef then
 		for _ = 1, pop.Mossbud do
 			local pos, yaw = pickRandomMeadowPosition(96)
-			spawnEnemy(mossbudDef, pos, yaw)
+			spawnEnemy(mossbudDef, pos, yaw, nil)
+		end
+	end
+
+	-- Spawn Subterranean Bandit Mine Enemies (Neutral Pebbles + Floor/Ceiling Ambush Living Rocks!)
+	for _, spec in EnemyConfig.CaveSpawns do
+		local cDef = EnemyConfig.Defs[spec.enemyId]
+		if cDef then
+			spawnEnemy(cDef, spec.position, spec.yawDeg, spec)
 		end
 	end
 

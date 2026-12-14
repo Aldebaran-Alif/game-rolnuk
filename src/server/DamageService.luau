@@ -131,8 +131,8 @@ function DamageService.ApplyDamage(
 			end
 		end
 
-		-- Stagger the attacking enemy so the player gets a crisp, balanced punish window
-		if sourceModel and sourceModel.Parent then
+		-- Stagger the attacking enemy so the player gets a crisp, balanced punish window (Big/Heavy StaggerImmune enemies shrug off stagger!)
+		if sourceModel and sourceModel.Parent and sourceModel:GetAttribute("EnemyStaggerImmune") ~= true then
 			local customDur = sourceModel:GetAttribute("EnemyStaggerDuration")
 			local staggerDur = if typeof(customDur) == "number" and customDur > 0.3
 				then customDur
@@ -198,10 +198,15 @@ function DamageService.ApplyDamage(
 		fn(targetModel, sourceModel, clamped, heavy, canHitstun)
 	end
 
-	-- Apply knockback directly on server for NPCs (skip Test Dummies so they stay anchored in yard!)
+	-- Apply knockback directly on server for NPCs (skip Test Dummies; Big/Heavy StaggerImmune golems resist knockback!)
 	if not targetPlayer and targetModel:GetAttribute("IsTestDummy") ~= true then
+		local isHeavyImmovable = targetModel:GetAttribute("EnemyStaggerImmune") == true
 		if kbPower > 0 and kbDir.Magnitude > 0.1 then
-			root.AssemblyLinearVelocity = kbDir * kbPower + Vector3.new(0, if heavy then 10 else 6, 0)
+			if isHeavyImmovable then
+				root.AssemblyLinearVelocity = kbDir * (kbPower * 0.12) + Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+			else
+				root.AssemblyLinearVelocity = kbDir * kbPower + Vector3.new(0, if heavy then 10 else 6, 0)
+			end
 		end
 		local enemyState = targetModel:GetAttribute("EnemyState")
 		if enemyState ~= "Staggered" and enemyState ~= "Hitstun" and hum.Health > 0 then

@@ -338,6 +338,72 @@ SfxConfig.Defs = {
 		},
 	},
 
+	LivingRockCrack = {
+		bus = "SFX",
+		rolloff = "ability",
+		cooldown = 0.14,
+		maxInstances = 3,
+		priority = 4,
+		layers = {
+			{
+				ids = { "rbxassetid://9114593452" }, -- Cracking stone fissure warning
+				volume = 0.50,
+				pitchMin = 0.62,
+				pitchMax = 0.72,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Glass Breaks 20 (Low Stone Crack)",
+			},
+			{
+				ids = { "rbxassetid://9120914426" }, -- Deep rocky rumble groan
+				volume = 0.46,
+				pitchMin = 0.56,
+				pitchMax = 0.66,
+				delay = 0.08,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Wood Impacts 19 (Boulder Groan)",
+			},
+		},
+	},
+
+	LivingRockSlam = {
+		bus = "SFX",
+		rolloff = "explosion",
+		cooldown = 0.14,
+		maxInstances = 3,
+		priority = 5,
+		layers = {
+			{
+				ids = { "rbxassetid://9125672562" }, -- Heavy stone colossus crash
+				volume = 0.68,
+				pitchMin = 0.62,
+				pitchMax = 0.72,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Metal Impact Sledge Hammer 9 (Boulder Crash)",
+			},
+			{
+				ids = { "rbxassetid://9113572566" }, -- Deep sub-bass ground shockwave thump
+				volume = 0.60,
+				pitchMin = 0.58,
+				pitchMax = 0.68,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Boxing Hits 4 Hard (Earth Thud)",
+			},
+		},
+	},
+
+	LivingRockStep = {
+		bus = "SFX",
+		rolloff = "melee",
+		cooldown = 0.25,
+		maxInstances = 3,
+		priority = 2,
+		layers = {
+			{
+				ids = { "rbxassetid://9120914426" },
+				volume = 0.32,
+				pitchMin = 0.54,
+				pitchMax = 0.64,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Wood Impacts 19 (Golem Stomp)",
+			},
+		},
+	},
+
 	OreMineHit = {
 		bus = "SFX",
 		rolloff = "melee",

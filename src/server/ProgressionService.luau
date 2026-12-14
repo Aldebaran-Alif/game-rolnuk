@@ -118,6 +118,37 @@ function ProgressionService.Start()
 						text = string.format("+%d Moss Petal (Material) collected!", gelQty),
 					})
 				end
+			elseif enemyId == "Pebble" then
+				gold = rng:NextInteger(14, 22)
+				exp = rng:NextInteger(22, 32)
+				local stoneQty = rng:NextInteger(2, 3)
+				slot.materials.stone = (slot.materials.stone or 0) + stoneQty
+				plr:SetAttribute("Mat_Stone", slot.materials.stone)
+				local dropSummary = { string.format("+%d Stone", stoneQty) }
+				if rng:NextNumber() <= 0.48 then
+					local copQty = rng:NextInteger(1, 2)
+					slot.materials.copper_ore = (slot.materials.copper_ore or 0) + copQty
+					plr:SetAttribute("Mat_CopperOre", slot.materials.copper_ore)
+					table.insert(dropSummary, string.format("+%d Copper Ore", copQty))
+				end
+				droppedName = table.concat(dropSummary, ", ")
+				rewardNotify:FireClient(plr, "Quest", { text = droppedName .. " (Cave Drop)" })
+			elseif enemyId == "LivingRock" then
+				gold = rng:NextInteger(44, 64)
+				exp = rng:NextInteger(68, 88)
+				local stoneQty = rng:NextInteger(3, 5)
+				local copQty = rng:NextInteger(2, 3)
+				local ironQty = rng:NextInteger(1, 3)
+				slot.materials.stone = (slot.materials.stone or 0) + stoneQty
+				slot.materials.copper_ore = (slot.materials.copper_ore or 0) + copQty
+				slot.materials.iron_ore = (slot.materials.iron_ore or 0) + ironQty
+				plr:SetAttribute("Mat_Stone", slot.materials.stone)
+				plr:SetAttribute("Mat_CopperOre", slot.materials.copper_ore)
+				plr:SetAttribute("Mat_IronOre", slot.materials.iron_ore)
+				droppedName = string.format("%dx Stone, %dx Copper, %dx Iron", stoneQty, copQty, ironQty)
+				rewardNotify:FireClient(plr, "Quest", {
+					text = string.format("+%d Stone, +%d Copper Ore, +%d Iron Ore!", stoneQty, copQty, ironQty),
+				})
 			elseif enemyId == "ArmoredThief" then
 				gold = rng:NextInteger(26, 38) + tierGold
 				exp = rng:NextInteger(38, 50) + tierExp

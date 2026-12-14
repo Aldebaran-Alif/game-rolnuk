@@ -2427,4 +2427,226 @@ function PilgrammedVFX.PlayMossRollDust(character: Model, root: BasePart, durati
 	end)
 end
 
+-- ================================================================ Living Rock Ambush Telegraph (Falling Ceiling Stones / Floor Crack Dust)
+function PilgrammedVFX.PlayRockAmbushWarn(pos: Vector3, isCeiling: boolean)
+	local q = getQualityAt(pos, true)
+	if q <= 0 then
+		return
+	end
+
+	local rockLight = Color3.fromRGB(122, 114, 104)
+	local rockDark = Color3.fromRGB(64, 58, 52)
+	local dustTint = Color3.fromRGB(152, 142, 128)
+	local oreGlint = Color3.fromRGB(218, 138, 72)
+
+	local emitAcc = 0.08
+	addTask(0.50, nil, function(dt: number)
+		emitAcc += dt
+		if emitAcc < 0.09 then
+			return false
+		end
+		emitAcc = 0
+
+		local jitter = Vector3.new((math.random() - 0.5) * 3.6, 0, (math.random() - 0.5) * 3.6)
+		if isCeiling then
+			-- Falling pebbles, stone flakes & cascading cavern dust from ceiling perch!
+			local dropOrigin = pos + jitter + Vector3.new(0, -0.6, 0)
+			emitPooledBurst({
+				texture = TEX.SparkFleck,
+				pos = dropOrigin,
+				dir = Vector3.new(0, -1, 0),
+				count = math.max(3, math.floor(6 * q)),
+				color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, rockLight),
+					ColorSequenceKeypoint.new(0.65, rockDark),
+					ColorSequenceKeypoint.new(1, oreGlint),
+				}),
+				speed = NumberRange.new(3, 9),
+				size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.55),
+					NumberSequenceKeypoint.new(0.7, 0.42),
+					NumberSequenceKeypoint.new(1, 0.08),
+				}),
+				lifetime = NumberRange.new(0.45, 0.72),
+				spreadDeg = 32,
+				drag = 0.6,
+				accel = Vector3.new(0, -52, 0),
+				lightEmission = 0.06,
+				lightInfluence = 0.75,
+			})
+			emitPooledBurst({
+				texture = TEX.CloudPuff,
+				pos = dropOrigin,
+				dir = Vector3.new(0, -1, 0),
+				count = math.max(2, math.floor(4 * q)),
+				color = ColorSequence.new(dustTint, rockDark),
+				speed = NumberRange.new(2, 6),
+				size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.7),
+					NumberSequenceKeypoint.new(0.5, 1.5),
+					NumberSequenceKeypoint.new(1, 0.3),
+				}),
+				transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.34),
+					NumberSequenceKeypoint.new(0.7, 0.72),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				lifetime = NumberRange.new(0.42, 0.68),
+				spreadDeg = 55,
+				drag = 2.8,
+				accel = Vector3.new(0, -12, 0),
+				lightEmission = 0.02,
+				lightInfluence = 0.75,
+			})
+		else
+			-- Floor stone rumble: cracking dust clouds & rock chips erupting around base!
+			local basePos = pos + jitter - Vector3.new(0, 3.2, 0)
+			emitPooledBurst({
+				texture = TEX.CloudPuff,
+				pos = basePos,
+				dir = Vector3.yAxis,
+				count = math.max(3, math.floor(5 * q)),
+				color = ColorSequence.new(dustTint, rockDark),
+				speed = NumberRange.new(5, 11),
+				size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.7),
+					NumberSequenceKeypoint.new(0.5, 1.45),
+					NumberSequenceKeypoint.new(1, 0.3),
+				}),
+				transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.28),
+					NumberSequenceKeypoint.new(0.7, 0.68),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				lifetime = NumberRange.new(0.32, 0.52),
+				spreadDeg = 72,
+				drag = 4.2,
+				accel = Vector3.new(0, -12, 0),
+				lightEmission = 0.02,
+				lightInfluence = 0.75,
+			})
+			emitPooledBurst({
+				texture = TEX.SparkFleck,
+				pos = basePos,
+				dir = Vector3.yAxis,
+				count = math.max(2, math.floor(5 * q)),
+				color = ColorSequence.new(rockLight, rockDark),
+				speed = NumberRange.new(9, 18),
+				size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.48),
+					NumberSequenceKeypoint.new(0.7, 0.32),
+					NumberSequenceKeypoint.new(1, 0),
+				}),
+				lifetime = NumberRange.new(0.30, 0.50),
+				spreadDeg = 64,
+				drag = 2.2,
+				accel = Vector3.new(0, -40, 0),
+				lightEmission = 0.04,
+				lightInfluence = 0.78,
+			})
+		end
+		return false
+	end)
+end
+
+-- ================================================================ Living Rock Crash / Overhead Smash Impact (Cave Dust + Stone Shards + Ground Crack)
+function PilgrammedVFX.PlayRockSlamImpact(pos: Vector3, radius: number)
+	local q = getQualityAt(pos, true)
+	if q <= 0 then
+		return
+	end
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.RespectCanCollide = true
+	local filter: { Instance } = { getContainer() }
+	local enemiesF = workspace:FindFirstChild("Enemies")
+	if enemiesF then
+		table.insert(filter, enemiesF)
+	end
+	rp.FilterDescendantsInstances = filter
+	local hit = workspace:Raycast(pos + Vector3.new(0, 6, 0), Vector3.new(0, -24, 0), rp)
+	local groundPos = if hit then (hit.Position + Vector3.new(0, 0.08, 0)) else (pos - Vector3.new(0, 3.6, 0))
+
+	local rockLight = Color3.fromRGB(134, 124, 112)
+	local rockDark = Color3.fromRGB(58, 52, 48)
+	local dustLight = Color3.fromRGB(168, 158, 144)
+	local oreFlash = Color3.fromRGB(236, 174, 96)
+	local diam = math.max(5.5, radius * 1.48)
+
+	-- Authentic cracked cavern stone floor mark (ZERO neon rings!)
+	local crackPart = makeVfxPart("RockSlamCrack", Vector3.new(diam, 0.05, diam), rockDark, Enum.Material.SmoothPlastic, 1)
+	crackPart.CFrame = CFrame.new(groundPos) * CFrame.Angles(0, math.random() * TWO_PI, 0)
+	crackPart.Parent = getContainer()
+	local crackDecal = Instance.new("Decal")
+	crackDecal.Face = Enum.NormalId.Top
+	crackDecal.Texture = TEX.GroundCrack
+	crackDecal.Color3 = Color3.fromRGB(34, 30, 28)
+	crackDecal.Transparency = 0.12
+	crackDecal.Parent = crackPart
+
+	addTask(1.45, crackPart, function(_dt: number, t: number)
+		if t > 0.45 then
+			local fade = (t - 0.45) / 0.55
+			crackDecal.Transparency = 0.12 + 0.88 * (fade ^ 1.5)
+		end
+		return nil
+	end)
+
+	-- Dense radial cavern dust billow hugging the floor
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = groundPos + Vector3.new(0, 0.45, 0),
+		dir = Vector3.yAxis,
+		count = math.max(10, math.floor(22 * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, dustLight),
+			ColorSequenceKeypoint.new(0.55, rockLight),
+			ColorSequenceKeypoint.new(1, rockDark),
+		}),
+		speed = NumberRange.new(14, 30),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.35),
+			NumberSequenceKeypoint.new(0.4, 2.85),
+			NumberSequenceKeypoint.new(1, 0.85),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14),
+			NumberSequenceKeypoint.new(0.6, 0.48),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.42, 0.78),
+		spreadDeg = 82,
+		drag = 3.8,
+		accel = Vector3.new(0, -10, 0),
+		lightEmission = 0.03,
+		lightInfluence = 0.74,
+	})
+
+	-- Flying shattered rock & ore shards
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = groundPos + Vector3.new(0, 0.75, 0),
+		dir = Vector3.yAxis,
+		count = math.max(8, math.floor(16 * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, oreFlash),
+			ColorSequenceKeypoint.new(0.35, rockLight),
+			ColorSequenceKeypoint.new(1, rockDark),
+		}),
+		speed = NumberRange.new(18, 36),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.72),
+			NumberSequenceKeypoint.new(0.65, 0.48),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.35, 0.64),
+		spreadDeg = 68,
+		drag = 2.0,
+		accel = Vector3.new(0, -54, 0),
+		lightEmission = 0.14,
+		lightInfluence = 0.65,
+	})
+end
+
 return PilgrammedVFX

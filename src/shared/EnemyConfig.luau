@@ -2,8 +2,16 @@
 -- Data-driven enemy configuration (Pilgrammed-inspired R6 enemies & Prairie Slime).
 -- Attack hit times are shared between server hitboxes and client animations.
 
-export type EnemyArchetype = "Thief" | "ArmoredThief" | "Mossbud"
-export type AttackId = "Combo1" | "Combo2" | "Combo3" | "SpinSlash" | "MossHeadbutt" | "MossSpinRoll"
+export type EnemyArchetype = "Thief" | "ArmoredThief" | "Mossbud" | "Pebble" | "LivingRock"
+export type AttackId =
+	"Combo1"
+	| "Combo2"
+	| "Combo3"
+	| "SpinSlash"
+	| "MossHeadbutt"
+	| "MossSpinRoll"
+	| "GolemSwing"
+	| "GolemOverheadSmash"
 
 export type AttackDef = {
 	id: AttackId,
@@ -42,6 +50,16 @@ export type ThiefHeadVariant = {
 	weight: number,
 }
 
+export type CaveSpawnSpec = {
+	enemyId: "Pebble" | "LivingRock",
+	position: Vector3,
+	yawDeg: number,
+	wanderRadius: number,
+	ambushMode: ("Floor" | "Ceiling")?,
+	ceilingY: number?,
+	oreKind: ("Copper" | "Iron")?,
+}
+
 export type EnemyDef = {
 	id: string,
 	archetype: EnemyArchetype,
@@ -61,6 +79,9 @@ export type EnemyDef = {
 	hitstunChainMax: number,
 	hitstunChainWindow: number,
 	hitstunImmuneDuration: number,
+	isNeutral: boolean?, -- passive/neutral mob: wanders peacefully, only fights back if attacked!
+	staggerImmune: boolean?, -- Big/Heavy mob: immune to Parry Stagger & Hitstun!
+	isCaveEnemy: boolean?, -- subterranean mob: uses cave floor raycasts & stays inside mine bounds
 	weaponPool: { string }?,
 	attacks: { AttackDef },
 	patterns: { AttackPattern },
@@ -181,6 +202,24 @@ local EnemyConfig = {
 		{ enemyId = "Mossbud", position = Vector3.new(118, 3.6, 32), yawDeg = 135 },
 	},
 
+	-- Curated subterranean Bandit Mine & Depths enemy placements (Pebble neutral roamers + Living Rock floor/ceiling ambushers!)
+	CaveSpawns = {
+		-- Passive / Neutral Pebbles wandering across galleries & branches
+		{ enemyId = "Pebble", position = Vector3.new(332, 18.0, -176), yawDeg = 180, wanderRadius = 9 },
+		{ enemyId = "Pebble", position = Vector3.new(332, 23.0, -222), yawDeg = 90, wanderRadius = 10 },
+		{ enemyId = "Pebble", position = Vector3.new(378, 26.0, -219), yawDeg = -90, wanderRadius = 8 },
+		{ enemyId = "Pebble", position = Vector3.new(384, 31.0, -278), yawDeg = 45, wanderRadius = 8 },
+		{ enemyId = "Pebble", position = Vector3.new(418, -30.0, -440), yawDeg = -45, wanderRadius = 10 },
+		{ enemyId = "Pebble", position = Vector3.new(478, -34.0, -438), yawDeg = 135, wanderRadius = 12 },
+
+		-- Ambush Living Rock Stone Golems (Floor & Ceiling camouflage variants!)
+		{ enemyId = "LivingRock", position = Vector3.new(332, 26.0, -254), yawDeg = 0, wanderRadius = 0, ambushMode = "Floor", oreKind = "Copper" },
+		{ enemyId = "LivingRock", position = Vector3.new(332, 29.0, -280), yawDeg = 0, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = 41.5, oreKind = "Copper" },
+		{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -440), yawDeg = -90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+		{ enemyId = "LivingRock", position = Vector3.new(496, -34.0, -456), yawDeg = -135, wanderRadius = 0, ambushMode = "Ceiling", ceilingY = -16.5, oreKind = "Iron" },
+		{ enemyId = "LivingRock", position = Vector3.new(362, -38.0, -503), yawDeg = 90, wanderRadius = 0, ambushMode = "Floor", oreKind = "Iron" },
+	} :: { CaveSpawnSpec },
+
 	Defs = {
 		Thief = {
 			id = "Thief",
@@ -292,6 +331,129 @@ local EnemyConfig = {
 				{ id = "SpinRollCharge", steps = { "MossSpinRoll" }, maxRange = 24.0, weight = 54, usesHeavy = true },
 				{ id = "HeadbuttStrike", steps = { "MossHeadbutt" }, maxRange = 7.6, weight = 30, usesHeavy = false },
 				{ id = "HeadbuttIntoRoll", steps = { "MossHeadbutt", "MossSpinRoll" }, maxRange = 7.6, weight = 24, usesHeavy = true },
+			},
+		} :: EnemyDef,
+
+		Pebble = {
+			id = "Pebble",
+			archetype = "Pebble",
+			displayName = "Pebble",
+			maxHealth = 75,
+			defense = 4,
+			walkSpeed = 11.0,
+			attackSpeedMult = 1.0,
+			aggroRange = 22,
+			leashRange = 36,
+			respawnDelay = 12.0,
+			heavyCooldown = 3.0,
+			comboBreakRange = 18.0,
+			staggerDuration = 1.35,
+			hitstunDuration = 0.24,
+			heavyHitstunDuration = 0.34,
+			hitstunChainMax = 3,
+			hitstunChainWindow = 2.0,
+			hitstunImmuneDuration = 1.0,
+			isNeutral = true, -- wanders peacefully in Bandit Mine; only fights back if attacked!
+			isCaveEnemy = true,
+			attacks = {
+				{
+					id = "MossHeadbutt",
+					range = 7.2,
+					reach = 6.8,
+					halfAngleDeg = 76,
+					heightTol = 5.0,
+					windup = 0.30,
+					hitTime = 0.42,
+					duration = 0.74,
+					damage = 9,
+					knockback = 12,
+					lungeSpeed = 18,
+					cooldown = 0,
+					heavy = false,
+				},
+				{
+					id = "MossSpinRoll",
+					range = 18.0,
+					reach = 4.6,
+					halfAngleDeg = 180,
+					heightTol = 5.0,
+					windup = 0.44,
+					hitTime = 0.44,
+					rollEndTime = 1.12, -- tighter cavern-safe roll (~22 studs)
+					duration = 1.56,
+					damage = 14,
+					knockback = 18,
+					lungeSpeed = 0,
+					rollSpeed = 34,
+					cooldown = 3.0,
+					heavy = true,
+				},
+			},
+			patterns = {
+				{ id = "PebbleHeadbutt", steps = { "MossHeadbutt" }, maxRange = 7.2, weight = 52, usesHeavy = false },
+				{ id = "PebbleRoll", steps = { "MossSpinRoll" }, maxRange = 18.0, weight = 36, usesHeavy = true },
+				{ id = "HeadbuttRoll", steps = { "MossHeadbutt", "MossSpinRoll" }, maxRange = 7.2, weight = 18, usesHeavy = true },
+			},
+		} :: EnemyDef,
+
+		LivingRock = {
+			id = "LivingRock",
+			archetype = "LivingRock",
+			displayName = "Living Rock",
+			maxHealth = 240,
+			defense = 7, -- heavy stone armor!
+			walkSpeed = 9.5, -- slow, unstoppable stone colossus
+			attackSpeedMult = 1.0,
+			aggroRange = 30,
+			leashRange = 46,
+			respawnDelay = 18.0,
+			heavyCooldown = 2.8,
+			comboBreakRange = 14.0,
+			staggerDuration = 1.0,
+			hitstunDuration = 0.0,
+			heavyHitstunDuration = 0.0,
+			hitstunChainMax = 1,
+			hitstunChainWindow = 1.0,
+			hitstunImmuneDuration = 1.0,
+			staggerImmune = true, -- Big/Heavy Stone Golem: cannot be staggered or hitstunned!
+			isCaveEnemy = true,
+			attacks = {
+				{
+					id = "GolemSwing",
+					range = 10.2,
+					reach = 10.0,
+					halfAngleDeg = 88,
+					heightTol = 7.0,
+					windup = 0.52, -- clear weighty windup for Parry [F] / Roll [Q]
+					hitTime = 0.68,
+					duration = 1.20,
+					damage = 22,
+					knockback = 24,
+					lungeSpeed = 12,
+					cooldown = 0,
+					heavy = true,
+				},
+				{
+					id = "GolemOverheadSmash",
+					range = 11.4,
+					reach = 11.0, -- 360-deg crushing boulder slam shockwave!
+					halfAngleDeg = 180,
+					heightTol = 7.5,
+					windup = 0.72, -- unmistakable golden Heavy star + twin-arm overhead lift
+					hitTime = 0.88,
+					duration = 1.54,
+					damage = 32,
+					knockback = 32,
+					lungeSpeed = 10,
+					cooldown = 3.2,
+					heavy = true,
+					telegraphRadius = 11.0,
+				},
+			},
+			patterns = {
+				{ id = "BoulderSweep", steps = { "GolemSwing" }, maxRange = 10.2, weight = 46, usesHeavy = false },
+				{ id = "OverheadCrusher", steps = { "GolemOverheadSmash" }, maxRange = 11.4, weight = 36, usesHeavy = true },
+				{ id = "SweepIntoSmash", steps = { "GolemSwing", "GolemOverheadSmash" }, maxRange = 10.2, weight = 22, usesHeavy = true },
 			},
 		} :: EnemyDef,
 	},
