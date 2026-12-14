@@ -70,6 +70,10 @@ export type PlayerSettings = {
 	guideBeam: boolean,
 	showDps: boolean,
 	hudScale: number,
+	musicVolume: number,
+	ambienceVolume: number,
+	musicMuted: boolean,
+	ambienceMuted: boolean,
 }
 
 export type PlayerDoc = {
@@ -124,6 +128,10 @@ local function newDefaultSettings(): PlayerSettings
 		guideBeam = true,
 		showDps = true,
 		hudScale = 1.0,
+		musicVolume = 0.70,
+		ambienceVolume = 0.75,
+		musicMuted = false,
+		ambienceMuted = false,
 	}
 end
 
@@ -254,6 +262,18 @@ local function reconcileDoc(raw: any): PlayerDoc
 		else
 			st.hudScale = math.clamp(math.floor(st.hudScale * 20 + 0.5) / 20, 0.75, 1.40)
 		end
+		if type(st.musicVolume) ~= "number" or st.musicVolume ~= st.musicVolume or math.abs(st.musicVolume) == math.huge then
+			st.musicVolume = 0.70
+		else
+			st.musicVolume = math.clamp(math.floor(st.musicVolume * 20 + 0.5) / 20, 0, 1)
+		end
+		if type(st.ambienceVolume) ~= "number" or st.ambienceVolume ~= st.ambienceVolume or math.abs(st.ambienceVolume) == math.huge then
+			st.ambienceVolume = 0.75
+		else
+			st.ambienceVolume = math.clamp(math.floor(st.ambienceVolume * 20 + 0.5) / 20, 0, 1)
+		end
+		if type(st.musicMuted) ~= "boolean" then st.musicMuted = false end
+		if type(st.ambienceMuted) ~= "boolean" then st.ambienceMuted = false end
 	end
 	if type(raw.Slots) ~= "table" then
 		raw.Slots = {}
@@ -544,6 +564,10 @@ local function activateSlot(player: Player, sess: LoadedSession, slotId: string)
 	player:SetAttribute("SettingShowDps", sess.doc.Settings.showDps)
 	player:SetAttribute("SettingReducedMotion", sess.doc.Settings.reducedMotion)
 	player:SetAttribute("SettingHudScale", sess.doc.Settings.hudScale)
+	player:SetAttribute("SettingMusicVolume", sess.doc.Settings.musicVolume)
+	player:SetAttribute("SettingAmbienceVolume", sess.doc.Settings.ambienceVolume)
+	player:SetAttribute("SettingMusicMuted", sess.doc.Settings.musicMuted)
+	player:SetAttribute("SettingAmbienceMuted", sess.doc.Settings.ambienceMuted)
 
 	for _, fn in slotActivatedHandlers do
 		fn(player, slot, slotId)
@@ -678,6 +702,21 @@ function PlayerDataService.Start()
 			sess.dirty = true
 			PlayerDataService.PushProfileState(player)
 			return
+		elseif key == "musicVolume" or key == "ambienceVolume" then
+			if typeof(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
+				return
+			end
+			local snapped = math.clamp(math.floor(value * 20 + 0.5) / 20, 0, 1)
+			if key == "musicVolume" then
+				sess.doc.Settings.musicVolume = snapped
+				player:SetAttribute("SettingMusicVolume", snapped)
+			else
+				sess.doc.Settings.ambienceVolume = snapped
+				player:SetAttribute("SettingAmbienceVolume", snapped)
+			end
+			sess.dirty = true
+			PlayerDataService.PushProfileState(player)
+			return
 		end
 		if typeof(value) ~= "boolean" then
 			return
@@ -694,6 +733,12 @@ function PlayerDataService.Start()
 		elseif key == "showDps" then
 			sess.doc.Settings.showDps = value
 			player:SetAttribute("SettingShowDps", value)
+		elseif key == "musicMuted" then
+			sess.doc.Settings.musicMuted = value
+			player:SetAttribute("SettingMusicMuted", value)
+		elseif key == "ambienceMuted" then
+			sess.doc.Settings.ambienceMuted = value
+			player:SetAttribute("SettingAmbienceMuted", value)
 		else
 			return
 		end

@@ -1320,7 +1320,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	settingsWin.Name = "SettingsWindow"
 	settingsWin.AnchorPoint = Vector2.new(0.5, 0.5)
 	settingsWin.Position = UDim2.fromScale(0.5, 0.52)
-	settingsWin.Size = UDim2.fromOffset(452, 434)
+	settingsWin.Size = UDim2.fromOffset(452, 566)
 	settingsWin.BackgroundTransparency = 1
 	settingsWin.BorderSizePixel = 0
 	settingsWin.ZIndex = 21
@@ -1349,7 +1349,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 
 	local toggleList = Instance.new("Frame")
 	toggleList.Position = UDim2.fromOffset(16, 52)
-	toggleList.Size = UDim2.new(1, -32, 0, 246)
+	toggleList.Size = UDim2.new(1, -32, 0, 380)
 	toggleList.BackgroundTransparency = 1
 	toggleList.ZIndex = 22
 	toggleList.Parent = settingsWin
@@ -1541,8 +1541,190 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	end)
 	refreshHudScaleUi()
 
+	-- Music & Ambience Volume + Mute Rows (live preview via Player Attributes -> ZoneAudioController SoundGroups!)
+	local AUDIO_VOL_STEP = 0.10
+	type AudioRowApi = {
+		applyVolume: (nextVal: number, sendToServer: boolean) -> (),
+		applyMuted: (muted: boolean, sendToServer: boolean) -> (),
+	}
+
+	local function buildAudioVolumeRow(
+		rowName: string,
+		layoutOrder: number,
+		labelText: string,
+		volSettingKey: string,
+		muteSettingKey: string,
+		volAttrName: string,
+		muteAttrName: string,
+		defaultVol: number,
+		barColor: Color3
+	): AudioRowApi
+		local curVol = math.clamp((LocalPlayer:GetAttribute(volAttrName) :: number?) or defaultVol, 0, 1)
+		local curMuted = LocalPlayer:GetAttribute(muteAttrName) == true
+
+		local row = makeBorderedFrame(toggleList, rowName, PALETTE.InkSlot, Color3.fromRGB(110, 114, 128), 1.1)
+		row.LayoutOrder = layoutOrder
+		row.Size = UDim2.new(1, 0, 0, 56)
+		row.ZIndex = 22
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Position = UDim2.fromOffset(12, 4)
+		lbl.Size = UDim2.new(0, 152, 0, 28)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = FONT_SANS_BOLD
+		lbl.TextSize = 14
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextColor3 = Color3.fromRGB(238, 240, 248)
+		lbl.Text = labelText
+		lbl.ZIndex = 23
+		lbl.Parent = row
+
+		local function makeRowBtn(name: string, text: string, xRightOffset: number, w: number, bg: Color3): TextButton
+			local b = Instance.new("TextButton")
+			b.Name = name
+			b.AnchorPoint = Vector2.new(1, 0)
+			b.Position = UDim2.new(1, xRightOffset, 0, 6)
+			b.Size = UDim2.fromOffset(w, 26)
+			b.BackgroundColor3 = bg
+			b.BorderSizePixel = 0
+			b.AutoButtonColor = false
+			b.FontFace = FONT_BOLD
+			b.TextSize = 12
+			b.TextColor3 = Color3.new(1, 1, 1)
+			b.Text = text
+			b.ZIndex = 23
+			b.Parent = row
+			local st = Instance.new("UIStroke")
+			st.Color = Color3.fromRGB(162, 168, 186)
+			st.Thickness = 1.1
+			st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			st.Parent = b
+			return b
+		end
+
+		local muteBtn = makeRowBtn("MuteBtn", "Mute", -8, 52, Color3.fromRGB(54, 48, 66))
+		local plusBtn = makeRowBtn("PlusBtn", "+", -66, 28, Color3.fromRGB(48, 118, 72))
+
+		local valLbl = Instance.new("TextLabel")
+		valLbl.Name = "VolValueLabel"
+		valLbl.AnchorPoint = Vector2.new(1, 0)
+		valLbl.Position = UDim2.new(1, -98, 0, 6)
+		valLbl.Size = UDim2.fromOffset(50, 26)
+		valLbl.BackgroundTransparency = 1
+		valLbl.FontFace = FONT_BOLD
+		valLbl.TextSize = 14
+		valLbl.TextColor3 = Color3.fromRGB(255, 226, 108)
+		valLbl.Text = tostring(math.floor(curVol * 100 + 0.5)) .. "%"
+		valLbl.ZIndex = 23
+		valLbl.Parent = row
+
+		local minusBtn = makeRowBtn("MinusBtn", "-", -152, 28, Color3.fromRGB(116, 44, 52))
+
+		local track = Instance.new("Frame")
+		track.Name = "VolBarTrack"
+		track.Position = UDim2.fromOffset(12, 39)
+		track.Size = UDim2.new(1, -24, 0, 8)
+		track.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+		track.BorderSizePixel = 0
+		track.ZIndex = 23
+		track.Parent = row
+		local trRim = Instance.new("UIStroke")
+		trRim.Color = Color3.fromRGB(92, 96, 112)
+		trRim.Thickness = 1.0
+		trRim.Parent = track
+
+		local fill = Instance.new("Frame")
+		fill.Name = "VolBarFill"
+		fill.Size = UDim2.fromScale(curVol, 1)
+		fill.BackgroundColor3 = barColor
+		fill.BorderSizePixel = 0
+		fill.ZIndex = 24
+		fill.Parent = track
+
+		local function refreshRowUi()
+			if curMuted then
+				valLbl.Text = "MUTE"
+				valLbl.TextColor3 = Color3.fromRGB(246, 122, 128)
+				fill.Size = UDim2.fromScale(0, 1)
+				muteBtn.Text = "Muted"
+				muteBtn.BackgroundColor3 = Color3.fromRGB(132, 42, 50)
+			else
+				valLbl.Text = tostring(math.floor(curVol * 100 + 0.5)) .. "%"
+				valLbl.TextColor3 = Color3.fromRGB(255, 226, 108)
+				fill.Size = UDim2.fromScale(curVol, 1)
+				muteBtn.Text = "Mute"
+				muteBtn.BackgroundColor3 = Color3.fromRGB(54, 48, 66)
+			end
+			minusBtn.BackgroundTransparency = if curVol <= 0.001 then 0.55 else 0
+			plusBtn.BackgroundTransparency = if curVol >= 0.999 then 0.55 else 0
+		end
+
+		local function applyVolume(nextVal: number, sendToServer: boolean)
+			local snapped = math.clamp(math.floor(nextVal * 20 + 0.5) / 20, 0, 1)
+			curVol = snapped
+			if snapped > 0 and curMuted and sendToServer then
+				curMuted = false
+				LocalPlayer:SetAttribute(muteAttrName, false)
+				settingsAction:FireServer(muteSettingKey, false)
+			end
+			LocalPlayer:SetAttribute(volAttrName, snapped)
+			refreshRowUi()
+			if sendToServer then
+				settingsAction:FireServer(volSettingKey, snapped)
+			end
+		end
+
+		local function applyMuted(muted: boolean, sendToServer: boolean)
+			curMuted = muted
+			LocalPlayer:SetAttribute(muteAttrName, muted)
+			refreshRowUi()
+			if sendToServer then
+				settingsAction:FireServer(muteSettingKey, muted)
+			end
+		end
+
+		minusBtn.Activated:Connect(function()
+			applyVolume(curVol - AUDIO_VOL_STEP, true)
+		end)
+		plusBtn.Activated:Connect(function()
+			applyVolume(curVol + AUDIO_VOL_STEP, true)
+		end)
+		muteBtn.Activated:Connect(function()
+			applyMuted(not curMuted, true)
+		end)
+		refreshRowUi()
+
+		return {
+			applyVolume = applyVolume,
+			applyMuted = applyMuted,
+		}
+	end
+
+	local musicAudioUi = buildAudioVolumeRow(
+		"Audio_musicVolume",
+		#toggleSpecs + 2,
+		"Music Volume",
+		"musicVolume",
+		"musicMuted",
+		"SettingMusicVolume",
+		"SettingMusicMuted",
+		0.70,
+		Color3.fromRGB(118, 198, 255)
+	)
+	local ambienceAudioUi = buildAudioVolumeRow(
+		"Audio_ambienceVolume",
+		#toggleSpecs + 3,
+		"Ambience Volume",
+		"ambienceVolume",
+		"ambienceMuted",
+		"SettingAmbienceVolume",
+		"SettingAmbienceMuted",
+		0.75,
+		Color3.fromRGB(132, 226, 166)
+	)
+
 	local modalSaveBtn = Instance.new("TextButton")
-	modalSaveBtn.Position = UDim2.fromOffset(16, 308)
+	modalSaveBtn.Position = UDim2.fromOffset(16, 442)
 	modalSaveBtn.Size = UDim2.new(1, -32, 0, 36)
 	modalSaveBtn.BackgroundColor3 = Color3.fromRGB(44, 86, 152)
 	modalSaveBtn.BorderSizePixel = 0
@@ -1559,7 +1741,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	msRim.Parent = modalSaveBtn
 
 	local controlsRef = Instance.new("TextLabel")
-	controlsRef.Position = UDim2.fromOffset(16, 354)
+	controlsRef.Position = UDim2.fromOffset(16, 488)
 	controlsRef.Size = UDim2.new(1, -32, 0, 56)
 	controlsRef.BackgroundTransparency = 1
 	controlsRef.FontFace = FONT_SANS_BOLD
@@ -1624,7 +1806,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 			local modalScale = math.clamp(math.min((vp.X * 0.92) / 710, (vp.Y * 0.86) / 400), 0.62, 1.15)
 			filesWinScale.Scale = modalScale
 			infoWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 500, (vp.Y * 0.86) / 340), 0.68, 1.15)
-			settingsWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 460, (vp.Y * 0.88) / 444), 0.66, 1.15)
+			settingsWinScale.Scale = math.clamp(math.min((vp.X * 0.92) / 460, (vp.Y * 0.88) / 578), 0.58, 1.12)
 		end
 	end
 
@@ -1821,10 +2003,18 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 			menuReceived = true
 			if typeof(data.settings) == "table" then
 				for k, v in data.settings :: { [string]: any } do
-					if typeof(v) == "boolean" then
+					if k == "musicMuted" and typeof(v) == "boolean" then
+						musicAudioUi.applyMuted(v, false)
+					elseif k == "ambienceMuted" and typeof(v) == "boolean" then
+						ambienceAudioUi.applyMuted(v, false)
+					elseif typeof(v) == "boolean" then
 						currentSettings[k] = v
 					elseif k == "hudScale" and typeof(v) == "number" then
 						applyHudScale(v, false)
+					elseif k == "musicVolume" and typeof(v) == "number" then
+						musicAudioUi.applyVolume(v, false)
+					elseif k == "ambienceVolume" and typeof(v) == "number" then
+						ambienceAudioUi.applyVolume(v, false)
 					end
 				end
 				refreshToggleButtons()
@@ -1863,10 +2053,18 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 		elseif kind == "Snapshot" then
 			if typeof(data.settings) == "table" then
 				for k, v in data.settings :: { [string]: any } do
-					if typeof(v) == "boolean" then
+					if k == "musicMuted" and typeof(v) == "boolean" then
+						musicAudioUi.applyMuted(v, false)
+					elseif k == "ambienceMuted" and typeof(v) == "boolean" then
+						ambienceAudioUi.applyMuted(v, false)
+					elseif typeof(v) == "boolean" then
 						currentSettings[k] = v
 					elseif k == "hudScale" and typeof(v) == "number" then
 						applyHudScale(v, false)
+					elseif k == "musicVolume" and typeof(v) == "number" then
+						musicAudioUi.applyVolume(v, false)
+					elseif k == "ambienceVolume" and typeof(v) == "number" then
+						ambienceAudioUi.applyVolume(v, false)
 					end
 				end
 				refreshToggleButtons()

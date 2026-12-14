@@ -16,6 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
+local ZoneAudioController = require(script.Parent:WaitForChild("ZoneAudioController"))
 
 local LocalPlayer = Players.LocalPlayer
 local PILGRAMMED_FONT = InkTheme.FONT_BOLD
@@ -475,21 +476,17 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 		runLightingTween(frostBot, ti, { BackgroundTransparency = targetFrostTrans })
 	end
 
-	local acc = 0
-	RunService.Heartbeat:Connect(function(dt: number)
-		acc += dt
-		if acc < 0.2 then
-			return
-		end
-		acc = 0
+	local function resolveCurrentZone(forceImmediate: boolean)
 		local char = LocalPlayer.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 		if hrp and hrp:IsA("BasePart") then
 			local z = WorldZones.ResolveZone(hrp.Position, if activeZoneId ~= "" then activeZoneId else nil)
 			if z.id ~= activeZoneId then
-				local first = (activeZoneId == "")
+				local first = (activeZoneId == "") or forceImmediate
 				activeZoneId = z.id
+				LocalPlayer:SetAttribute("CurrentZoneId", z.id)
 				applyLightingPreset(z, first)
+				ZoneAudioController.SetZone(z.id, first)
 				showZoneBanner(z)
 			end
 			if mirrorModal.Visible then
@@ -506,6 +503,26 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 				end
 			end
 		end
+	end
+
+	LocalPlayer.CharacterAdded:Connect(function(char: Model)
+		local hrp = char:WaitForChild("HumanoidRootPart", 5)
+		if hrp then
+			resolveCurrentZone(true)
+		end
+	end)
+	task.defer(function()
+		resolveCurrentZone(true)
+	end)
+
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		acc += dt
+		if acc < 0.2 then
+			return
+		end
+		acc = 0
+		resolveCurrentZone(false)
 	end)
 end
 
