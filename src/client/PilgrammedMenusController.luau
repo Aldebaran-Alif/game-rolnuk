@@ -124,7 +124,7 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 	win.ZIndex = 2
 	win.Parent = backdrop
 
-	InkTheme.CreateInkCloudBackdrop(win, InkTheme.COLORS.CloudSlate, 0.14, 2, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(win, InkTheme.COLORS.CloudSlate, 0.14, 2, true, 0.91, true)
 
 	local winScale = Instance.new("UIScale")
 	winScale.Scale = 1

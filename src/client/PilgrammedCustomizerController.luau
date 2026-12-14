@@ -97,7 +97,7 @@ end
 
 -- Authentic Pilgrammed warm sepia-brown 9-Slice Ink Cloud + Continuous Cursive Filigree + Ink Splatter (Screenshot 8!)
 local function buildWarmInkCloud(parent: Instance, transparency: number, baseZ: number, _filigreeSide: "Left" | "Right")
-	InkTheme.CreateInkCloudBackdrop(parent, COLORS.CloudWarm, transparency, baseZ, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(parent, COLORS.CloudWarm, transparency, baseZ, true, 0.91, true)
 end
 
 local function makeBorderBtn(

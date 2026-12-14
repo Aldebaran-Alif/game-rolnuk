@@ -895,7 +895,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	filesWin.ZIndex = 21
 	filesWin.Parent = drawerBackdrop
 
-	InkTheme.CreateInkCloudBackdrop(filesWin, InkTheme.COLORS.CloudDeep, 0.10, 21, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(filesWin, InkTheme.COLORS.CloudDeep, 0.10, 21, true, 0.91, true)
 	InkTheme.CreateSketchDivider(filesWin, UDim2.fromOffset(16, 42), UDim2.new(1, -32, 0, 10), 22)
 
 	local filesWinScale = Instance.new("UIScale")
@@ -1018,7 +1018,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	infoWin.ZIndex = 21
 	infoWin.Parent = drawerBackdrop
 
-	InkTheme.CreateInkCloudBackdrop(infoWin, InkTheme.COLORS.CloudDeep, 0.10, 21, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(infoWin, InkTheme.COLORS.CloudDeep, 0.10, 21, true, 0.91, true)
 
 	local infoWinScale = Instance.new("UIScale")
 	infoWinScale.Parent = infoWin
@@ -1326,7 +1326,7 @@ function TitleSaveController.Start(showToast: ((string, Color3?) -> ())?)
 	settingsWin.ZIndex = 21
 	settingsWin.Parent = settingsOverlay
 
-	InkTheme.CreateInkCloudBackdrop(settingsWin, InkTheme.COLORS.CloudSlate, 0.12, 21, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(settingsWin, InkTheme.COLORS.CloudSlate, 0.12, 21, true, 0.91, true)
 	InkTheme.CreateSketchDivider(settingsWin, UDim2.fromOffset(14, 42), UDim2.new(1, -28, 0, 10), 22)
 
 	local settingsWinScale = Instance.new("UIScale")

@@ -190,7 +190,7 @@ function WorldTravelController.Start(onToast: ((msg: string, col: Color3?) -> ()
 	mirrorModal.ZIndex = 12
 	mirrorModal.Parent = gui
 
-	InkTheme.CreateInkCloudBackdrop(mirrorModal, InkTheme.COLORS.CloudDeep, 0.12, 12, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(mirrorModal, InkTheme.COLORS.CloudDeep, 0.12, 12, true, 0.91, true)
 
 	local mTitle = Instance.new("TextLabel")
 	mTitle.Position = UDim2.fromOffset(16, 10)

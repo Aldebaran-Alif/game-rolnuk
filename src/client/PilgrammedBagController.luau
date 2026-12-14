@@ -150,7 +150,7 @@ end
 
 -- Genuine 9-Slice hand-drawn scalloped ink-cloud + curly doodle filigree overlay
 local function buildInkCloudBackdrop(parent: Instance, bgColor: Color3, transparency: number, baseZ: number, withFiligree: boolean)
-	InkTheme.CreateInkCloudBackdrop(parent, bgColor, transparency, baseZ, withFiligree, 0.84)
+	InkTheme.CreateInkCloudBackdrop(parent, bgColor, transparency, baseZ, withFiligree, 0.92)
 end
 
 -- Crisp procedural vector silhouettes for Bag cards (100% font-independent, zero [X] missing glyphs!)

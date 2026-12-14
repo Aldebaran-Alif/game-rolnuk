@@ -18,7 +18,7 @@ local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 local PILGRAMMED_FONT = InkTheme.FONT_BOLD
 
 local SLOT_SIZE = 58
-local SLOT_GAP = 6
+local SLOT_GAP = 7
 
 local PilgrammedHotbarHud = {}
 
@@ -76,28 +76,6 @@ local function createTimerBadge(parent: Instance, strokeCol: Color3, textCol: Co
 	lbl.Parent = bg
 
 	return bg, lbl
-end
-
-local function addSketchyCornerNotches(parent: GuiObject)
-	-- Subtle hand-inked outer corner accent pips evoking Pilgrammed's sketchy white-on-black frame
-	local coords = {
-		{ ax = 0, ay = 0, px = 0, py = 0 },
-		{ ax = 1, ay = 0, px = 0, py = 0 },
-		{ ax = 0, ay = 1, px = 0, py = 0 },
-		{ ax = 1, ay = 1, px = 0, py = 0 },
-	}
-	for idx, c in coords do
-		local notch = Instance.new("Frame")
-		notch.Name = "CornerPip" .. tostring(idx)
-		notch.AnchorPoint = Vector2.new(c.ax, c.ay)
-		notch.Position = UDim2.new(c.ax, c.px, c.ay, c.py)
-		notch.Size = UDim2.fromOffset(4, 4)
-		notch.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-		notch.BorderSizePixel = 0
-		notch.Active = false
-		notch.ZIndex = 6
-		notch.Parent = parent
-	end
 end
 
 function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): HotbarHandle
@@ -232,17 +210,20 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		holder.Active = false
 		holder.Parent = row
 
-		local btn, fillImg, borderImg = InkTheme.CreateWobblyCardButton(
+		local btn, fillImg, borderImg = InkTheme.CreateStretchWobblySlotButton(
 			holder,
 			"Slot" .. tostring(i),
 			UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE),
 			Color3.fromRGB(22, 22, 28),
 			Color3.fromRGB(238, 236, 232),
 			2,
-			0.40
+			(i - 1) % 4
 		)
+		fillImg.ScaleType = Enum.ScaleType.Stretch
+		borderImg.ScaleType = Enum.ScaleType.Stretch
 		fillImg.ImageTransparency = 0.24
 		borderImg.ImageTransparency = 0.18
+		borderImg.ZIndex = 5
 
 		-- Top-center crisp serif slot number (exact Pilgrammed mockup style: "1" above "Old Sword")
 		local numLbl = Instance.new("TextLabel")
@@ -313,15 +294,15 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		cStroke.Thickness = 1.4
 		cStroke.Parent = countLbl
 
-		-- Cooldown sweep clipped cleanly inside slot interior
+		-- Cooldown sweep clipped cleanly inside slot interior (beneath hand-inked wobbly border!)
 		local sweepClip = Instance.new("Frame")
 		sweepClip.Name = "SweepClip"
-		sweepClip.Position = UDim2.fromOffset(2, 2)
-		sweepClip.Size = UDim2.new(1, -4, 1, -4)
+		sweepClip.Position = UDim2.fromOffset(4, 4)
+		sweepClip.Size = UDim2.new(1, -8, 1, -8)
 		sweepClip.BackgroundTransparency = 1
 		sweepClip.ClipsDescendants = true
 		sweepClip.Active = false
-		sweepClip.ZIndex = 5
+		sweepClip.ZIndex = 4
 		sweepClip.Parent = btn
 
 		local cSweep = Instance.new("Frame")
@@ -333,7 +314,7 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		cSweep.BackgroundTransparency = 0.48
 		cSweep.BorderSizePixel = 0
 		cSweep.Active = false
-		cSweep.ZIndex = 5
+		cSweep.ZIndex = 4
 		cSweep.Parent = sweepClip
 
 		local heavyBg, heavyTxt = createTimerBadge(btn, Color3.fromRGB(255, 200, 96), Color3.fromRGB(255, 228, 142))

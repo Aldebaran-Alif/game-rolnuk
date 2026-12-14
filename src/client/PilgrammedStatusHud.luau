@@ -128,43 +128,32 @@ local function buildPilgrammedBar(
 	outer.Name = name
 	outer.LayoutOrder = layoutOrder
 	outer.Size = UDim2.fromOffset(BAR_WIDTH, BAR_HEIGHT)
-	outer.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+	outer.BackgroundTransparency = 1
 	outer.BorderSizePixel = 0
 	outer.Active = false
 	outer.Parent = parent
 
-	-- Double-border Pilgrammed frame: black outer + crisp white inner rim
-	local blackRim = Instance.new("UIStroke")
-	blackRim.Name = "OuterBlack"
-	blackRim.Color = Color3.fromRGB(6, 6, 8)
-	blackRim.Thickness = 2.6
-	blackRim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	blackRim.Parent = outer
-
-	local whiteRimFrame = Instance.new("Frame")
-	whiteRimFrame.Name = "WhiteInnerRim"
-	whiteRimFrame.Position = UDim2.fromOffset(1, 1)
-	whiteRimFrame.Size = UDim2.new(1, -2, 1, -2)
-	whiteRimFrame.BackgroundTransparency = 1
-	whiteRimFrame.Active = false
-	whiteRimFrame.ZIndex = 5
-	whiteRimFrame.Parent = outer
-	local whiteStroke = Instance.new("UIStroke")
-	whiteStroke.Color = Color3.fromRGB(240, 240, 248)
-	whiteStroke.Thickness = 1.4
-	whiteStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	whiteStroke.Parent = whiteRimFrame
+	-- Authentic Pilgrammed hand-sketched ink bar frame (ScaleType.Stretch — zero straight UIStroke lines!)
+	InkTheme.CreateSketchBarFrame(
+		outer,
+		1,
+		Color3.fromRGB(14, 12, 18),
+		Color3.fromRGB(246, 244, 240),
+		0.04,
+		filigreeSide == "Right"
+	)
 
 	addOrnateFiligree(outer, filigreeSide, accentCol)
 
 	local track = Instance.new("Frame")
 	track.Name = "Track"
-	track.Position = UDim2.fromOffset(2, 2)
-	track.Size = UDim2.new(1, -4, 1, -4)
-	track.BackgroundColor3 = Color3.fromRGB(16, 14, 20)
+	track.Position = UDim2.fromOffset(4, 3)
+	track.Size = UDim2.new(1, -8, 1, -6)
+	track.BackgroundTransparency = 1
 	track.BorderSizePixel = 0
 	track.ClipsDescendants = true
 	track.Active = false
+	track.ZIndex = 2
 	track.Parent = outer
 
 	local ghostFill = Instance.new("Frame")
@@ -173,7 +162,7 @@ local function buildPilgrammedBar(
 	ghostFill.BackgroundColor3 = ghostColor
 	ghostFill.BorderSizePixel = 0
 	ghostFill.Active = false
-	ghostFill.ZIndex = 1
+	ghostFill.ZIndex = 2
 	ghostFill.Parent = track
 
 	local mainFill = Instance.new("Frame")
@@ -182,7 +171,7 @@ local function buildPilgrammedBar(
 	mainFill.BackgroundColor3 = Color3.new(1, 1, 1)
 	mainFill.BorderSizePixel = 0
 	mainFill.Active = false
-	mainFill.ZIndex = 2
+	mainFill.ZIndex = 3
 	mainFill.Parent = track
 
 	local grad = Instance.new("UIGradient")
@@ -198,7 +187,7 @@ local function buildPilgrammedBar(
 	splitSheen.BackgroundTransparency = 0.80
 	splitSheen.BorderSizePixel = 0
 	splitSheen.Active = false
-	splitSheen.ZIndex = 3
+	splitSheen.ZIndex = 4
 	splitSheen.Parent = mainFill
 
 	local label = Instance.new("TextLabel")
@@ -211,8 +200,8 @@ local function buildPilgrammedBar(
 	label.TextColor3 = Color3.new(1, 1, 1)
 	label.Text = initialText
 	label.Active = false
-	label.ZIndex = 4
-	label.Parent = track
+	label.ZIndex = 7
+	label.Parent = outer
 
 	local textStroke = Instance.new("UIStroke")
 	textStroke.Color = Color3.new(0, 0, 0)
@@ -270,21 +259,36 @@ function PilgrammedStatusHud.Start()
 	deviceScale.Scale = 1
 	deviceScale.Parent = vitalWrap
 
-	-- Whisper-thin 4px subtle EXP hairline bar right above HP/Mana (zero bulky text strip!)
+	-- Whisper-thin hand-sketched EXP hairline bar right above HP/Mana (zero straight UIStroke!)
 	local expTrack = Instance.new("Frame")
 	expTrack.Name = "ExpHairline"
 	expTrack.AnchorPoint = Vector2.new(0.5, 0)
-	expTrack.Position = UDim2.new(0.5, 0, 0, 1)
-	expTrack.Size = UDim2.fromOffset(totalBarW - 36, 4)
-	expTrack.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-	expTrack.BackgroundTransparency = 0.25
+	expTrack.Position = UDim2.new(0.5, 0, 0, 0)
+	expTrack.Size = UDim2.fromOffset(totalBarW - 36, 6)
+	expTrack.BackgroundTransparency = 1
 	expTrack.BorderSizePixel = 0
 	expTrack.Active = false
 	expTrack.Parent = vitalWrap
-	local expStroke = Instance.new("UIStroke")
-	expStroke.Color = Color3.fromRGB(0, 0, 0)
-	expStroke.Thickness = 1.2
-	expStroke.Parent = expTrack
+
+	local _expBg, expRim = InkTheme.CreateSketchBarFrame(
+		expTrack,
+		1,
+		Color3.fromRGB(12, 12, 16),
+		Color3.fromRGB(186, 186, 198),
+		0.22,
+		false
+	)
+	expRim.ImageTransparency = 0.18
+
+	local expInner = Instance.new("Frame")
+	expInner.Name = "ExpInner"
+	expInner.Position = UDim2.fromOffset(3, 1)
+	expInner.Size = UDim2.new(1, -6, 1, -2)
+	expInner.BackgroundTransparency = 1
+	expInner.ClipsDescendants = true
+	expInner.Active = false
+	expInner.ZIndex = 2
+	expInner.Parent = expTrack
 
 	local expFill = Instance.new("Frame")
 	expFill.Name = "ExpFill"
@@ -292,7 +296,8 @@ function PilgrammedStatusHud.Start()
 	expFill.BackgroundColor3 = Color3.fromRGB(116, 224, 128)
 	expFill.BorderSizePixel = 0
 	expFill.Active = false
-	expFill.Parent = expTrack
+	expFill.ZIndex = 3
+	expFill.Parent = expInner
 
 	local row = Instance.new("Frame")
 	row.Name = "StatusBarRow"

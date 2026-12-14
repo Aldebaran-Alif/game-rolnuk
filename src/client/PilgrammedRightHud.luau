@@ -618,7 +618,7 @@ function PilgrammedRightHud.Start(
 	mainWin.Visible = false
 	mainWin.Parent = backdrop
 
-	InkTheme.CreateInkCloudBackdrop(mainWin, InkTheme.COLORS.CloudSlate, 0.14, 3, true, 0.78, true)
+	InkTheme.CreateInkCloudBackdrop(mainWin, InkTheme.COLORS.CloudSlate, 0.14, 3, true, 0.91, true)
 
 	local mainWinScale = Instance.new("UIScale")
 	mainWinScale.Scale = 1
@@ -693,7 +693,7 @@ function PilgrammedRightHud.Start(
 	helpWin.Visible = false
 	helpWin.Parent = backdrop
 
-	InkTheme.CreateInkCloudBackdrop(helpWin, InkTheme.COLORS.CloudDeep, 0.10, 3, true, 0.80, true)
+	InkTheme.CreateInkCloudBackdrop(helpWin, InkTheme.COLORS.CloudDeep, 0.10, 3, true, 0.91, true)
 
 	local helpWinScale = Instance.new("UIScale")
 	helpWinScale.Scale = 1
