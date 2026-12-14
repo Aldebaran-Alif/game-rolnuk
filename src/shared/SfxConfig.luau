@@ -96,19 +96,11 @@ SfxConfig.Defs = {
 		priority = 4,
 		layers = {
 			{
-				ids = { "rbxassetid://9120734010" }, -- Airy rising spin whoosh
-				volume = 0.48,
-				pitchMin = 0.94,
-				pitchMax = 1.03,
-				source = "Creator Store, Roblox-licensed, ProSoundEffects - Whoosh Rising Swish Airy 2",
-			},
-			{
-				ids = { "rbxassetid://9125496164" }, -- Thick low midrange weapon cleave body
+				ids = { "rbxassetid://9126014013" }, -- Clean sharp blade cleave (no airy wind-suction tail)
 				volume = 0.42,
-				pitchMin = 0.84,
+				pitchMin = 0.86,
 				pitchMax = 0.92,
-				delay = 0.03,
-				source = "Creator Store, Roblox-licensed, ProSoundEffects - Dowel Swish Bamboo Thick 11",
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Swish Med High End Sharp Swords 18",
 			},
 		},
 	},
@@ -579,17 +571,18 @@ SfxConfig.Defs = {
 		priority = 5,
 		layers = {
 			{
-				ids = { "rbxassetid://113873042296189" }, -- Official APM celebratory stinger
-				volume = 0.44,
-				pitchMin = 1.0,
-				pitchMax = 1.0,
-				source = "Creator Store, Roblox-licensed, APMOfficial - Feel Like That (stinger)",
+				ids = { "rbxassetid://9114619050" }, -- Simple bright ascending two-note RPG bell chime (note 1)
+				volume = 0.36,
+				pitchMin = 1.18,
+				pitchMax = 1.18,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Glass Tinks 2",
 			},
 			{
-				ids = { "rbxassetid://9114619050" }, -- Sparkle chime accent
-				volume = 0.32,
-				pitchMin = 1.38,
-				pitchMax = 1.38,
+				ids = { "rbxassetid://9114619050" }, -- Ascending crisp chime finish (note 2)
+				volume = 0.42,
+				pitchMin = 1.50,
+				pitchMax = 1.50,
+				delay = 0.11,
 				source = "Creator Store, Roblox-licensed, ProSoundEffects - Glass Tinks 2",
 			},
 		},

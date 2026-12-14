@@ -807,7 +807,6 @@ local function performSwordHeavySpin(char: Model, hum: Humanoid, root: BasePart,
 		end
 		root.AssemblyLinearVelocity = aimDir * heavyDef.lungeSpeed + Vector3.new(0, math.max(root.AssemblyLinearVelocity.Y, 0), 0)
 		PilgrammedVFX.PlaySpinWindGust(root, heavyDef.spinDuration / spd, true)
-		SfxController.Play("HeavySpin", nil, { isLocal = true })
 	end)
 
 	if combatAction then
@@ -1055,7 +1054,6 @@ local function bindRemoteCharacter(player: Player, char: Model)
 				task.delay(CombatConfig.HeavySpin.windup / rSpd, function()
 					if root.Parent then
 						PilgrammedVFX.PlaySpinWindGust(root, CombatConfig.HeavySpin.spinDuration / rSpd, false)
-						SfxController.Play("HeavySpin", root)
 					end
 				end)
 			end
