@@ -313,8 +313,8 @@ local EnemyConfig = {
 			respawnDelay = 6.0,
 			heavyCooldown = 2.1,
 			comboBreakRange = 13.5,
-			staggerDuration = 1.30, -- full stagger on Heavy Parry or Poise Break
-			parryRecoilDuration = 0.52, -- brief recoil interrupt on Basic Parry
+			staggerDuration = 2.25, -- full stagger on Heavy Parry or Poise Break
+			parryRecoilDuration = 1.30, -- rewarding brief parry stun on Basic Parry (1-2 counter swings!)
 			poiseMax = 100,
 			basicParryPoiseDamage = 38, -- 3 Basic Parries = Poise Break!
 			poiseDecayDelay = 4.5,
@@ -355,8 +355,8 @@ local EnemyConfig = {
 			respawnDelay = 9.0,
 			heavyCooldown = 2.0,
 			comboBreakRange = 14.0,
-			staggerDuration = 1.20,
-			parryRecoilDuration = 0.48,
+			staggerDuration = 2.10,
+			parryRecoilDuration = 1.20,
 			poiseMax = 120,
 			basicParryPoiseDamage = 34, -- 4 Basic Parries = Poise Break!
 			poiseDecayDelay = 4.5,
@@ -402,8 +402,8 @@ local EnemyConfig = {
 			respawnDelay = 7.5,
 			heavyCooldown = 2.5,
 			comboBreakRange = 24.0,
-			staggerDuration = 1.45,
-			parryRecoilDuration = 0.54,
+			staggerDuration = 2.40,
+			parryRecoilDuration = 1.35,
 			poiseMax = 100,
 			basicParryPoiseDamage = 38, -- 3 Basic Parries = Poise Break!
 			poiseDecayDelay = 4.5,
@@ -477,8 +477,8 @@ local EnemyConfig = {
 			respawnDelay = 12.0,
 			heavyCooldown = 3.0,
 			comboBreakRange = 18.0,
-			staggerDuration = 1.35,
-			parryRecoilDuration = 0.52,
+			staggerDuration = 2.30,
+			parryRecoilDuration = 1.30,
 			poiseMax = 90,
 			basicParryPoiseDamage = 36, -- 3 Basic Parries = Poise Break!
 			poiseDecayDelay = 4.5,

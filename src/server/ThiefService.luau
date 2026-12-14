@@ -2193,7 +2193,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 		return
 	end
 
-	-- ParryRecoil state (brief ~0.46-0.54s interrupt when player Parries a Basic Attack without breaking Poise)
+	-- ParryRecoil state (1.2-1.35s rewarding counter-window when player Parries a Basic Attack without breaking Poise)
 	if agent.state == "ParryRecoil" then
 		if now >= agent.parryRecoilUntil then
 			hum.AutoRotate = true
@@ -3002,11 +3002,12 @@ function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos
 		end
 	end
 
-	local recoilDur = math.clamp(agent.def.parryRecoilDuration, 0.42, 0.65)
+	local recoilDur = math.clamp(agent.def.parryRecoilDuration, 0.80, 1.80)
 	agent.parryRecoilUntil = now + recoilDur
 	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + recoilDur + 0.16)
 	setEnemyState(agent, "ParryRecoil")
-	setEnemyAnim(agent.model, agent.animPrefix .. "HitFlinch", 0.85, false)
+	-- Hold clear off-balance recoil pose for full 1.2-1.35s counter window (without full Stagger stars or -80% DEF!)
+	setEnemyAnim(agent.model, agent.animPrefix .. "Stagger", 0.95, true)
 	combatFeedback:FireAllClients("ParryRecoil", agent.model, nil, math.floor(agent.poise + 0.5), nil, agent.poiseMax)
 end
 
