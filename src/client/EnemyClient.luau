@@ -519,8 +519,8 @@ local function trackEnemy(model: Instance)
 			local ringPos = if typeof(tPos) == "Vector3" then tPos else root.Position
 			st.activeTelegraphCancel = PilgrammedVFX.PlayGroundTelegraphRing(ringPos, tRad, tDur, Color3.fromRGB(255, 222, 68))
 			return
-		elseif atkId == "Backstep" then
-			-- Brief readable crouch/dust telegraph cue before the Thief launches into the backstep roll
+		elseif atkId == "Backstep" or atkId == "ApproachDash" then
+			-- Brief readable crouch/dust telegraph cue before the Thief/Brute launches into the evasive or approach roll
 			PilgrammedVFX.PlayDodgeFlash(model, root, false)
 			return
 		elseif atkId == "SlimeHop" then

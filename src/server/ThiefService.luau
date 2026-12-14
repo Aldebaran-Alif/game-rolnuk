@@ -37,13 +37,19 @@ local ThiefService = {}
 
 type EnemyState = "Idle" | "Alert" | "Chase" | "Attack" | "Backstep" | "Recover" | "Hitstun" | "Staggered" | "Return" | "Dead"
 
-local BACKSTEP_TELEGRAPH = 0.14
+local BACKSTEP_TELEGRAPH = 0.13
 local BACKSTEP_DURATION = 0.28
 local BACKSTEP_TOTAL = BACKSTEP_TELEGRAPH + BACKSTEP_DURATION
-local BACKSTEP_SPEED_THIEF = 30
-local BACKSTEP_SPEED_ARMORED = 24
-local BACKSTEP_COOLDOWN_MIN = 4.6
-local BACKSTEP_COOLDOWN_MAX = 6.2
+local BACKSTEP_SPEED_THIEF = 31
+local BACKSTEP_SPEED_BRUTE = 25
+local APPROACH_SPEED_THIEF = 33
+local APPROACH_SPEED_BRUTE = 26
+local DASH_COOLDOWN_THIEF_MIN = 2.6
+local DASH_COOLDOWN_THIEF_MAX = 3.8
+local DASH_COOLDOWN_BRUTE_MIN = 4.5
+local DASH_COOLDOWN_BRUTE_MAX = 6.0
+local APPROACH_DIST_MIN = 10.0
+local APPROACH_DIST_MAX = 22.0
 
 type ThiefAgent = {
 	def: EnemyConfig.EnemyDef,
@@ -76,6 +82,7 @@ type ThiefAgent = {
 	backstepStartedAt: number,
 	backstepDir: Vector3,
 	backstepSpeed: number,
+	backstepMode: "Backstep" | "Approach",
 	backstepLaunched: boolean,
 	hitstunUntil: number,
 	hitstunChainCount: number,
@@ -471,10 +478,7 @@ local function buildThiefModel(
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
 	model:SetAttribute("WeaponId", weaponSpec.id)
 	model:SetAttribute("WeaponName", weaponSpec.displayName)
-	local nameSuffix = if def.defense > 0
-		then string.format(" (%s • DEF %d)", weaponSpec.shortLabel, def.defense)
-		else (" (" .. weaponSpec.shortLabel .. ")")
-	model:SetAttribute("EnemyDisplayName", def.displayName .. nameSuffix)
+	model:SetAttribute("EnemyDisplayName", def.displayName)
 	model:SetAttribute("EnemyState", "Idle")
 	model:SetAttribute("EnemyAnim", "Thief_Idle")
 	model:SetAttribute("EnemyAnimSpeed", 1)
@@ -736,9 +740,9 @@ local function buildEnvRaycastParams(): RaycastParams
 	return params
 end
 
--- Verifies a candidate backstep direction has no blocking wall, solid ground (no cliff drop), and stays inside safe leash bounds
-local function findSafeBackstepDir(agent: ThiefAgent, awayDir: Vector3, dist: number): Vector3?
-	local flat = Vector3.new(awayDir.X, 0, awayDir.Z)
+-- Verifies a candidate dash direction has no blocking wall, solid ground (no cliff drop), and stays inside safe leash bounds
+local function findSafeDashDir(agent: ThiefAgent, baseVec: Vector3, dist: number, anglesDeg: { number }): Vector3?
+	local flat = Vector3.new(baseVec.X, 0, baseVec.Z)
 	if flat.Magnitude < 1e-4 then
 		return nil
 	end
@@ -746,14 +750,13 @@ local function findSafeBackstepDir(agent: ThiefAgent, awayDir: Vector3, dist: nu
 	local origin = agent.root.Position
 	local rayParams = buildEnvRaycastParams()
 
-	local anglesDeg = { 0, -28, 28 }
 	for _, deg in anglesDeg do
 		local rad = math.rad(deg)
 		local c = math.cos(rad)
 		local s = math.sin(rad)
 		local dir = Vector3.new(baseDir.X * c - baseDir.Z * s, 0, baseDir.X * s + baseDir.Z * c).Unit
 
-		-- 1. Wall check at torso height so Thief never clips into rocks/fences/buildings
+		-- 1. Wall check at torso height so Thief/Brute never clips into rocks/fences/buildings
 		local wallHit = workspace:Raycast(origin + Vector3.new(0, 0.5, 0), dir * (dist + 2.4), rayParams)
 		if wallHit then
 			continue
@@ -785,7 +788,7 @@ local function findSafeBackstepDir(agent: ThiefAgent, awayDir: Vector3, dist: nu
 	return nil
 end
 
-local function tryStartBackstep(agent: ThiefAgent, threatPos: Vector3, now: number): boolean
+local function tryStartDash(agent: ThiefAgent, mode: "Backstep" | "Approach", refPos: Vector3, now: number): boolean
 	if agent.def.archetype == "Slime" then
 		return false
 	end
@@ -796,22 +799,44 @@ local function tryStartBackstep(agent: ThiefAgent, threatPos: Vector3, now: numb
 		return false
 	end
 
-	local away = Vector3.new(agent.root.Position.X - threatPos.X, 0, agent.root.Position.Z - threatPos.Z)
-	if away.Magnitude < 1e-4 then
-		away = -agent.root.CFrame.LookVector
+	local isBrute = (agent.def.archetype == "ArmoredThief")
+	local baseVec: Vector3
+	local spd: number
+	local angles: { number }
+	if mode == "Approach" then
+		baseVec = Vector3.new(refPos.X - agent.root.Position.X, 0, refPos.Z - agent.root.Position.Z)
+		spd = if isBrute then APPROACH_SPEED_BRUTE else APPROACH_SPEED_THIEF
+		-- Prefer slight diagonal flanking approach left/right before straight forward
+		if rng:NextNumber() < 0.5 then
+			angles = { -22, 22, 0 }
+		else
+			angles = { 22, -22, 0 }
+		end
+	else
+		baseVec = Vector3.new(agent.root.Position.X - refPos.X, 0, agent.root.Position.Z - refPos.Z)
+		spd = if isBrute then BACKSTEP_SPEED_BRUTE else BACKSTEP_SPEED_THIEF
+		angles = { 0, -28, 28 }
 	end
-	local spd = if agent.def.archetype == "ArmoredThief" then BACKSTEP_SPEED_ARMORED else BACKSTEP_SPEED_THIEF
+	if baseVec.Magnitude < 1e-4 then
+		baseVec = if mode == "Approach" then agent.root.CFrame.LookVector else -agent.root.CFrame.LookVector
+	end
+
 	local expectedDist = spd * BACKSTEP_DURATION
-	local safeDir = findSafeBackstepDir(agent, away, expectedDist)
+	if mode == "Approach" then
+		expectedDist = math.min(expectedDist, math.max(4.5, baseVec.Magnitude - 3.6))
+	end
+	local safeDir = findSafeDashDir(agent, baseVec, expectedDist, angles)
 	if not safeDir then
 		return false
 	end
 
-	local cdBonus = if agent.def.archetype == "ArmoredThief" then 1.4 else 0
-	agent.backstepCooldownUntil = now + rng:NextNumber(BACKSTEP_COOLDOWN_MIN, BACKSTEP_COOLDOWN_MAX) + cdBonus
+	local cdMin = if isBrute then DASH_COOLDOWN_BRUTE_MIN else DASH_COOLDOWN_THIEF_MIN
+	local cdMax = if isBrute then DASH_COOLDOWN_BRUTE_MAX else DASH_COOLDOWN_THIEF_MAX
+	agent.backstepCooldownUntil = now + rng:NextNumber(cdMin, cdMax)
 	agent.backstepStartedAt = now
 	agent.backstepDir = safeDir
 	agent.backstepSpeed = spd
+	agent.backstepMode = mode
 	agent.backstepLaunched = false
 	agent.activeAttack = nil
 	table.clear(agent.attackQueue)
@@ -819,11 +844,11 @@ local function tryStartBackstep(agent: ThiefAgent, threatPos: Vector3, now: numb
 
 	agent.humanoid:MoveTo(agent.root.Position)
 	agent.humanoid.AutoRotate = false
-	faceFlat(agent.root, -safeDir) -- Keep facing the player during the telegraph crouch!
+	faceFlat(agent.root, refPos - agent.root.Position)
 
 	setEnemyState(agent, "Backstep")
 	agent.model:SetAttribute("EnemyBackstepDir", safeDir)
-	agent.model:SetAttribute("EnemyTelegraph", "Backstep")
+	agent.model:SetAttribute("EnemyTelegraph", if mode == "Approach" then "ApproachDash" else "Backstep")
 	agent.model:SetAttribute("EnemyTelegraphT", workspace:GetServerTimeNow())
 	setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1.25, true)
 	return true
@@ -1121,10 +1146,11 @@ local function spawnEnemy(def: EnemyConfig.EnemyDef, homePos: Vector3, homeYaw: 
 		slamTargetPos = homePos,
 		hitIndex = 0,
 		recoverUntil = 0,
-		backstepCooldownUntil = os.clock() + rng:NextNumber(2.0, 3.8),
+		backstepCooldownUntil = os.clock() + rng:NextNumber(1.4, 2.8),
 		backstepStartedAt = 0,
 		backstepDir = Vector3.new(0, 0, 1),
 		backstepSpeed = BACKSTEP_SPEED_THIEF,
+		backstepMode = "Backstep",
 		backstepLaunched = false,
 		hitstunUntil = 0,
 		hitstunChainCount = 0,
@@ -1227,7 +1253,7 @@ local function stepAgent(agent: ThiefAgent, now: number)
 		return
 	end
 
-	-- Backstep evasive roll/dash state (brief telegraph -> server-authoritative wall/cliff-safe dash -> crisp recovery)
+	-- Evasive Backstep & Approach Dash roll state (brief telegraph -> server-authoritative wall/cliff-safe roll -> crisp recovery)
 	if agent.state == "Backstep" then
 		local elapsed = now - agent.backstepStartedAt
 		if elapsed < BACKSTEP_TELEGRAPH then
@@ -1244,7 +1270,15 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			setEnemyAnim(agent.model, agent.animPrefix .. "Backstep", 1.15, false)
 		end
 
-		if elapsed < BACKSTEP_TOTAL then
+		local approachArrived = false
+		if agent.backstepMode == "Approach" and targetRoot then
+			local remFlat = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z).Magnitude
+			if remFlat <= 3.8 then
+				approachArrived = true
+			end
+		end
+
+		if elapsed < BACKSTEP_TOTAL and not approachArrived then
 			local rayParams = buildEnvRaycastParams()
 			local wallSoon = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), agent.backstepDir * 2.5, rayParams)
 			local floorAhead = workspace:Raycast(root.Position + agent.backstepDir * 2.2 + Vector3.new(0, 2.5, 0), Vector3.new(0, -8.5, 0), rayParams)
@@ -1262,14 +1296,18 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			return
 		end
 
-		-- Backstep finished: settle velocity, face player, short recovery before next action
+		-- Dash finished: settle velocity, face player, crisp recovery before next action
 		root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
 		hum.AutoRotate = true
 		if targetRoot then
 			faceFlat(root, targetRoot.Position - root.Position)
 		end
-		agent.recoverUntil = now + 0.22
-		agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + 0.38)
+		if agent.backstepMode == "Approach" then
+			agent.recoverUntil = now + 0.10
+		else
+			agent.recoverUntil = now + 0.22
+			agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + 0.34)
+		end
 		setEnemyState(agent, "Recover")
 		setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
 		return
@@ -1380,8 +1418,8 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			-- Occasionally backstep cleanly after finishing a combo if player is still in close quarters
 			if targetRoot then
 				local postDist = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z).Magnitude
-				local postChance = if agent.def.archetype == "ArmoredThief" then 0.22 else 0.36
-				if postDist <= 9.5 and rng:NextNumber() < postChance and tryStartBackstep(agent, targetRoot.Position, now) then
+				local postChance = if agent.def.archetype == "ArmoredThief" then 0.24 else 0.44
+				if postDist <= 9.5 and rng:NextNumber() < postChance and tryStartDash(agent, "Backstep", targetRoot.Position, now) then
 					return
 				end
 			end
@@ -1507,6 +1545,14 @@ local function stepAgent(agent: ThiefAgent, now: number)
 			end
 		end
 
+		-- Mid-range gap closer: Approach Dash (forward/diagonal roll) at ~10-22 studs for dynamic duels
+		if flatDist >= APPROACH_DIST_MIN and flatDist <= APPROACH_DIST_MAX then
+			local approachChance = if agent.def.archetype == "ArmoredThief" then 0.10 else 0.20
+			if rng:NextNumber() < approachChance and tryStartDash(agent, "Approach", targetRoot.Position, now) then
+				return
+			end
+		end
+
 		-- Move toward player (stop just outside personal space so NPCs don't push the player)
 		if flatDist > 4.2 then
 			if now >= agent.nextMoveCmdAt then
@@ -1514,9 +1560,9 @@ local function stepAgent(agent: ThiefAgent, now: number)
 				hum:MoveTo(targetRoot.Position)
 			end
 		else
-			-- If player crowds point-blank while combo is cooling down, Thief may backstep to create space
-			local closeChance = if agent.def.archetype == "ArmoredThief" then 0.18 else 0.30
-			if now < agent.comboCooldownUntil and rng:NextNumber() < closeChance and tryStartBackstep(agent, targetRoot.Position, now) then
+			-- If player crowds point-blank while combo is cooling down, Thief/Brute may backstep to create space
+			local closeChance = if agent.def.archetype == "ArmoredThief" then 0.20 else 0.38
+			if now < agent.comboCooldownUntil and rng:NextNumber() < closeChance and tryStartDash(agent, "Backstep", targetRoot.Position, now) then
 				return
 			end
 			hum:MoveTo(root.Position)
@@ -1640,9 +1686,9 @@ function ThiefService.Start()
 			end
 			-- Occasionally react to non-stagger hits with a backstep (only when free in Chase/Recover, never during Stagger/Attack)
 			if attackerHrp and (agent.state == "Chase" or agent.state == "Recover") then
-				local reactChance = if agent.def.archetype == "ArmoredThief" then 0.14 else 0.22
+				local reactChance = if agent.def.archetype == "ArmoredThief" then 0.16 else 0.30
 				if rng:NextNumber() < reactChance then
-					tryStartBackstep(agent, attackerHrp.Position, os.clock())
+					tryStartDash(agent, "Backstep", attackerHrp.Position, os.clock())
 				end
 			end
 			return
