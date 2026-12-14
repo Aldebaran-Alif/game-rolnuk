@@ -21,11 +21,12 @@ local BanditMineBuilder = require(script.Parent:WaitForChild("World"):WaitForChi
 local BigBayBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BigBayBuilder"))
 local ForestBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("ForestBuilder"))
 local MountainBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("MountainBuilder"))
+local StylizedFoliageBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("StylizedFoliageBuilder"))
 
 export type TreeSite = {
 	x: number,
 	z: number,
-	forcedTier: string?, -- optional bias ("Small"|"Medium"|"Large"|"Giant") for scenic hero trees
+	forcedTier: string?, -- optional bias ("Sapling"|"Medium"|"Large"|"Giant") for mature trees & young saplings
 }
 
 -- Authentic Pilgrammed Biome Palettes (calm eye-comfortable desaturated earthy greens, snowy Cold Trail slate & warm dirt)
@@ -893,63 +894,86 @@ local TREE_SITES: { TreeSite } = {
 	{ x = 104, z = -188, forcedTier = "Giant" },
 	{ x = 68, z = -224, forcedTier = "Medium" },
 	-- =========================================================================
-	-- NATURAL PRAIRIE GROVES (10 curated organic groves across expanded Z=-345..+365!)
-	-- Wide open wind-swept fighting meadows preserved cleanly between every grove!
+	-- NATURAL PRAIRIE GROVES (12 perimeter hillside & bluff groves across Z=-355..+375!)
+	-- Clustered densely along hillsides, riverbanks & cliff edges; center fighting plains stay wide open!
+	-- Mix of Mature choppable trees (Medium/Large/Giant) & Young un-choppable Saplings (Tunas) on grove fringes!
 	-- =========================================================================
-	-- Grove 1: Bridge East Entrance Copse (North of bridge road)
-	{ x = 84, z = -34, forcedTier = "Large" },
-	{ x = 98, z = -48, forcedTier = "Medium" },
-	{ x = 76, z = -54, forcedTier = "Small" },
-	-- Grove 2: Bridge South Riverbank Grove
+	-- Grove 1: Bridge East Entrance & North Riverbank Copse
+	{ x = 84, z = -36, forcedTier = "Large" },
+	{ x = 98, z = -50, forcedTier = "Medium" },
+	{ x = 76, z = -56, forcedTier = "Sapling" },
+	{ x = 82, z = -78, forcedTier = "Large" },
+	{ x = 98, z = -88, forcedTier = "Medium" },
+	{ x = 112, z = -66, forcedTier = "Sapling" },
+	-- Grove 2: Bridge South Riverbank & West Coastline Grove
 	{ x = 82, z = 44, forcedTier = "Giant" },
 	{ x = 96, z = 58, forcedTier = "Medium" },
-	{ x = 74, z = 68, forcedTier = "Small" },
-	{ x = 112, z = 50, forcedTier = "Medium" },
+	{ x = 74, z = 68, forcedTier = "Sapling" },
+	{ x = 112, z = 52, forcedTier = "Medium" },
+	{ x = 86, z = 96, forcedTier = "Large" },
+	{ x = 104, z = 106, forcedTier = "Sapling" },
 	-- Grove 3: Northwest Watchtower Hill Grove (flanking Watchtower at 142, -148)
 	{ x = 112, z = -132, forcedTier = "Giant" },
 	{ x = 122, z = -166, forcedTier = "Large" },
-	{ x = 104, z = -152, forcedTier = "Small" },
-	{ x = 166, z = -172, forcedTier = "Medium" },
-	-- Grove 4: Far North Sea-Bluff Grove (Z = -260..-340 overlooking Northern Ocean!)
-	{ x = 126, z = -278, forcedTier = "Giant" },
-	{ x = 142, z = -296, forcedTier = "Medium" },
-	{ x = 112, z = -298, forcedTier = "Small" },
+	{ x = 104, z = -152, forcedTier = "Sapling" },
+	{ x = 166, z = -174, forcedTier = "Medium" },
+	{ x = 118, z = -196, forcedTier = "Large" },
+	{ x = 136, z = -206, forcedTier = "Sapling" },
+	-- Grove 4: Far North Sea-Bluff Groves (Z = -258..-348 framing the Northern Ocean!)
+	{ x = 114, z = -274, forcedTier = "Giant" },
+	{ x = 134, z = -290, forcedTier = "Large" },
+	{ x = 104, z = -296, forcedTier = "Medium" },
+	{ x = 148, z = -272, forcedTier = "Sapling" },
 	{ x = 228, z = -286, forcedTier = "Large" },
-	{ x = 246, z = -302, forcedTier = "Medium" },
-	{ x = 236, z = -322, forcedTier = "Small" },
-	-- Grove 5: Bandit Mine Ridge Fringe (framing approach to Bandit Mine at 288, -172)
-	{ x = 244, z = -132, forcedTier = "Large" },
-	{ x = 262, z = -124, forcedTier = "Medium" },
-	{ x = 242, z = -214, forcedTier = "Giant" },
-	{ x = 264, z = -222, forcedTier = "Small" },
-	-- Grove 6: Central-East Crossroads Crest Copse (keeps mirror & highway open!)
-	{ x = 242, z = -54, forcedTier = "Giant" },
-	{ x = 258, z = -40, forcedTier = "Medium" },
-	{ x = 254, z = -68, forcedTier = "Small" },
-	{ x = 264, z = 46, forcedTier = "Large" },
-	{ x = 280, z = 60, forcedTier = "Medium" },
-	{ x = 250, z = 62, forcedTier = "Small" },
-	-- Grove 7: Vista Arch Southern Meadow Grove (framing arch at 168, 82)
-	{ x = 136, z = 114, forcedTier = "Large" },
-	{ x = 152, z = 128, forcedTier = "Medium" },
-	{ x = 124, z = 134, forcedTier = "Small" },
-	-- Grove 8: Southwest Coastal Meadow Grove
+	{ x = 248, z = -302, forcedTier = "Medium" },
+	{ x = 236, z = -324, forcedTier = "Sapling" },
+	{ x = 266, z = -290, forcedTier = "Giant" },
+	{ x = 278, z = -314, forcedTier = "Medium" },
+	-- Grove 5: Bandit Mine Ridge & Eastern Cliff Fringe (framing Mine entrance at 288, -172)
+	{ x = 248, z = -130, forcedTier = "Large" },
+	{ x = 268, z = -122, forcedTier = "Medium" },
+	{ x = 284, z = -104, forcedTier = "Large" },
+	{ x = 258, z = -108, forcedTier = "Sapling" },
+	{ x = 244, z = -214, forcedTier = "Giant" },
+	{ x = 266, z = -224, forcedTier = "Medium" },
+	{ x = 278, z = -246, forcedTier = "Large" },
+	{ x = 254, z = -242, forcedTier = "Sapling" },
+	-- Grove 6: Eastern Forest Foothill Border Groves (hugging X = 256..294 north & south of Forest Stairs)
+	{ x = 262, z = -54, forcedTier = "Giant" },
+	{ x = 282, z = -48, forcedTier = "Large" },
+	{ x = 254, z = -72, forcedTier = "Sapling" },
+	{ x = 286, z = -76, forcedTier = "Medium" },
+	{ x = 268, z = 48, forcedTier = "Large" },
+	{ x = 288, z = 62, forcedTier = "Giant" },
+	{ x = 256, z = 66, forcedTier = "Sapling" },
+	{ x = 282, z = 96, forcedTier = "Medium" },
+	{ x = 272, z = 128, forcedTier = "Large" },
+	{ x = 288, z = 148, forcedTier = "Sapling" },
+	-- Grove 7: Vista Arch Western Shoulder Copse (keeps open south-central lawn wide open!)
+	{ x = 134, z = 114, forcedTier = "Large" },
+	{ x = 148, z = 132, forcedTier = "Medium" },
+	{ x = 122, z = 136, forcedTier = "Sapling" },
+	-- Grove 8: Southwest Coastal Meadow Grove (hugging western sea bluff)
 	{ x = 86, z = 178, forcedTier = "Giant" },
 	{ x = 104, z = 194, forcedTier = "Medium" },
-	{ x = 78, z = 202, forcedTier = "Small" },
-	{ x = 116, z = 176, forcedTier = "Large" },
-	-- Grove 9: South Bandit Outpost Woodland Fringe (around Outpost at 236, 248)
-	{ x = 274, z = 216, forcedTier = "Giant" },
-	{ x = 286, z = 236, forcedTier = "Medium" },
-	{ x = 268, z = 286, forcedTier = "Large" },
-	{ x = 250, z = 296, forcedTier = "Small" },
-	-- Grove 10: Far Southern Sea-Breeze Coastal Grove (Z = +300..+375 overlooking Southern Ocean!)
-	{ x = 102, z = 312, forcedTier = "Large" },
-	{ x = 118, z = 328, forcedTier = "Medium" },
-	{ x = 92, z = 336, forcedTier = "Small" },
-	{ x = 212, z = 338, forcedTier = "Giant" },
-	{ x = 230, z = 352, forcedTier = "Medium" },
-	{ x = 198, z = 356, forcedTier = "Small" },
+	{ x = 78, z = 204, forcedTier = "Sapling" },
+	{ x = 116, z = 178, forcedTier = "Large" },
+	{ x = 90, z = 236, forcedTier = "Large" },
+	{ x = 106, z = 252, forcedTier = "Sapling" },
+	-- Grove 9: South Bandit Outpost & SE Cliff Woodland Fringe (around Outpost at 236, 248)
+	{ x = 274, z = 208, forcedTier = "Giant" },
+	{ x = 288, z = 234, forcedTier = "Large" },
+	{ x = 276, z = 276, forcedTier = "Large" },
+	{ x = 260, z = 296, forcedTier = "Medium" },
+	{ x = 288, z = 296, forcedTier = "Sapling" },
+	{ x = 248, z = 308, forcedTier = "Sapling" },
+	-- Grove 10: Far Southern Sea-Breeze Coastal Groves (Z = +308..+368 framing the Southern Sea!)
+	{ x = 98, z = 310, forcedTier = "Large" },
+	{ x = 116, z = 326, forcedTier = "Medium" },
+	{ x = 88, z = 336, forcedTier = "Sapling" },
+	{ x = 216, z = 336, forcedTier = "Giant" },
+	{ x = 236, z = 348, forcedTier = "Medium" },
+	{ x = 202, z = 356, forcedTier = "Sapling" },
 	-- Southwest Coastal Bluffs below Cold Trail snowline
 	{ x = -152, z = 98, forcedTier = "Large" },
 	{ x = -124, z = 112, forcedTier = "Medium" },
@@ -994,115 +1018,10 @@ function PrairieTerrainBuilder.GetTreeSites(): { TreeSite }
 	return TREE_SITES
 end
 
--- Stylized Non-Blocky RPG Tree (uses ReplicatedStorage.PrairieFoliageTemplates MeshParts, with organic rounded fallback!)
+-- R6-Matched Stylized RPG Tree (delegates cleanly to StylizedFoliageBuilder!)
 function PrairieTerrainBuilder.BuildTree(parent: Instance, pos: Vector3, height: number, variant: number)
-	local leafPalette = {
-		Color3.fromRGB(78, 128, 56),
-		Color3.fromRGB(64, 114, 50),
-		Color3.fromRGB(96, 142, 62),
-	}
-	local barkPalette = {
-		Color3.fromRGB(92, 66, 46),
-		Color3.fromRGB(78, 56, 40),
-		Color3.fromRGB(102, 74, 52),
-	}
-	local idx = ((math.max(1, variant) - 1) % 3) + 1
-	local leafCol = leafPalette[idx]
-	local barkCol = barkPalette[idx]
-
-	local pack = ReplicatedStorage:FindFirstChild("PrairieFoliageTemplates")
-	local tmpl = if pack then pack:FindFirstChild("PrairieTree_" .. tostring(idx)) else nil
-	if tmpl and tmpl:IsA("Model") then
-		local cl = tmpl:Clone()
-		cl.Name = "StylizedPrairieTree"
-		cl.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-		cl:ScaleTo(math.clamp(height / 18.0, 0.72, 1.85))
-		local yaw = ((pos.X * 13 + pos.Z * 7) % 360)
-		cl:PivotTo(CFrame.new(pos - Vector3.new(0, 0.45, 0)) * CFrame.Angles(0, math.rad(yaw), 0))
-		for _, desc in cl:GetDescendants() do
-			if desc:IsA("BasePart") then
-				desc.Anchored = true
-				local isCanopy = string.find(string.lower(desc.Name), "canopy", 1, true) ~= nil
-				if isCanopy then
-					desc.CanCollide = false
-					desc.CanQuery = false
-					desc.CanTouch = false
-					desc.CastShadow = true
-					desc.Material = Enum.Material.LeafyGrass
-					desc.Color = leafCol
-				else
-					desc.CanCollide = true
-					desc.CanQuery = true
-					desc.CanTouch = false
-					desc.CastShadow = true
-					desc.Material = Enum.Material.Wood
-					desc.Color = barkCol
-				end
-			end
-		end
-		cl.Parent = parent
-		return
-	end
-
-	-- Organic rounded procedural fallback (zero blocky flat cubes!)
-	local m = Instance.new("Model")
-	m.Name = "StylizedPrairieTree"
-	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-
-	local s = math.clamp(height / 14.0, 0.7, 1.55)
-	local trunkW = 2.1 * s
-	local trunk = makePart(m, "Trunk", Vector3.new(height, trunkW, trunkW), CFrame.new(pos + Vector3.new(0, height * 0.5 - 0.4, 0)) * CFrame.Angles(0, 0, math.rad(90)), barkCol, Enum.Material.Wood)
-	trunk.Shape = Enum.PartType.Cylinder
-	local crownY = pos.Y + height * 0.92
-	for pIdx, pf in {
-		{ x = 0, y = 2.4 * s, z = 0, r = 9.4 * s, col = leafCol },
-		{ x = 3.8 * s, y = 0.2 * s, z = 1.6 * s, r = 7.4 * s, col = leafPalette[(idx % 3) + 1] },
-		{ x = -3.8 * s, y = 0.5 * s, z = -1.8 * s, r = 7.8 * s, col = leafPalette[((idx + 1) % 3) + 1] },
-		{ x = 0.6 * s, y = 0.1 * s, z = -3.6 * s, r = 6.8 * s, col = leafCol },
-	} do
-		local puff = makePart(m, "CanopyPuff_" .. tostring(pIdx), Vector3.new(pf.r, pf.r * 0.76, pf.r), CFrame.new(pos.X + pf.x, crownY + pf.y, pos.Z + pf.z), pf.col, Enum.Material.LeafyGrass, false)
-		puff.Shape = Enum.PartType.Ball
-	end
-	m.Parent = parent
-end
-
--- Place an organic stylized meadow bush (PrairieBush_1) grounded cleanly on Smooth Terrain!
-local function placeStylizedBush(parent: Instance, pos: Vector3, scale: number, yawRad: number, shadeIdx: number)
-	local pack = ReplicatedStorage:FindFirstChild("PrairieFoliageTemplates")
-	local tmpl = if pack then pack:FindFirstChild("PrairieBush_1") else nil
-	local cols = {
-		Color3.fromRGB(72, 122, 52),
-		Color3.fromRGB(84, 134, 58),
-		Color3.fromRGB(62, 110, 48),
-	}
-	local col = cols[(shadeIdx % #cols) + 1]
-	if tmpl and tmpl:IsA("Model") then
-		local cl = tmpl:Clone()
-		cl.Name = "PrairieBush"
-		cl.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-		cl:ScaleTo(scale)
-		cl:PivotTo(CFrame.new(pos - Vector3.new(0, 0.35, 0)) * CFrame.Angles(0, yawRad, 0))
-		for _, desc in cl:GetDescendants() do
-			if desc:IsA("BasePart") then
-				desc.Anchored = true
-				desc.CanCollide = false
-				desc.CanQuery = false
-				desc.CanTouch = false
-				desc.CastShadow = false
-				if string.find(string.lower(desc.Name), "canopy", 1, true) then
-					desc.Material = Enum.Material.LeafyGrass
-					desc.Color = col
-				else
-					desc.Material = Enum.Material.Wood
-					desc.Color = Color3.fromRGB(82, 58, 42)
-				end
-			end
-		end
-		cl.Parent = parent
-	else
-		local p = makePart(parent, "PrairieBush", Vector3.new(3.6 * scale, 2.4 * scale, 3.6 * scale), CFrame.new(pos + Vector3.new(0, 0.8 * scale, 0)), col, Enum.Material.LeafyGrass, false, false)
-		p.Shape = Enum.PartType.Ball
-	end
+	local biome: "Prairie" | "Forest" = if pos.X > 330 then "Forest" else "Prairie"
+	StylizedFoliageBuilder.BuildStaticTree(parent, "StylizedPrairieTree", pos, height, variant, biome)
 end
 
 -- ============================================================================
@@ -1230,15 +1149,121 @@ prairieHeightAt = function(x: number, z: number): number
 	return h
 end
 
-local function isOnPrairieTrail(x: number, z: number): boolean
-	local dither = math.noise(x * 0.08, z * 0.08, 7.1) * 2.4
+local function minPrairieTrailDistance(x: number, z: number): number
+	local minD = math.huge
 	for _, seg in PRAIRIE_TRAIL_SEGMENTS do
 		local d = distToSegment2D(x, z, seg[1], seg[2], seg[3], seg[4])
-		if d <= (7.2 + dither) then
-			return true
+		if d < minD then
+			minD = d
 		end
 	end
-	return false
+	return minD
+end
+
+local function isOnPrairieTrail(x: number, z: number): boolean
+	local dither = math.noise(x * 0.08, z * 0.08, 7.1) * 2.4
+	return minPrairieTrailDistance(x, z) <= (6.8 + dither)
+end
+
+function PrairieTerrainBuilder.IsOnPrairieTrail(x: number, z: number): boolean
+	return isOnPrairieTrail(x, z)
+end
+
+-- Natural Multi-Material Surface Patch Painter for The Prairie:
+-- Breaks up uniform long grass by blending swaying Grass (~60%) with short mossy LeafyGrass clearings,
+-- worn packed-earth Ground around trails/camps/bridge, and thin weathered Rock outcrops along cliffs & knolls!
+local function pickPrairieSurfaceMaterial(wx: number, wz: number, h: number): Enum.Material
+	if h <= 2.45 then
+		return Enum.Material.Sand
+	end
+
+	local dither = math.noise(wx * 0.075, wz * 0.075, 7.1) * 2.4
+	local rockNoise = math.noise(wx * 0.048, wz * 0.048, 33.7)
+	local gladeNoise = math.noise(wx * 0.017, wz * 0.017, 91.4) + math.noise(wx * 0.045, wz * 0.045, 17.8) * 0.35
+
+	-- 1. Dirt Footpaths + Short LeafyGrass Verge flanking every trail
+	local trailD = minPrairieTrailDistance(wx, wz)
+	if trailD <= (5.8 + dither) then
+		return Enum.Material.Ground
+	elseif trailD <= (11.2 + dither * 1.4) then
+		if rockNoise > 0.36 and (wx > 270 or wx < 84) then
+			return Enum.Material.Rock
+		end
+		return Enum.Material.LeafyGrass
+	end
+
+	-- 2. Bandit Camps, Coastal Campfires & Landmark Footing (worn earth core + cleared short LeafyGrass ring!)
+	local dWatchtower = math.sqrt((wx - 142) ^ 2 + (wz + 148) ^ 2)
+	if dWatchtower <= (14.5 + dither) then
+		return Enum.Material.Ground
+	elseif dWatchtower <= (26.0 + dither * 1.6) then
+		return Enum.Material.LeafyGrass
+	end
+
+	local dSouthCamp = math.sqrt((wx - 236) ^ 2 + (wz - 248) ^ 2)
+	if dSouthCamp <= (14.5 + dither) then
+		return Enum.Material.Ground
+	elseif dSouthCamp <= (26.0 + dither * 1.6) then
+		return Enum.Material.LeafyGrass
+	end
+
+	local dMirror = math.sqrt((wx - 188) ^ 2 + (wz + 42) ^ 2)
+	if dMirror <= (11.5 + dither) then
+		return if dMirror <= 6.2 and rockNoise > 0.12 then Enum.Material.Rock else Enum.Material.LeafyGrass
+	end
+
+	local dArch = math.sqrt((wx - 168) ^ 2 + (wz - 82) ^ 2)
+	if dArch <= (16.0 + dither) then
+		return if rockNoise > 0.16 then Enum.Material.Rock else Enum.Material.LeafyGrass
+	end
+
+	local dNorthFire = math.sqrt((wx - 162) ^ 2 + (wz + 324) ^ 2)
+	local dSouthFire = math.sqrt((wx - 154) ^ 2 + (wz - 358) ^ 2)
+	if dNorthFire <= (10.5 + dither * 0.8) or dSouthFire <= (10.5 + dither * 0.8) then
+		return if math.min(dNorthFire, dSouthFire) <= 5.5 then Enum.Material.Ground else Enum.Material.LeafyGrass
+	end
+
+	-- 3. Town/Bridge Entrance Apron & Forest Staircase Footing (short worn turf + subtle stone patches!)
+	if wx < 92 and math.abs(wz) < 54 then
+		if rockNoise > 0.34 and wx < 70 then
+			return Enum.Material.Rock
+		elseif gladeNoise > -0.18 then
+			return Enum.Material.LeafyGrass
+		end
+	end
+	if wx > 274 and math.abs(wz) < 42 then
+		if rockNoise > 0.24 then
+			return Enum.Material.Rock
+		end
+		return Enum.Material.LeafyGrass
+	end
+
+	-- 4. Cliff Toes & Hillside Rock Outcrops (Bandit Mine ridge, Forest eastern cliff toe, Waterfall Bluff toe)
+	local nearBanditRidge = (wx > 268 and wz >= -240 and wz <= -126)
+	local nearForestCliff = (wx > 282 and math.abs(wz) <= 325)
+	local nearWaterfallToe = (wx < 106 and wz >= -254 and wz <= -108)
+	if nearBanditRidge or nearForestCliff or nearWaterfallToe then
+		if rockNoise > 0.06 then
+			return Enum.Material.Rock
+		elseif rockNoise > -0.26 then
+			return Enum.Material.LeafyGrass
+		end
+	end
+
+	-- 5. Subtle Natural Surface Variation Across Open Prairie Meadows
+	if rockNoise > 0.44 and h > 7.2 then
+		return Enum.Material.Rock
+	end
+	if gladeNoise > 0.18 then
+		-- Natural sunlit short-turf glades & grove clearings (~32% of open meadow — breaks up solid tall grass!)
+		return Enum.Material.LeafyGrass
+	end
+	if gladeNoise < -0.44 and rockNoise < -0.15 then
+		-- Occasional small worn earth dips
+		return Enum.Material.Ground
+	end
+
+	return Enum.Material.Grass
 end
 
 local function buildSmoothPrairieTerrain()
@@ -1247,10 +1272,11 @@ local function buildSmoothPrairieTerrain()
 	-- Gentle natural ocean-to-prairie breeze so tall Terrain Grass sways gracefully!
 	workspace.GlobalWind = Vector3.new(11, 0, 5)
 	pcall(function()
-		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(92, 134, 62))
-		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(122, 94, 66))
+		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(94, 138, 60))
+		terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(110, 136, 68))
+		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(128, 98, 68))
 		terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(214, 198, 148))
-		terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(92, 102, 110))
+		terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(102, 110, 118))
 	end)
 	-- Safe edit-mode/plugin guard (Decoration & GrassLength are persisted directly on the Place in Studio!)
 	pcall(function()
@@ -1308,12 +1334,8 @@ local function buildSmoothPrairieTerrain()
 							local depthBelowSurface = (h - 2.0) - (cellBottom + CELL * 0.5)
 							if depthBelowSurface > 4.2 then
 								mY[iz] = Enum.Material.Rock
-							elseif h <= 2.45 then
-								mY[iz] = Enum.Material.Sand
-							elseif depthBelowSurface <= 2.8 and isOnPrairieTrail(wx, wz) then
-								mY[iz] = Enum.Material.Ground
 							else
-								mY[iz] = Enum.Material.Grass
+								mY[iz] = pickPrairieSurfaceMaterial(wx, wz, h)
 							end
 						end
 					end
@@ -1709,10 +1731,7 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 				local inSmoothPrairie = (fx >= 52 and fx <= 308 and fz >= -428 and fz <= 444)
 				local isTuft = (i % 3 == 0)
 				if inSmoothPrairie and isTuft then
-					-- Smooth Terrain Decoration already provides dense wind-swept grass in The Prairie; place organic shrubs sparsely instead!
-					if i % 9 == 0 and not isOnPrairieTrail(fx, fz) then
-						placeStylizedBush(natureFolder, Vector3.new(fx, gy, fz), seedRng:NextNumber(0.68, 1.12), seedRng:NextNumber(0, math.pi * 2), i)
-					end
+					-- Smooth Prairie grass & interactive Berry/Ambush Bushes are managed cleanly by Terrain & BushGatheringService!
 				else
 					makePart(
 						natureFolder,
@@ -1724,22 +1743,6 @@ function PrairieTerrainBuilder.Build(worldRoot: Folder)
 						false,
 						false
 					)
-				end
-			end
-		end
-	end
-
-	-- Organic stylized shrub clusters framing the 10 Prairie Tree Groves (leaves fighting clearings wide open!)
-	for idx, site in TREE_SITES do
-		if site.x >= 68 and site.x <= 296 and site.z >= -360 and site.z <= 375 and idx % 2 == 0 then
-			local ang = seedRng:NextNumber(0, math.pi * 2)
-			local dist = seedRng:NextNumber(4.5, 8.2)
-			local bx = site.x + math.cos(ang) * dist
-			local bz = site.z + math.sin(ang) * dist
-			if not isOnPrairieTrail(bx, bz) then
-				local bgy = PrairieTerrainBuilder.SampleWalkableGround(bx, bz)
-				if bgy and bgy >= 3.2 and bgy <= 18 then
-					placeStylizedBush(natureFolder, Vector3.new(bx, bgy, bz), seedRng:NextNumber(0.75, 1.25), seedRng:NextNumber(0, math.pi * 2), idx)
 				end
 			end
 		end

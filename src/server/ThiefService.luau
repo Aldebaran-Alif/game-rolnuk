@@ -74,6 +74,8 @@ type ThiefAgent = {
 	ambushMode: ("Floor" | "Ceiling")?,
 	ceilingPos: Vector3?,
 	ambushSlammed: boolean,
+	isBushAmbush: boolean?,
+	onBushEnded: ((killed: boolean) -> ())?,
 	wanderRadius: number,
 	state: EnemyState,
 	stateEnteredAt: number,
@@ -1960,8 +1962,9 @@ local function spawnEnemy(
 	homePos: Vector3,
 	homeYaw: number,
 	caveSpawn: EnemyConfig.CaveSpawnSpec?,
-	cavePoolKind: EnemyConfig.CavePoolKind?
-)
+	cavePoolKind: EnemyConfig.CavePoolKind?,
+	bushAmbushCb: ((killed: boolean) -> ())?
+): ThiefAgent?
 	local weaponSpec = pickWeaponForEnemy(def)
 	local model: Model, hum: Humanoid, root: BasePart
 	local resolvedHome = homePos
@@ -2015,6 +2018,8 @@ local function spawnEnemy(
 		ambushMode = ambushMode,
 		ceilingPos = ceilingPos,
 		ambushSlammed = false,
+		isBushAmbush = bushAmbushCb ~= nil,
+		onBushEnded = bushAmbushCb,
 		wanderRadius = if caveSpawn and caveSpawn.wanderRadius > 0 then caveSpawn.wanderRadius else 10,
 		state = initState,
 		stateEnteredAt = os.clock(),
@@ -2078,6 +2083,18 @@ local function spawnEnemy(
 			end
 		end
 
+		if agent.isBushAmbush then
+			task.delay(3.2, function()
+				if model.Parent then
+					model:Destroy()
+				end
+				if agent.onBushEnded then
+					agent.onBushEnded(true)
+				end
+			end)
+			return
+		end
+
 		task.delay(def.respawnDelay, function()
 			if model.Parent then
 				model:Destroy()
@@ -2100,6 +2117,7 @@ local function spawnEnemy(
 	end)
 
 	table.insert(agents, agent)
+	return agent
 end
 
 local function stepAgent(agent: ThiefAgent, now: number, dt: number)
@@ -2568,6 +2586,22 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 
 	if agent.state == "Burrowing" then
 		if (now - agent.stateEnteredAt) >= MOSSBUD_BURROW_DURATION then
+			if agent.isBushAmbush then
+				-- Bush-hiding Mossbud hopped safely back into its bush -> clean despawn & notify bush to re-arm!
+				releaseToken(agent)
+				agentByModel[agent.model] = nil
+				local idx = table.find(agents, agent)
+				if idx then
+					table.remove(agents, idx)
+				end
+				if agent.model.Parent then
+					agent.model:Destroy()
+				end
+				if agent.onBushEnded then
+					agent.onBushEnded(false)
+				end
+				return
+			end
 			root.AssemblyLinearVelocity = Vector3.zero
 			root.Anchored = true
 			root.CanCollide = false
@@ -3010,6 +3044,41 @@ function ThiefService.Start()
 			stepAgent(agent, now, dt)
 		end
 	end)
+end
+
+-- Trigger a server-authoritative Mossbud ambush leaping out of a Prairie Bush!
+function ThiefService.TriggerBushMossbudAmbush(
+	bushPos: Vector3,
+	target: Player?,
+	onEnded: ((killed: boolean) -> ())?
+): boolean
+	local mossbudDef = EnemyConfig.Defs.Mossbud
+	if not mossbudDef or not started then
+		return false
+	end
+
+	local spawnPos = bushPos + Vector3.new(0, 2.2, 0)
+	local yawDeg = rng:NextNumber(0, 360)
+	local leapDir = Vector3.new(math.cos(math.rad(yawDeg)), 0, math.sin(math.rad(yawDeg)))
+	if target and target.Character then
+		local pHrp = target.Character:FindFirstChild("HumanoidRootPart")
+		if pHrp and pHrp:IsA("BasePart") then
+			local flat = Vector3.new(pHrp.Position.X - bushPos.X, 0, pHrp.Position.Z - bushPos.Z)
+			if flat.Magnitude > 0.25 then
+				leapDir = flat.Unit
+				yawDeg = math.deg(math.atan2(-leapDir.X, -leapDir.Z))
+			end
+		end
+	end
+
+	local agent = spawnEnemy(mossbudDef, spawnPos, yawDeg, nil, nil, onEnded)
+	if not agent then
+		return false
+	end
+	startMossbudEmerge(agent, target, os.clock())
+	-- Energetic spring leap up & out of the leaves toward the surprised player!
+	agent.root.AssemblyLinearVelocity = Vector3.new(leapDir.X * 14, 24, leapDir.Z * 14)
+	return true
 end
 
 return ThiefService

@@ -520,6 +520,51 @@ function WorldAmbientVFX.Start()
 				0.85,
 				false
 			)
+		elseif kind == "SaplingShake" and typeof(pos) == "Vector3" then
+			local isRegrow = (aux == 1)
+			spawnChunkyBurst(
+				pos,
+				if isRegrow then 10 else 4,
+				{ Color3.fromRGB(84, 152, 62), Color3.fromRGB(122, 178, 72), Color3.fromRGB(64, 122, 48) },
+				{ 0.22, 0.42 },
+				if isRegrow then 14 else 7,
+				18,
+				0.58,
+				false
+			)
+		elseif kind == "BushHarvest" and typeof(pos) == "Vector3" then
+			local isBlue = (aux == 2)
+			local berryCol = if isBlue then Color3.fromRGB(58, 128, 240) else Color3.fromRGB(224, 42, 54)
+			spawnChunkyBurst(
+				pos,
+				8,
+				{ Color3.fromRGB(84, 146, 58), Color3.fromRGB(118, 168, 68), berryCol },
+				{ 0.22, 0.38 },
+				11,
+				24,
+				0.52,
+				false
+			)
+			SfxController.Play("UiClick", if typeof(model) == "Instance" and model:IsA("Model") then model.PrimaryPart else nil, {
+				pitchMult = if isBlue then 1.18 else 1.06,
+				volumeMult = 0.75,
+			})
+		elseif kind == "BushAmbush" and typeof(pos) == "Vector3" then
+			-- Dramatic flying foliage explosion + rustle when a hiding Mossbud leaps out of a bush!
+			spawnChunkyBurst(
+				pos,
+				18,
+				{ Color3.fromRGB(76, 138, 54), Color3.fromRGB(118, 170, 68), Color3.fromRGB(54, 102, 46), Color3.fromRGB(204, 84, 82) },
+				{ 0.34, 0.62 },
+				20,
+				30,
+				0.82,
+				false
+			)
+			SfxController.Play("HitNormal", if typeof(model) == "Instance" and model:IsA("Model") then model.PrimaryPart else nil, {
+				pitchMult = 0.85,
+				volumeMult = 0.80,
+			})
 		end
 	end)
 
@@ -709,6 +754,29 @@ function WorldAmbientVFX.Start()
 					if p:IsA("BasePart") and (p.Position - camPos).Magnitude < 130 then
 						local wave = math.sin(now * 5.2 + info.phase) * 0.06 + math.sin(now * 11.7 + info.phase * 1.7) * 0.035
 						pl.Brightness = info.baseBrightness * (1 + wave)
+					end
+				end
+			end
+
+			-- Subtle periodic rustle + drifting leaves tell on armed Mossbud Ambush Bushes!
+			for _, bush in CollectionService:GetTagged("AmbushBush") do
+				if bush:IsA("Model") and bush:GetAttribute("AmbushArmed") == true then
+					local prim = bush.PrimaryPart
+					if prim and (prim.Position - camPos).Magnitude < 88 then
+						local nextRustle = (bush:GetAttribute("_NextRustleT") :: number?) or 0
+						if now >= nextRustle then
+							bush:SetAttribute("_NextRustleT", now + rng:NextNumber(2.6, 4.4))
+							spawnChunkyBurst(
+								prim.Position + Vector3.new(0, 1.4, 0),
+								2,
+								{ Color3.fromRGB(86, 144, 58), Color3.fromRGB(122, 174, 70), Color3.fromRGB(204, 84, 82) },
+								{ 0.22, 0.34 },
+								4.2,
+								10,
+								0.75,
+								false
+							)
+						end
 					end
 				end
 			end

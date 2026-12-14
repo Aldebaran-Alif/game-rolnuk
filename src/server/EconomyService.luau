@@ -28,13 +28,20 @@ local MATERIAL_SELL_PRICES: { [string]: number } = {
 	stone = 4,
 	copper_ore = 10,
 	iron_ore = 18,
+	red_berry = 5,
+	blue_berry = 6,
 }
 local APPLE_HEAL_AMOUNT = 20
 local APPLE_COOLDOWN_SEC = 2.5
+local RED_BERRY_HEAL_AMOUNT = 15
+local BLUE_BERRY_HEAL_AMOUNT = 8
+local BLUE_BERRY_MANA_AMOUNT = 20
+local BERRY_COOLDOWN_SEC = 2.0
 
 local EconomyService = {}
 local lastReqAt: { [Player]: number } = {}
 local lastAppleAt: { [Player]: number } = {}
+local lastBerryAt: { [Player]: number } = {}
 local lastEnemyHitAt: { [Player]: number } = {}
 
 function EconomyService.MarkEnemyCombatHit(player: Player)
@@ -132,6 +139,7 @@ function EconomyService.Start()
 	Players.PlayerRemoving:Connect(function(p: Player)
 		lastReqAt[p] = nil
 		lastAppleAt[p] = nil
+		lastBerryAt[p] = nil
 		lastEnemyHitAt[p] = nil
 	end)
 
@@ -184,6 +192,66 @@ function EconomyService.Start()
 			return
 		end
 
+		-- Eat gathered Red Berry (+15 HP) or Blue Berry (+20 MP & +8 HP) anywhere in the world!
+		if action == "EatBerry" then
+			if offerId ~= "red_berry" and offerId ~= "blue_berry" then
+				return
+			end
+			if now - (lastBerryAt[player] or -math.huge) < BERRY_COOLDOWN_SEC then
+				return
+			end
+			local char = player.Character
+			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+			if not (char and hum) or hum.Health <= 0 then
+				return
+			end
+			if offerId == "red_berry" then
+				if slot.materials.red_berry <= 0 then
+					rewardNotify:FireClient(player, "Quest", { text = "No Red Berries left! Pick Berry Bushes in The Prairie." })
+					return
+				end
+				if hum.Health >= hum.MaxHealth then
+					rewardNotify:FireClient(player, "Quest", { text = "Health is already full!" })
+					return
+				end
+				lastBerryAt[player] = now
+				slot.materials.red_berry -= 1
+				hum.Health = math.min(hum.MaxHealth, hum.Health + RED_BERRY_HEAL_AMOUNT)
+				player:SetAttribute("Mat_RedBerry", slot.materials.red_berry)
+				char:SetAttribute(CombatConfig.AttrCombatClip, "Consume_Eat")
+				char:SetAttribute(CombatConfig.AttrCombatSeq, ((char:GetAttribute(CombatConfig.AttrCombatSeq) :: number?) or 0) + 1)
+				PlayerDataService.MarkDirty(player)
+				PlayerDataService.PushProfileState(player)
+				rewardNotify:FireClient(player, "Quest", { text = "Ate sweet Red Berry (+" .. tostring(RED_BERRY_HEAL_AMOUNT) .. " HP)!" })
+			else
+				if slot.materials.blue_berry <= 0 then
+					rewardNotify:FireClient(player, "Quest", { text = "No Blue Berries left! Pick Berry Bushes in The Prairie." })
+					return
+				end
+				local maxM = (player:GetAttribute("MaxMana") :: number?) or CombatConfig.DefaultMaxMana
+				local curM = (player:GetAttribute("Mana") :: number?) or maxM
+				if hum.Health >= hum.MaxHealth and curM >= maxM then
+					rewardNotify:FireClient(player, "Quest", { text = "Health and Mana are already full!" })
+					return
+				end
+				lastBerryAt[player] = now
+				slot.materials.blue_berry -= 1
+				hum.Health = math.min(hum.MaxHealth, hum.Health + BLUE_BERRY_HEAL_AMOUNT)
+				local newM = math.min(maxM, math.floor(curM + BLUE_BERRY_MANA_AMOUNT + 0.5))
+				player:SetAttribute("Mana", newM)
+				char:SetAttribute("Mana", newM)
+				player:SetAttribute("Mat_BlueBerry", slot.materials.blue_berry)
+				char:SetAttribute(CombatConfig.AttrCombatClip, "Consume_Eat")
+				char:SetAttribute(CombatConfig.AttrCombatSeq, ((char:GetAttribute(CombatConfig.AttrCombatSeq) :: number?) or 0) + 1)
+				PlayerDataService.MarkDirty(player)
+				PlayerDataService.PushProfileState(player)
+				rewardNotify:FireClient(player, "Quest", {
+					text = string.format("Ate Blue Berry (+%d MP, +%d HP)!", BLUE_BERRY_MANA_AMOUNT, BLUE_BERRY_HEAL_AMOUNT),
+				})
+			end
+			return
+		end
+
 		-- Sell gathered Wood or Apples at the Blacksmith's Forge (synchronous zero-yield commit!)
 		if action == "SellMaterial" then
 			if not isNearPos(player, WorldZones.Stations.Shop.position, 20) then
@@ -199,7 +267,9 @@ function EconomyService.Start()
 				elseif offerId == "slime_gel" then slot.materials.slime_gel
 				elseif offerId == "stone" then slot.materials.stone
 				elseif offerId == "copper_ore" then slot.materials.copper_ore
-				else slot.materials.iron_ore
+				elseif offerId == "iron_ore" then slot.materials.iron_ore
+				elseif offerId == "red_berry" then slot.materials.red_berry
+				else slot.materials.blue_berry
 			if qty <= 0 then
 				rewardNotify:FireClient(player, "Quest", { text = "No " .. offerId .. " to sell!" })
 				return
@@ -223,9 +293,15 @@ function EconomyService.Start()
 			elseif offerId == "copper_ore" then
 				slot.materials.copper_ore = 0
 				player:SetAttribute("Mat_CopperOre", 0)
-			else
+			elseif offerId == "iron_ore" then
 				slot.materials.iron_ore = 0
 				player:SetAttribute("Mat_IronOre", 0)
+			elseif offerId == "red_berry" then
+				slot.materials.red_berry = 0
+				player:SetAttribute("Mat_RedBerry", 0)
+			else
+				slot.materials.blue_berry = 0
+				player:SetAttribute("Mat_BlueBerry", 0)
 			end
 			slot.gold += payout
 			player:SetAttribute("Gold", slot.gold)
@@ -237,7 +313,9 @@ function EconomyService.Start()
 				elseif offerId == "slime_gel" then "Moss Petals"
 				elseif offerId == "stone" then "Stone"
 				elseif offerId == "copper_ore" then "Copper Ore"
-				else "Iron Ore"
+				elseif offerId == "iron_ore" then "Iron Ore"
+				elseif offerId == "red_berry" then "Red Berries"
+				else "Blue Berries"
 			rewardNotify:FireClient(player, "Quest", { text = string.format("Sold %d %s for +%d G!", qty, label, payout) })
 			return
 		end

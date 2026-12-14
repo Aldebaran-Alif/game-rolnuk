@@ -8,8 +8,8 @@
 --   - SOUTH (+Z, Z = +440, X = 692..744): Southern Frontier Gateway Arch for future realms + SE Forest Coast Dock
 -- Preserves all Pilgrammed Forest landmarks (Forest.png, Forest1-4.png, BjornCave.png, Simon's Cabin.png).
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PM = require(script.Parent:WaitForChild("PilgrammedMaterials"))
+local StylizedFoliageBuilder = require(script.Parent:WaitForChild("StylizedFoliageBuilder"))
 local F = PM.Forest
 local B = PM.BigBay
 
@@ -20,68 +20,9 @@ local buildRamp = PM.BuildSlopeRamp
 
 local ForestBuilder = {}
 
--- Non-Blocky Stylized RPG Forest Tree using ReplicatedStorage.PrairieFoliageTemplates (PrairieTree_1/2/3),
--- tinted in rich deep woodland greens so the Forest skyline harmonizes seamlessly with The Prairie!
+-- R6-Matched Stylized RPG Forest Tree (curved bark trunk + layered warm woodland cloud clusters)
 local function buildPilgrammedForestTree(parent: Instance, pos: Vector3, height: number, variant: number)
-	local pack = ReplicatedStorage:FindFirstChild("PrairieFoliageTemplates")
-	local tmplIdx = ((variant - 1) % 3) + 1
-	local tmpl = if pack then pack:FindFirstChild("PrairieTree_" .. tostring(tmplIdx)) else nil
-	local leaf = if variant == 1 then Color3.fromRGB(58, 108, 50) elseif variant == 2 then Color3.fromRGB(48, 96, 48) else Color3.fromRGB(72, 118, 56)
-
-	if tmpl and tmpl:IsA("Model") then
-		local cl = tmpl:Clone()
-		cl.Name = "PilgrammedForestTree"
-		cl.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-		local targetH = math.clamp(height * 1.48, 22.0, 50.0)
-		cl:ScaleTo(targetH / 20.0)
-		local yaw = math.rad(((math.floor(pos.X * 7 + pos.Z * 13) % 360) + 360) % 360)
-		cl:PivotTo(CFrame.new(pos - Vector3.new(0, 0.55, 0)) * CFrame.Angles(0, yaw, 0))
-		for _, desc in cl:GetDescendants() do
-			if desc:IsA("BasePart") then
-				desc.Anchored = true
-				local isCanopy = string.find(string.lower(desc.Name), "canopy", 1, true) ~= nil
-				if isCanopy then
-					desc.CanCollide = false
-					desc.CanQuery = false
-					desc.CanTouch = false
-					desc.CastShadow = true
-					desc.Material = Enum.Material.LeafyGrass
-					desc.Color = leaf
-				else
-					desc.CanCollide = true
-					desc.CanQuery = true
-					desc.CanTouch = false
-					desc.CastShadow = true
-					desc.Material = Enum.Material.Wood
-					desc.Color = F.BarkDark
-				end
-			end
-		end
-		cl.Parent = parent
-		return
-	end
-
-	-- Organic rounded non-blocky fallback (cylindrical trunk + ball canopy clusters)
-	local m = Instance.new("Model")
-	m.Name = "PilgrammedForestTree"
-	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	local s = math.clamp(height / 20.0, 0.85, 2.0)
-	local tw = 3.2 * s
-	local cw = 20.0 * s
-	local trunk = makePart(m, "Trunk", Vector3.new(height, tw, tw), CFrame.new(pos + Vector3.new(0, height * 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90)), F.BarkDark, Enum.Material.Wood, true, true)
-	trunk.Shape = Enum.PartType.Cylinder
-	local crownY = pos.Y + height + 1.5 * s
-	for idx, pf in {
-		{ x = 0, y = 2.6 * s, z = 0, r = cw * 0.56 },
-		{ x = cw * 0.28, y = 0, z = cw * 0.14, r = cw * 0.44 },
-		{ x = -cw * 0.28, y = 0.4 * s, z = -cw * 0.16, r = cw * 0.46 },
-		{ x = 0.10 * cw, y = 0.2 * s, z = -cw * 0.26, r = cw * 0.40 },
-		{ x = -0.10 * cw, y = -0.2 * s, z = cw * 0.26, r = cw * 0.40 },
-	} do
-		local puff = makePart(m, "Canopy_" .. tostring(idx), Vector3.new(pf.r, pf.r * 0.78, pf.r), CFrame.new(pos.X + pf.x, crownY + pf.y, pos.Z + pf.z), leaf, Enum.Material.LeafyGrass, false, true)
-		puff.Shape = Enum.PartType.Ball
-	end
-	m.Parent = parent
+	StylizedFoliageBuilder.BuildStaticTree(parent, "PilgrammedForestTree", pos, height, variant, "Forest")
 end
 
 -- Fallen / leaning ancient stone temple pillar (Forest.png)

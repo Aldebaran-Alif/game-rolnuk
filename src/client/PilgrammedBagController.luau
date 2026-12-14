@@ -1150,6 +1150,8 @@ function PilgrammedBagController.Start(
 		local stone = (LocalPlayer:GetAttribute("Mat_Stone") :: number?) or 0
 		local copperOre = (LocalPlayer:GetAttribute("Mat_CopperOre") :: number?) or 0
 		local ironOre = (LocalPlayer:GetAttribute("Mat_IronOre") :: number?) or 0
+		local redBerries = (LocalPlayer:GetAttribute("Mat_RedBerry") :: number?) or 0
+		local blueBerries = (LocalPlayer:GetAttribute("Mat_BlueBerry") :: number?) or 0
 		local mats = slotState.materials :: {
 			wood: number?,
 			apple: number?,
@@ -1157,6 +1159,8 @@ function PilgrammedBagController.Start(
 			stone: number?,
 			copper_ore: number?,
 			iron_ore: number?,
+			red_berry: number?,
+			blue_berry: number?,
 		}?
 		if mats then
 			if typeof(mats.wood) == "number" then
@@ -1177,6 +1181,12 @@ function PilgrammedBagController.Start(
 			if typeof(mats.iron_ore) == "number" then
 				ironOre = mats.iron_ore
 			end
+			if typeof(mats.red_berry) == "number" then
+				redBerries = mats.red_berry
+			end
+			if typeof(mats.blue_berry) == "number" then
+				blueBerries = mats.blue_berry
+			end
 		end
 		local potions = getSlotNumber("potions", "Potions", 0)
 
@@ -1195,6 +1205,40 @@ function PilgrammedBagController.Start(
 				onAction = if apples > 0
 					then function()
 						shopAction:FireServer("EatApple", "apple")
+					end
+					else nil,
+			})
+			table.insert(items, {
+				id = "red_berry",
+				name = "Red Berry",
+				count = math.floor(redBerries),
+				tier = 1,
+				color = Color3.fromRGB(255, 132, 138),
+				iconChar = "●",
+				iconTint = Color3.fromRGB(224, 42, 54),
+				description = "Sweet ruby-red berries picked from wild Prairie bushes. Great snack or alchemy ingredient.",
+				subNote = string.format("Restores +15 HP  •  Sell value: 5G at Blacksmith\nPick Red Berry Bushes in The Prairie  •  Owned: x%d", math.floor(redBerries)),
+				actionLabel = if redBerries > 0 then "Eat Red Berry (+15 HP)" else nil,
+				onAction = if redBerries > 0
+					then function()
+						shopAction:FireServer("EatBerry", "red_berry")
+					end
+					else nil,
+			})
+			table.insert(items, {
+				id = "blue_berry",
+				name = "Blue Berry",
+				count = math.floor(blueBerries),
+				tier = 1,
+				color = Color3.fromRGB(136, 186, 255),
+				iconChar = "●",
+				iconTint = Color3.fromRGB(58, 128, 240),
+				description = "Cool mana-rich berries picked from Prairie groves. Restores Mana & light HP or used in Alchemy.",
+				subNote = string.format("Restores +20 MP, +8 HP  •  Sell value: 6G at Blacksmith\nPick Blue Berry Bushes in The Prairie  •  Owned: x%d", math.floor(blueBerries)),
+				actionLabel = if blueBerries > 0 then "Eat Blue Berry (+20 MP)" else nil,
+				onAction = if blueBerries > 0
+					then function()
+						shopAction:FireServer("EatBerry", "blue_berry")
 					end
 					else nil,
 			})
@@ -1983,6 +2027,11 @@ function PilgrammedBagController.Start(
 	LocalPlayer:GetAttributeChangedSignal("Mat_Wood"):Connect(refreshIfOpen)
 	LocalPlayer:GetAttributeChangedSignal("Mat_Apple"):Connect(refreshIfOpen)
 	LocalPlayer:GetAttributeChangedSignal("Mat_SlimeGel"):Connect(refreshIfOpen)
+	LocalPlayer:GetAttributeChangedSignal("Mat_Stone"):Connect(refreshIfOpen)
+	LocalPlayer:GetAttributeChangedSignal("Mat_CopperOre"):Connect(refreshIfOpen)
+	LocalPlayer:GetAttributeChangedSignal("Mat_IronOre"):Connect(refreshIfOpen)
+	LocalPlayer:GetAttributeChangedSignal("Mat_RedBerry"):Connect(refreshIfOpen)
+	LocalPlayer:GetAttributeChangedSignal("Mat_BlueBerry"):Connect(refreshIfOpen)
 	LocalPlayer:GetAttributeChangedSignal("Potions"):Connect(refreshIfOpen)
 	LocalPlayer:GetAttributeChangedSignal(CombatConfig.AttrEquippedWeapon):Connect(function()
 		if activeView == "WeaponBackpack" then
