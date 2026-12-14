@@ -4,6 +4,19 @@
 
 export type EnemyArchetype = "Thief" | "ArmoredThief" | "Mossbud" | "Pebble" | "LivingRock"
 export type EnemySizeClass = "Small" | "Medium" | "Big"
+
+export type EnemyDropInfo = {
+	name: string,
+	chancePct: number,
+}
+
+export type EnemyBestiaryInfo = {
+	location: string,
+	goldText: string,
+	baseDamage: number,
+	description: string,
+	drops: { EnemyDropInfo },
+}
 export type AttackId =
 	"Combo1"
 	| "Combo2"
@@ -93,6 +106,7 @@ export type EnemyDef = {
 	hitstunImmune: boolean?, -- Big/Heavy mob: immune to regular hitstun & knockback (still recoils on Basic Parry & staggers on Heavy Parry / Poise Break!)
 	isCaveEnemy: boolean?, -- subterranean mob: uses cave floor raycasts & stays inside mine bounds
 	weaponPool: { string }?,
+	bestiary: EnemyBestiaryInfo,
 	attacks: { AttackDef },
 	patterns: { AttackPattern },
 }
@@ -178,6 +192,7 @@ local EnemyConfig = {
 	FolderName = "Enemies",
 	IFrameGraceSeconds = 0.06,
 	MaxAttackersPerTarget = 2,
+	BestiaryOrder = { "Thief", "ArmoredThief", "Mossbud", "Pebble", "LivingRock" },
 
 	-- Classic Pilgrammed R6 HumanoidDescription specs for all The Prairie Thieves
 	ThiefAppearance = {
@@ -310,6 +325,18 @@ local EnemyConfig = {
 			hitstunChainWindow = 2.0,
 			hitstunImmuneDuration = 0.90,
 			weaponPool = { "WoodenDagger", "OldSword", "CopperSword" },
+			bestiary = {
+				location = "The Prairie",
+				goldText = "14–28 Gold",
+				baseDamage = 10,
+				description = "Common crooks found all over The Prairie. Agile swings and evasive rolls — parry their Spin Slash or break Poise to stagger.",
+				drops = {
+					{ name = "Bandit Bandana", chancePct = 14.0 },
+					{ name = "Wooden Dagger", chancePct = 12.9 },
+					{ name = "Old Sword", chancePct = 10.1 },
+					{ name = "Copper Sword", chancePct = 6.8 },
+				},
+			},
 			attacks = makeBanditAttacks(1.0),
 			patterns = BANDIT_PATTERNS,
 		} :: EnemyDef,
@@ -340,6 +367,18 @@ local EnemyConfig = {
 			hitstunChainWindow = 2.0,
 			hitstunImmuneDuration = 1.10,
 			weaponPool = { "OldSword", "CopperSword" },
+			bestiary = {
+				location = "The Prairie",
+				goldText = "26–44 Gold",
+				baseDamage = 13,
+				description = "Helmeted heavy bandit patrolling the outer Prairie meadows. High defense and fierce strikes — break his Poise to cut through armor.",
+				drops = {
+					{ name = "Old Sword", chancePct = 16.3 },
+					{ name = "Iron Helm", chancePct = 16.0 },
+					{ name = "Copper Sword", chancePct = 10.9 },
+					{ name = "Squire Plate", chancePct = 10.0 },
+				},
+			},
 			attacks = makeBanditAttacks(1.25),
 			patterns = {
 				{ id = "SuddenHeavy", steps = { "SpinSlash" }, maxRange = 9.8, weight = 36, usesHeavy = true },
@@ -374,6 +413,15 @@ local EnemyConfig = {
 			hitstunChainMax = 3,
 			hitstunChainWindow = 2.2,
 			hitstunImmuneDuration = 1.00,
+			bestiary = {
+				location = "The Prairie",
+				goldText = "18–28 Gold",
+				baseDamage = 11,
+				description = "Mischievous mossy rock sprite disguised among red Prairie flowers and bushes. Ambushes passersby with a fast spinning roll.",
+				drops = {
+					{ name = "Moss Petal (1–2x)", chancePct = 85.0 },
+				},
+			},
 			attacks = {
 				{
 					id = "MossHeadbutt",
@@ -442,6 +490,16 @@ local EnemyConfig = {
 			hitstunImmuneDuration = 1.0,
 			isNeutral = true, -- wanders peacefully in Bandit Mine; only fights back if attacked!
 			isCaveEnemy = true,
+			bestiary = {
+				location = "Bandit Mine",
+				goldText = "14–22 Gold",
+				baseDamage = 9,
+				description = "Docile cavern rock creature wandering the Bandit Mine tunnels. Peaceful unless provoked — rolls hard when cornered.",
+				drops = {
+					{ name = "Stone (2–3x)", chancePct = 100.0 },
+					{ name = "Copper Ore (1–2x)", chancePct = 48.0 },
+				},
+			},
 			attacks = {
 				{
 					id = "MossHeadbutt",
@@ -510,6 +568,17 @@ local EnemyConfig = {
 			hitstunImmuneDuration = 1.0,
 			hitstunImmune = true, -- Big/Heavy Stone Golem: resists normal hitstun & knockback, but recoils on Basic Parry & staggers on Heavy Parry / Poise Break!
 			isCaveEnemy = true,
+			bestiary = {
+				location = "Bandit Mine",
+				goldText = "44–64 Gold",
+				baseDamage = 21,
+				description = "Faceless ore-crusted stone colossus disguised in mine floors and ceilings. Unstoppable — Parrying negates damage, never halts its swings.",
+				drops = {
+					{ name = "Stone (3–5x)", chancePct = 100.0 },
+					{ name = "Copper Ore (2–3x)", chancePct = 100.0 },
+					{ name = "Iron Ore (1–3x)", chancePct = 100.0 },
+				},
+			},
 			attacks = {
 				{
 					id = "GolemRightSwipe",
@@ -576,6 +645,7 @@ for id, def in EnemyConfig.Defs do
 	assert(def.maxHealth > 0 and def.walkSpeed > 0 and def.attackSpeedMult > 0, "Invalid stats for enemy " .. id)
 	assert(def.defense >= 0 and def.staggerDuration > 0, "Invalid def/stagger for enemy " .. id)
 	assert(def.poiseMax > 0 and def.basicParryPoiseDamage > 0 and def.parryRecoilDuration > 0, "Invalid poise/recoil for enemy " .. id)
+	assert(def.bestiary ~= nil and #def.bestiary.drops > 0, "Missing bestiary metadata for enemy " .. id)
 	assert(#def.attacks > 0 and #def.patterns > 0, "Enemy must define attacks and patterns: " .. id)
 	local known: { [string]: boolean } = {}
 	for _, atk in def.attacks do

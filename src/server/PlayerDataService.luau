@@ -39,6 +39,7 @@ export type SaveSlotData = {
 	bankGold: number,
 	potions: number,
 	kills: number,
+	bestiary: { [string]: number },
 	materials: {
 		wood: number,
 		apple: number,
@@ -159,6 +160,7 @@ local function newEmptySlot(nowUnix: number): SaveSlotData
 		bankGold = 0,
 		potions = 2,
 		kills = 0,
+		bestiary = {},
 		materials = {
 			wood = 0,
 			apple = 0,
@@ -214,6 +216,17 @@ local function reconcileSlot(raw: any): SaveSlotData
 	s.bankGold = if type(s.bankGold) == "number" then math.max(0, math.floor(s.bankGold)) else 0
 	s.potions = if type(s.potions) == "number" then math.max(0, math.floor(s.potions)) else 0
 	s.kills = if type(s.kills) == "number" then math.max(0, math.floor(s.kills)) else 0
+	if type(s.bestiary) ~= "table" then
+		s.bestiary = {}
+	else
+		local cleanBestiary: { [string]: number } = {}
+		for k, v in s.bestiary do
+			if type(k) == "string" and type(v) == "number" and v >= 0 then
+				cleanBestiary[k] = math.floor(v)
+			end
+		end
+		s.bestiary = cleanBestiary
+	end
 	if type(s.materials) ~= "table" then
 		s.materials = {
 			wood = 0,
@@ -622,6 +635,9 @@ local function activateSlot(player: Player, sess: LoadedSession, slotId: string)
 	player:SetAttribute("Mat_IronOre", slot.materials.iron_ore)
 	player:SetAttribute("Mat_RedBerry", slot.materials.red_berry)
 	player:SetAttribute("Mat_BlueBerry", slot.materials.blue_berry)
+	for _, bId in { "Thief", "ArmoredThief", "Mossbud", "Pebble", "LivingRock" } do
+		player:SetAttribute("Bestiary_" .. bId, slot.bestiary[bId] or 0)
+	end
 	player:SetAttribute("SettingDamageNumbers", sess.doc.Settings.damageNumbers)
 	player:SetAttribute("SettingGuideBeam", sess.doc.Settings.guideBeam)
 	player:SetAttribute("SettingShowDps", sess.doc.Settings.showDps)

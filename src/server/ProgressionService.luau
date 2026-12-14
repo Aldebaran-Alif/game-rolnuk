@@ -90,6 +90,12 @@ function ProgressionService.Start()
 				continue
 			end
 			slot.kills += 1
+			if type(slot.bestiary) ~= "table" then
+				slot.bestiary = {}
+			end
+			local trackedId = if enemyId == "PrairieSlime" then "Mossbud" else enemyId
+			slot.bestiary[trackedId] = (slot.bestiary[trackedId] or 0) + 1
+			plr:SetAttribute("Bestiary_" .. trackedId, slot.bestiary[trackedId])
 
 			-- Bloodthirst skill heal-on-kill
 			local stats = StatEquipmentService.GetStats(plr)

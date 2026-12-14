@@ -27,6 +27,7 @@ local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local PilgrammedBagController = require(script.Parent:WaitForChild("PilgrammedBagController"))
+local PilgrammedBookController = require(script.Parent:WaitForChild("PilgrammedBookController"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
 local SfxController = require(script.Parent:WaitForChild("SfxController"))
 
@@ -1522,6 +1523,7 @@ function PilgrammedRightHud.Start(
 		local prevModal = activeModal
 		if nextModal ~= "None" then
 			PilgrammedBagController.CloseAll()
+			PilgrammedBookController.Close()
 		end
 		activeModal = nextModal
 		local isOpen = (nextModal ~= "None")
@@ -1668,6 +1670,7 @@ function PilgrammedRightHud.Start(
 					setActiveModal("None")
 				end
 				PilgrammedBagController.CloseAll()
+				PilgrammedBookController.Close()
 				if onToggleSettings then
 					onToggleSettings()
 				end
@@ -1675,7 +1678,14 @@ function PilgrammedRightHud.Start(
 				if activeModal ~= "None" then
 					setActiveModal("None")
 				end
+				PilgrammedBookController.Close()
 				PilgrammedBagController.ToggleMaterialsBag()
+			elseif specId == "Book" then
+				if activeModal ~= "None" then
+					setActiveModal("None")
+				end
+				PilgrammedBagController.CloseAll()
+				PilgrammedBookController.Toggle()
 			else
 				local targetModal = specId :: ActiveModal
 				if activeModal == targetModal then
