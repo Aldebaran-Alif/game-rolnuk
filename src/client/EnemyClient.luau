@@ -373,6 +373,12 @@ local function applyEnemyAnim(st: TrackedEnemy)
 		end
 	end
 	st.activeTrack = tr
+	if animName == "Thief_Backstep" then
+		local dirAttr = m:GetAttribute("EnemyBackstepDir")
+		local dashDir = if typeof(dirAttr) == "Vector3" and dirAttr.Magnitude > 0.1 then dirAttr.Unit else st.root.CFrame.LookVector
+		PilgrammedVFX.PlayRollDash(m, st.root, dashDir, false)
+		SfxController.Play("DashWhoosh", st.root, { isLocal = false, pitchMult = 1.04 })
+	end
 end
 
 local function trackEnemy(model: Instance)
@@ -401,6 +407,7 @@ local function trackEnemy(model: Instance)
 		tracks = {
 			Thief_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
 			Thief_Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Run")),
+			Thief_Backstep = KeyframePlayer.Load(model, R6Clips.Get("Roll")),
 			Thief_Combo1 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo1")),
 			Thief_Combo2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
 			Thief_Combo3 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),
@@ -512,6 +519,10 @@ local function trackEnemy(model: Instance)
 			local ringPos = if typeof(tPos) == "Vector3" then tPos else root.Position
 			st.activeTelegraphCancel = PilgrammedVFX.PlayGroundTelegraphRing(ringPos, tRad, tDur, Color3.fromRGB(255, 222, 68))
 			return
+		elseif atkId == "Backstep" then
+			-- Brief readable crouch/dust telegraph cue before the Thief launches into the backstep roll
+			PilgrammedVFX.PlayDodgeFlash(model, root, false)
+			return
 		elseif atkId == "SlimeHop" then
 			local torso = model:FindFirstChild("Torso")
 			if torso and torso:IsA("BasePart") then
@@ -560,6 +571,7 @@ function EnemyClient.Start()
 	started = true
 	R6EnemyClips.PreloadAll()
 	R6Clips.Get("HeavyHit")
+	R6Clips.Get("Roll")
 
 	local combatFeedback = Net.WaitForCombatFeedbackEvent()
 	combatFeedback.OnClientEvent:Connect(function(

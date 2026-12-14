@@ -194,29 +194,25 @@ local function buildBakedSequence(
 end
 
 -- ================================================================ 1. R6_Idle (96 frames = 1.60s looped, Core)
--- Alive Pilgrammed RPG idle: relaxed athletic weight shift, clear natural arm separation (no stiff statue),
--- gentle chest breath with overlapping arm & head sway. Automatically yields to Weapon Idle & Movement.
+-- Clean upright unarmed idle: standing straight & relaxed (zero fighting stance or torso lean/yaw),
+-- with only a subtle natural breathing rhythm. Weapon-specific idles (SwordIdle/BranchIdle) take over when equipped.
 local function createIdleClip(): KeyframeSequence
 	local PERIOD = 96
 	return buildBakedSequence("R6_Idle", true, Enum.AnimationPriority.Core, PERIOD, 1, function(f: number): FramePose
 		local theta = TWO_PI * (f / PERIOD)
 		local wBody = math.sin(theta)
-		local wSway = math.sin(theta * 0.5 + 0.4) -- gentle half-cycle weight shift
 		local wArm = math.sin(TWO_PI * ((f - 6) / PERIOD))
 		local wHead = math.sin(TWO_PI * ((f - 10) / PERIOD))
 
-		local pitch = -2.4 - 1.3 * wBody
-		local yaw = -4.5 + 2.2 * wSway
-		local roll = 1.1 * wSway
-		local py = -0.05 - 0.028 * wBody
+		local py = -0.012 * wBody
 
 		return {
-			Torso = { pitch, yaw, roll, 0, py, 0 },
-			Head = { 2.4 + 1.1 * wHead, -yaw * 0.80 + 1.4 * wHead, -roll * 0.65 },
-			["Right Arm"] = { 5 + 3.0 * wArm, 3, 11.0 + 1.8 * wArm },
-			["Left Arm"] = { 8 - 2.6 * wArm, -3, -11.0 - 1.8 * wArm },
-			["Right Leg"] = { -3.5 - pitch * 0.65, -yaw * 0.72, 3.2 - roll * 0.4 },
-			["Left Leg"] = { 4.5 - pitch * 0.65, -yaw * 0.72, -3.2 - roll * 0.4 },
+			Torso = { 0, 0, 0, 0, py, 0 },
+			Head = { 0.6 * wHead, 0, 0 },
+			["Right Arm"] = { 1.0 * wArm, 0, 1.8 + 0.5 * wArm },
+			["Left Arm"] = { -1.0 * wArm, 0, -1.8 - 0.5 * wArm },
+			["Right Leg"] = { 0, 0, 0 },
+			["Left Leg"] = { 0, 0, 0 },
 		}
 	end)
 end
