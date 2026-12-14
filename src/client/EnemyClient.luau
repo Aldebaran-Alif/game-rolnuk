@@ -474,6 +474,14 @@ local function stepMossbudPose(st: TrackedEnemy, now: number)
 			leftDelta = CFrame.new(0, 0.45 * damp, 0) * CFrame.Angles(0.68 * damp, 0, 0)
 			rightDelta = CFrame.new(0, 0.45 * damp, 0) * CFrame.Angles(0.68 * damp, 0, 0)
 		end
+	elseif action == "HitFlinch" then
+		-- Brief crisp parry recoil / hit flinch knock-back tilt
+		local u = math.clamp(elapsed / 0.48, 0, 1)
+		local damp = (1 - u)
+		local recoil = math.sin(u * math.pi)
+		bodyDelta = CFrame.new(0, -0.10 * recoil, 0.34 * damp) * CFrame.Angles(0.42 * damp, 0, math.sin(u * 16) * 0.14 * damp)
+		leftDelta = CFrame.Angles(-0.30 * damp, 0, -0.14 * damp)
+		rightDelta = CFrame.Angles(-0.30 * damp, 0, 0.14 * damp)
 	elseif action == "Stagger" then
 		local wob = math.sin(now * 9.5 + phase) * 0.24
 		bodyDelta = CFrame.new(0, -0.18, 0.20) * CFrame.Angles(0.36, 0, wob)
@@ -486,12 +494,13 @@ local function stepMossbudPose(st: TrackedEnemy, now: number)
 	end
 
 	-- Non-interrupting hit flinch recoil overlay
-	if now < rig.flinchUntil and action ~= "Burrowed" and action ~= "MossSpinRoll" then
+	if now < rig.flinchUntil and action ~= "Burrowed" and action ~= "MossSpinRoll" and action ~= "HitFlinch" then
 		local flinchFade = math.clamp((rig.flinchUntil - now) / 0.22, 0, 1)
 		bodyDelta = bodyDelta * CFrame.Angles(0.30 * flinchFade, 0, math.sin(flinchFade * 12) * 0.12)
 	end
 
-	rig.bodyMotor.C0 = rig.bodyOrigC0 * bodyDelta
+	-- Apply bodyDelta in canonical HRP forward (-Z) space before bodyOrigC0.Rotation (which flips Pebble's Body mesh 180 deg)
+	rig.bodyMotor.C0 = CFrame.new(rig.bodyOrigC0.Position) * bodyDelta * rig.bodyOrigC0.Rotation
 	if rig.leftLegMotor and rig.leftLegOrigC0 then
 		rig.leftLegMotor.C0 = rig.leftLegOrigC0 * leftDelta
 	end
@@ -710,6 +719,24 @@ local function stepGolemPose(st: TrackedEnemy, now: number)
 			lLegDelta = CFrame.new(0, 0.25 * d, 0)
 			rLegDelta = CFrame.new(0, 0.25 * d, 0)
 		end
+	elseif anim == "LivingRock_HitFlinch" then
+		-- Brief heavy stone parry recoil (~0.46s) when Basic Right/Left Swipe is parried
+		local u = math.clamp(elapsed / 0.46, 0, 1)
+		local damp = (1 - u)
+		local jolt = math.sin(u * math.pi)
+		bodyDelta = CFrame.new(0, -0.18 * jolt, 0.36 * damp) * CFrame.Angles(0.24 * damp, 0.14 * damp, math.sin(u * 14) * 0.06 * damp)
+		headDelta = CFrame.Angles(0.20 * damp, 0, 0)
+		lArmDelta = CFrame.Angles(0.55 * damp, 0, 0.38 * damp)
+		rArmDelta = CFrame.Angles(0.55 * damp, 0, -0.38 * damp)
+	elseif anim == "LivingRock_Stagger" then
+		-- Heavy dazed stone kneel when Heavy Overhead Smash is parried or full Poise breaks!
+		local wob = math.sin(now * 6.5 + phase) * 0.12
+		bodyDelta = CFrame.new(0, -0.78, 0.28) * CFrame.Angles(-0.34, wob * 0.6, wob)
+		headDelta = CFrame.Angles(-0.28, -wob, 0)
+		lArmDelta = CFrame.Angles(-0.24, 0, 0.32)
+		rArmDelta = CFrame.Angles(-0.24, 0, -0.32)
+		lLegDelta = CFrame.new(0, 0.38, 0) * CFrame.Angles(-0.25, 0, 0)
+		rLegDelta = CFrame.new(0, 0.38, 0) * CFrame.Angles(-0.25, 0, 0)
 	else
 		-- LivingRock_Idle: slow heavy monolithic breathing
 		local breath = math.sin(now * 1.9 + phase) * 0.12
@@ -977,7 +1004,7 @@ local function trackEnemy(model: Instance)
 		end
 		if stateName == "Alert" or stateName == "Emerging" then
 			spawnPopup(head, "!", Color3.fromRGB(255, 224, 72), 26, 1.8, 0.55)
-		elseif stateName == "Staggered" or stateName == "Hitstun" or stateName == "Dead" then
+		elseif stateName == "Staggered" or stateName == "Hitstun" or stateName == "ParryRecoil" or stateName == "Dead" then
 			if st.activeTelegraphCancel then
 				st.activeTelegraphCancel()
 				st.activeTelegraphCancel = nil
@@ -1031,16 +1058,14 @@ local function trackEnemy(model: Instance)
 		elseif atkId == "GolemRightSwipe" then
 			local rightArm = model:FindFirstChild("RightArm")
 			if rightArm and rightArm:IsA("BasePart") then
-				PilgrammedVFX.PlayBladeGlint(rightArm, true)
+				PilgrammedVFX.PlayBladeGlint(rightArm, false)
 			end
-			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.50, false)
 			return
 		elseif atkId == "GolemLeftSwipe" then
 			local leftArm = model:FindFirstChild("LeftArm")
 			if leftArm and leftArm:IsA("BasePart") then
-				PilgrammedVFX.PlayBladeGlint(leftArm, true)
+				PilgrammedVFX.PlayBladeGlint(leftArm, false)
 			end
-			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.50, false)
 			return
 		elseif atkId == "GolemOverheadSmash" then
 			local torsoPart = model:FindFirstChild("Torso")
@@ -1199,6 +1224,9 @@ function EnemyClient.Start()
 			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - root.Position).Magnitude <= 26 then
 				triggerHeavyCameraShake(0.32, 0.16)
 			end
+		elseif kind == "ParryRecoil" then
+			-- Brief Basic Attack parry recoil (no spinning stars / no full STAGGERED banner!)
+			PilgrammedVFX.PlayBlockSparks(root.Position + Vector3.new(0, 0.5, 0), false)
 		elseif kind == "Stagger" then
 			local headInst = targetModel:FindFirstChild("Head")
 			local dur = if typeof(amount) == "number" then math.max(0.8, amount / 10) else 2.2

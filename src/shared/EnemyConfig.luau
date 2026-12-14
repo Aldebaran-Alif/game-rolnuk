@@ -76,14 +76,19 @@ export type EnemyDef = {
 	respawnDelay: number,
 	heavyCooldown: number,
 	comboBreakRange: number,
-	staggerDuration: number, -- parry stagger duration (s)
+	staggerDuration: number, -- full stagger duration on Heavy Parry or Poise Break (s)
+	parryRecoilDuration: number, -- brief interrupt recoil when Basic Attack is parried (s)
+	poiseMax: number, -- Poise pool depleted by Basic Parries & heavy hits -> triggers full Stagger at 0
+	basicParryPoiseDamage: number, -- Poise lost when player parries a Basic Attack
+	poiseDecayDelay: number, -- seconds without Poise damage before Poise regenerates
+	poiseDecayRate: number, -- Poise regenerated per second after delay
 	hitstunDuration: number, -- brief micro-stun on Last Hit (s)
 	heavyHitstunDuration: number, -- slightly longer micro-stun on Heavy Attack (s)
 	hitstunChainMax: number,
 	hitstunChainWindow: number,
 	hitstunImmuneDuration: number,
 	isNeutral: boolean?, -- passive/neutral mob: wanders peacefully, only fights back if attacked!
-	staggerImmune: boolean?, -- Big/Heavy mob: immune to Parry Stagger & Hitstun!
+	hitstunImmune: boolean?, -- Big/Heavy mob: immune to regular hitstun & knockback (still recoils on Basic Parry & staggers on Heavy Parry / Poise Break!)
 	isCaveEnemy: boolean?, -- subterranean mob: uses cave floor raycasts & stays inside mine bounds
 	weaponPool: { string }?,
 	attacks: { AttackDef },
@@ -290,7 +295,12 @@ local EnemyConfig = {
 			respawnDelay = 6.0,
 			heavyCooldown = 2.1,
 			comboBreakRange = 13.5,
-			staggerDuration = 1.25, -- crisp punish window (shortened from 2.2s!)
+			staggerDuration = 1.30, -- full stagger on Heavy Parry or Poise Break
+			parryRecoilDuration = 0.52, -- brief recoil interrupt on Basic Parry
+			poiseMax = 100,
+			basicParryPoiseDamage = 38, -- 3 Basic Parries = Poise Break!
+			poiseDecayDelay = 4.5,
+			poiseDecayRate = 25,
 			hitstunDuration = 0.24, -- brief micro-stun on Last Hit only
 			heavyHitstunDuration = 0.36, -- brief micro-stun on Heavy Attack (R)
 			hitstunChainMax = 4,
@@ -314,7 +324,12 @@ local EnemyConfig = {
 			respawnDelay = 9.0,
 			heavyCooldown = 2.0,
 			comboBreakRange = 14.0,
-			staggerDuration = 1.15,
+			staggerDuration = 1.20,
+			parryRecoilDuration = 0.48,
+			poiseMax = 120,
+			basicParryPoiseDamage = 34, -- 4 Basic Parries = Poise Break!
+			poiseDecayDelay = 4.5,
+			poiseDecayRate = 25,
 			hitstunDuration = 0.20,
 			heavyHitstunDuration = 0.32,
 			hitstunChainMax = 3,
@@ -344,6 +359,11 @@ local EnemyConfig = {
 			heavyCooldown = 2.5,
 			comboBreakRange = 24.0,
 			staggerDuration = 1.45,
+			parryRecoilDuration = 0.54,
+			poiseMax = 100,
+			basicParryPoiseDamage = 38, -- 3 Basic Parries = Poise Break!
+			poiseDecayDelay = 4.5,
+			poiseDecayRate = 25,
 			hitstunDuration = 0.24,
 			heavyHitstunDuration = 0.36,
 			hitstunChainMax = 3,
@@ -404,6 +424,11 @@ local EnemyConfig = {
 			heavyCooldown = 3.0,
 			comboBreakRange = 18.0,
 			staggerDuration = 1.35,
+			parryRecoilDuration = 0.52,
+			poiseMax = 90,
+			basicParryPoiseDamage = 36, -- 3 Basic Parries = Poise Break!
+			poiseDecayDelay = 4.5,
+			poiseDecayRate = 24,
 			hitstunDuration = 0.24,
 			heavyHitstunDuration = 0.34,
 			hitstunChainMax = 3,
@@ -465,13 +490,18 @@ local EnemyConfig = {
 			respawnDelay = 18.0,
 			heavyCooldown = 2.8,
 			comboBreakRange = 14.0,
-			staggerDuration = 1.0,
+			staggerDuration = 1.45,
+			parryRecoilDuration = 0.46,
+			poiseMax = 160,
+			basicParryPoiseDamage = 35, -- 5 Basic Parries or 1 Heavy Overhead Smash Parry = Full Stagger!
+			poiseDecayDelay = 5.0,
+			poiseDecayRate = 28,
 			hitstunDuration = 0.0,
 			heavyHitstunDuration = 0.0,
 			hitstunChainMax = 1,
 			hitstunChainWindow = 1.0,
 			hitstunImmuneDuration = 1.0,
-			staggerImmune = true, -- Big/Heavy Stone Golem: cannot be staggered or hitstunned!
+			hitstunImmune = true, -- Big/Heavy Stone Golem: resists normal hitstun & knockback, but recoils on Basic Parry & staggers on Heavy Parry / Poise Break!
 			isCaveEnemy = true,
 			attacks = {
 				{
@@ -487,7 +517,7 @@ local EnemyConfig = {
 					knockback = 24,
 					lungeSpeed = 13,
 					cooldown = 0,
-					heavy = true,
+					heavy = false, -- Basic Swipe: Parry -> brief recoil + Poise drain!
 				},
 				{
 					id = "GolemLeftSwipe",
@@ -502,7 +532,7 @@ local EnemyConfig = {
 					knockback = 24,
 					lungeSpeed = 13,
 					cooldown = 0,
-					heavy = true,
+					heavy = false, -- Basic Swipe: Parry -> brief recoil + Poise drain!
 				},
 				{
 					id = "GolemOverheadSmash",
@@ -537,6 +567,7 @@ local EnemyConfig = {
 for id, def in EnemyConfig.Defs do
 	assert(def.maxHealth > 0 and def.walkSpeed > 0 and def.attackSpeedMult > 0, "Invalid stats for enemy " .. id)
 	assert(def.defense >= 0 and def.staggerDuration > 0, "Invalid def/stagger for enemy " .. id)
+	assert(def.poiseMax > 0 and def.basicParryPoiseDamage > 0 and def.parryRecoilDuration > 0, "Invalid poise/recoil for enemy " .. id)
 	assert(#def.attacks > 0 and #def.patterns > 0, "Enemy must define attacks and patterns: " .. id)
 	local known: { [string]: boolean } = {}
 	for _, atk in def.attacks do

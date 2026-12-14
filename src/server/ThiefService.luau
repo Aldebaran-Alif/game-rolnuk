@@ -35,7 +35,7 @@ local FALLBACK_MYSTERIOUS_TEX = "rbxassetid://72023926629761"
 
 local ThiefService = {}
 
-type EnemyState = "Idle" | "Burrowed" | "AmbushWarn" | "Emerging" | "Burrowing" | "Alert" | "Chase" | "Attack" | "Backstep" | "Recover" | "Hitstun" | "Staggered" | "Return" | "Dead"
+type EnemyState = "Idle" | "Burrowed" | "AmbushWarn" | "Emerging" | "Burrowing" | "Alert" | "Chase" | "Attack" | "Backstep" | "Recover" | "ParryRecoil" | "Hitstun" | "Staggered" | "Return" | "Dead"
 
 local MOSSBUD_AMBUSH_RANGE = 16.5
 local MOSSBUD_EMERGE_DURATION = 0.50
@@ -105,8 +105,15 @@ type ThiefAgent = {
 	hitstunChainCount: number,
 	lastHitstunAt: number,
 	hitstunImmuneUntil: number,
+	parryRecoilUntil: number,
 	staggerUntil: number,
+	poise: number,
+	poiseMax: number,
+	lastPoiseDamageAt: number,
+	poiseImmuneUntil: number,
 	nextMoveCmdAt: number,
+	lastChasePos: Vector3,
+	chaseStallTime: number,
 	nextWanderAt: number,
 	thinkPhase: number,
 	contributors: { [Player]: number },
@@ -493,6 +500,8 @@ local function buildThiefModel(
 	model:SetAttribute("ThiefHeadVariant", variantId)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyPoise", def.poiseMax)
+	model:SetAttribute("EnemyPoiseMax", def.poiseMax)
 	model:SetAttribute("WeaponId", weaponSpec.id)
 	model:SetAttribute("WeaponName", weaponSpec.displayName)
 	model:SetAttribute("EnemyDisplayName", def.displayName)
@@ -512,6 +521,30 @@ local function buildThiefModel(
 	return model, hum, hrp
 end
 
+-- Stop Humanoid locomotion immediately without issuing MoveTo(oldRootPos) (which causes backward walking on momentum overshoot!)
+local function stopHumanoidMove(hum: Humanoid, root: BasePart)
+	hum:Move(Vector3.zero, false)
+	local vel = root.AssemblyLinearVelocity
+	root.AssemblyLinearVelocity = Vector3.new(vel.X * 0.25, vel.Y, vel.Z * 0.25)
+end
+
+-- Configure clean R15 hover physics for compact custom rigs (Mossbud & Pebble) so HRP sits 1.0 stud
+-- clear above Smooth Terrain / cave floors while Body + Legs touch exact groundY (zero box snagging!)
+local function configureSmallCrawlerPhysics(hrp: BasePart, hum: Humanoid)
+	hrp.Size = Vector3.new(2.2, 2.0, 2.2)
+	hrp.Transparency = 1
+	hrp.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.0, 0.0, 1.0, 1.0)
+	hum.RigType = Enum.HumanoidRigType.R15
+	hum.HipHeight = 1.0 -- HRP half-height (1.0) + HipHeight (1.0) = 2.00 studs exact match to leg bottoms!
+	hum.MaxSlopeAngle = 68
+	hum.JumpPower = 42
+	hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+	hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+	hum:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding, false)
+end
+
 -- Procedural fallback Mossbud/Pebble model if template is missing in ReplicatedStorage
 local function buildFallbackMossbudModel(): Model
 	local model = Instance.new("Model")
@@ -519,7 +552,7 @@ local function buildFallbackMossbudModel(): Model
 	local rockCol = Color3.fromRGB(134, 134, 128)
 	local flowerCol = Color3.fromRGB(190, 104, 98)
 
-	local hrp = makePart("HumanoidRootPart", Vector3.new(3, 4, 3), rockCol, Enum.Material.SmoothPlastic, true)
+	local hrp = makePart("HumanoidRootPart", Vector3.new(2.2, 2.0, 2.2), rockCol, Enum.Material.SmoothPlastic, true)
 	hrp.Transparency = 1
 	hrp.Parent = model
 
@@ -548,8 +581,7 @@ local function buildFallbackMossbudModel(): Model
 	weldParts(body, flower, CFrame.new(0, 1.9, 0))
 
 	local hum = Instance.new("Humanoid")
-	hum.RigType = Enum.HumanoidRigType.R6
-	hum.HipHeight = 0
+	configureSmallCrawlerPhysics(hrp, hum)
 	hum.Parent = model
 	model.PrimaryPart = hrp
 	return model
@@ -615,6 +647,7 @@ local function buildPebbleModel(
 				desc.CanCollide = true
 			else
 				desc.CanCollide = false
+				desc.CanTouch = false
 				desc.Massless = true
 				local nm = desc.Name
 				if nm == "Body" then
@@ -631,6 +664,7 @@ local function buildPebbleModel(
 		end
 	end
 
+	configureSmallCrawlerPhysics(hrp, hum)
 	model.PrimaryPart = hrp
 	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
 	model:PivotTo(baseCF)
@@ -647,7 +681,6 @@ local function buildPebbleModel(
 		weldParts(body, head, CFrame.new(0, 1.85, 0))
 	end
 
-	hum.HipHeight = 0
 	hum.MaxHealth = def.maxHealth
 	hum.Health = def.maxHealth
 	hum.WalkSpeed = def.walkSpeed
@@ -660,6 +693,8 @@ local function buildPebbleModel(
 	model:SetAttribute("EnemyArchetype", def.archetype)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyPoise", def.poiseMax)
+	model:SetAttribute("EnemyPoiseMax", def.poiseMax)
 	model:SetAttribute("EnemyDisplayName", def.displayName)
 	model:SetAttribute("EnemyNeutral", true)
 	model:SetAttribute("EnemyState", "Idle")
@@ -794,7 +829,9 @@ local function buildLivingRockModel(
 	model:SetAttribute("EnemyArchetype", def.archetype)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
-	model:SetAttribute("EnemyStaggerImmune", true)
+	model:SetAttribute("EnemyPoise", def.poiseMax)
+	model:SetAttribute("EnemyPoiseMax", def.poiseMax)
+	model:SetAttribute("EnemyHeavyImmovable", true)
 	model:SetAttribute("AmbushMode", ambushMode)
 	model:SetAttribute("OreKind", oreKind)
 	model:SetAttribute("EnemyDisplayName", def.displayName)
@@ -885,11 +922,13 @@ local function buildMossbudModel(
 				desc.CanCollide = false -- burrowed initially; enabled on emerge
 			else
 				desc.CanCollide = false
+				desc.CanTouch = false
 				desc.Massless = true
 			end
 		end
 	end
 
+	configureSmallCrawlerPhysics(hrp, hum)
 	model.PrimaryPart = hrp
 	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
 	model:PivotTo(baseCF)
@@ -910,7 +949,6 @@ local function buildMossbudModel(
 	hrp.Anchored = true
 	hrp.CanCollide = false
 
-	hum.HipHeight = 0
 	hum.MaxHealth = def.maxHealth
 	hum.Health = def.maxHealth
 	hum.WalkSpeed = 0
@@ -923,6 +961,8 @@ local function buildMossbudModel(
 	model:SetAttribute("EnemyArchetype", def.archetype)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyPoise", def.poiseMax)
+	model:SetAttribute("EnemyPoiseMax", def.poiseMax)
 	model:SetAttribute("EnemyDisplayName", def.displayName)
 	model:SetAttribute("EnemyState", "Burrowed")
 	model:SetAttribute("EnemyAnim", "Mossbud_Burrowed")
@@ -938,49 +978,6 @@ local function buildMossbudModel(
 	end)
 
 	return model, hum, hrp
-end
-
--- Procedural fallback Mossbud/Pebble model if template is missing in ReplicatedStorage
-local function buildFallbackMossbudModel(): Model
-	local model = Instance.new("Model")
-	local mossCol = Color3.fromRGB(108, 134, 86)
-	local rockCol = Color3.fromRGB(134, 134, 128)
-	local flowerCol = Color3.fromRGB(190, 104, 98)
-
-	local hrp = makePart("HumanoidRootPart", Vector3.new(3, 4, 3), rockCol, Enum.Material.SmoothPlastic, true)
-	hrp.Transparency = 1
-	hrp.Parent = model
-
-	local body = makePart("Body", Vector3.new(3, 3, 3), rockCol, Enum.Material.Slate, false)
-	body.Massless = true
-	body.Parent = model
-
-	local leftLeg = makePart("LeftLeg", Vector3.new(1, 1, 1), mossCol, Enum.Material.Grass, false)
-	leftLeg.Massless = true
-	leftLeg.Parent = model
-	local rightLeg = makePart("RightLeg", Vector3.new(1, 1, 1), mossCol, Enum.Material.Grass, false)
-	rightLeg.Massless = true
-	rightLeg.Parent = model
-
-	local flower = makePart("Flower", Vector3.new(2.7, 0.42, 2.8), flowerCol, Enum.Material.Grass, false)
-	flower.Massless = true
-	flower.Parent = model
-
-	hrp.CFrame = CFrame.identity
-	body.CFrame = CFrame.new(0, 0.5, 0)
-	leftLeg.CFrame = CFrame.new(1, -1.5, 0)
-	rightLeg.CFrame = CFrame.new(-1, -1.5, 0)
-	createMotor("Body", hrp, body, CFrame.new(0, 0.5, 0), CFrame.identity)
-	createMotor("LeftLeg", body, leftLeg, CFrame.new(1, -1.5, 0), CFrame.new(0, 0.5, 0))
-	createMotor("RightLeg", body, rightLeg, CFrame.new(-1, -1.5, 0), CFrame.new(0, 0.5, 0))
-	weldParts(body, flower, CFrame.new(0, 1.9, 0))
-
-	local hum = Instance.new("Humanoid")
-	hum.RigType = Enum.HumanoidRigType.R6
-	hum.HipHeight = 0
-	hum.Parent = model
-	model.PrimaryPart = hrp
-	return model
 end
 
 -- Build a Passive/Neutral Cave Pebble cloned from ReplicatedStorage["ModelEnemies/NPC"].Pebble:
@@ -1043,6 +1040,7 @@ local function buildPebbleModel(
 				desc.CanCollide = true
 			else
 				desc.CanCollide = false
+				desc.CanTouch = false
 				desc.Massless = true
 				local nm = desc.Name
 				if nm == "Body" then
@@ -1059,6 +1057,7 @@ local function buildPebbleModel(
 		end
 	end
 
+	configureSmallCrawlerPhysics(hrp, hum)
 	model.PrimaryPart = hrp
 	local baseCF = CFrame.new(spawnPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
 	model:PivotTo(baseCF)
@@ -1075,7 +1074,6 @@ local function buildPebbleModel(
 		weldParts(body, head, CFrame.new(0, 1.85, 0))
 	end
 
-	hum.HipHeight = 0
 	hum.MaxHealth = def.maxHealth
 	hum.Health = def.maxHealth
 	hum.WalkSpeed = def.walkSpeed
@@ -1088,6 +1086,8 @@ local function buildPebbleModel(
 	model:SetAttribute("EnemyArchetype", def.archetype)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
+	model:SetAttribute("EnemyPoise", def.poiseMax)
+	model:SetAttribute("EnemyPoiseMax", def.poiseMax)
 	model:SetAttribute("EnemyDisplayName", def.displayName)
 	model:SetAttribute("EnemyNeutral", true)
 	model:SetAttribute("EnemyState", "Idle")
@@ -1222,7 +1222,9 @@ local function buildLivingRockModel(
 	model:SetAttribute("EnemyArchetype", def.archetype)
 	model:SetAttribute("EnemyDefense", def.defense)
 	model:SetAttribute("EnemyStaggerDuration", def.staggerDuration)
-	model:SetAttribute("EnemyStaggerImmune", true)
+	model:SetAttribute("EnemyPoise", def.poiseMax)
+	model:SetAttribute("EnemyPoiseMax", def.poiseMax)
+	model:SetAttribute("EnemyHeavyImmovable", true)
 	model:SetAttribute("AmbushMode", ambushMode)
 	model:SetAttribute("OreKind", oreKind)
 	model:SetAttribute("EnemyDisplayName", def.displayName)
@@ -1452,7 +1454,7 @@ local function tryStartDash(agent: ThiefAgent, mode: "Backstep" | "Approach", re
 	if agent.def.archetype == "Mossbud" or agent.def.archetype == "Pebble" or agent.def.archetype == "LivingRock" then
 		return false
 	end
-	if agent.state == "Dead" or agent.state == "Staggered" or agent.state == "Hitstun" or agent.state == "Backstep" then
+	if agent.state == "Dead" or agent.state == "Staggered" or agent.state == "Hitstun" or agent.state == "ParryRecoil" or agent.state == "Backstep" then
 		return false
 	end
 	if now < agent.backstepCooldownUntil then
@@ -1507,7 +1509,7 @@ local function tryStartDash(agent: ThiefAgent, mode: "Backstep" | "Approach", re
 	table.clear(agent.attackQueue)
 	releaseToken(agent)
 
-	agent.humanoid:MoveTo(agent.root.Position)
+	stopHumanoidMove(agent.humanoid, agent.root)
 	agent.humanoid.AutoRotate = false
 	faceFlat(agent.root, refPos - agent.root.Position)
 
@@ -1524,7 +1526,7 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 	if not atk then
 		return false
 	end
-	agent.humanoid:MoveTo(agent.root.Position)
+	stopHumanoidMove(agent.humanoid, agent.root)
 	agent.humanoid.AutoRotate = false
 	agent.activeAttack = atk
 	agent.attackStartedAt = now
@@ -1768,8 +1770,11 @@ local function startMossbudEmerge(agent: ThiefAgent, attacker: Player?, now: num
 	agent.root.Anchored = false
 	agent.root.CanCollide = true
 	agent.root.AssemblyLinearVelocity = Vector3.zero
+	agent.humanoid.PlatformStand = false
 	agent.humanoid.WalkSpeed = agent.def.walkSpeed
 	agent.humanoid.AutoRotate = true
+	agent.lastChasePos = agent.root.Position
+	agent.chaseStallTime = 0
 	if attacker and attacker.Character then
 		local pHrp = attacker.Character:FindFirstChild("HumanoidRootPart")
 		if pHrp and pHrp:IsA("BasePart") then
@@ -2049,8 +2054,15 @@ local function spawnEnemy(
 		hitstunChainCount = 0,
 		lastHitstunAt = -math.huge,
 		hitstunImmuneUntil = 0,
+		parryRecoilUntil = 0,
 		staggerUntil = 0,
+		poise = def.poiseMax,
+		poiseMax = def.poiseMax,
+		lastPoiseDamageAt = -math.huge,
+		poiseImmuneUntil = 0,
 		nextMoveCmdAt = 0,
+		lastChasePos = resolvedHome,
+		chaseStallTime = 0,
 		nextWanderAt = os.clock() + rng:NextNumber(2.0, 5.5),
 		thinkPhase = rng:NextNumber(0, 0.1),
 		contributors = {},
@@ -2142,14 +2154,45 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 		end
 	end
 
-	-- Staggered state (triggered when player lands a timed Parry!): crisp balanced punish window
+	-- Passive Poise regeneration when enemy has not taken Poise damage for poiseDecayDelay seconds
+	if agent.state ~= "Staggered" and agent.poise < agent.poiseMax and (now - agent.lastPoiseDamageAt) >= agent.def.poiseDecayDelay then
+		local prevInt = math.floor(agent.poise + 0.5)
+		agent.poise = math.min(agent.poiseMax, agent.poise + agent.def.poiseDecayRate * dt)
+		local nextInt = math.floor(agent.poise + 0.5)
+		if nextInt ~= prevInt then
+			agent.model:SetAttribute("EnemyPoise", nextInt)
+		end
+	end
+
+	-- Staggered state (triggered on Heavy Attack Parry OR full Poise Break!): crisp punish window
 	if agent.state == "Staggered" then
 		if now >= agent.staggerUntil then
 			hum.AutoRotate = true
+			agent.poise = agent.poiseMax
+			agent.poiseImmuneUntil = now + 2.0 -- post-stagger Poise immunity prevents instant chain-stagger
+			agent.model:SetAttribute("EnemyPoise", agent.poiseMax)
 			agent.recoverUntil = now + 0.16
 			agent.comboCooldownUntil = now + 0.30
 			setEnemyState(agent, "Recover")
 			setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
+		end
+		return
+	end
+
+	-- ParryRecoil state (brief ~0.46-0.54s interrupt when player Parries a Basic Attack without breaking Poise)
+	if agent.state == "ParryRecoil" then
+		if now >= agent.parryRecoilUntil then
+			hum.AutoRotate = true
+			agent.nextMoveCmdAt = 0
+			agent.lastChasePos = root.Position
+			agent.chaseStallTime = 0
+			if agent.target and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
+				setEnemyState(agent, "Chase")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
+			else
+				setEnemyState(agent, "Idle")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1, true)
+			end
 		end
 		return
 	end
@@ -2159,6 +2202,8 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 		if now >= agent.hitstunUntil then
 			hum.AutoRotate = true
 			agent.nextMoveCmdAt = 0
+			agent.lastChasePos = root.Position
+			agent.chaseStallTime = 0
 			if agent.target and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
 				setEnemyState(agent, "Chase")
 				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
@@ -2459,7 +2504,8 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 				local isFinalTick = (nextIdx == totalHits)
 				local tickDmg = if hitDamages and hitDamages[nextIdx] then hitDamages[nextIdx] else atk.damage
 				local tickKb = if isFinalTick then atk.knockback else 6
-				local tickHeavy = atk.heavy and isFinalTick
+				-- Any tick of a Heavy Attack (e.g. SpinSlash) counts as Heavy so Parrying tick 1/2/3 triggers Full Stagger!
+				local tickHeavy = atk.heavy
 
 				local originCF = CFrame.lookAt(root.Position, root.Position + agent.attackDir)
 				for _, p in Players:GetPlayers() do
@@ -2618,8 +2664,10 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 		local flatHome = Vector3.new(root.Position.X - agent.homePos.X, 0, root.Position.Z - agent.homePos.Z).Magnitude
 		local arriveRad = if agent.def.archetype == "LivingRock" then 4.8 else 3.5
 		if flatHome <= arriveRad then
-			hum:MoveTo(root.Position)
+			stopHumanoidMove(hum, root)
 			hum.Health = hum.MaxHealth
+			agent.poise = agent.poiseMax
+			agent.model:SetAttribute("EnemyPoise", agent.poiseMax)
 			table.clear(agent.contributors)
 			faceFlat(root, CFrame.Angles(0, math.rad(agent.homeYaw), 0).LookVector)
 			if agent.def.archetype == "Mossbud" then
@@ -2641,9 +2689,21 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 			end
 			return
 		end
+		if agent.def.archetype == "Mossbud" or agent.def.archetype == "Pebble" then
+			hum.PlatformStand = false
+			hum.AutoRotate = true
+			if hum.WalkSpeed < agent.def.walkSpeed * 0.9 then
+				hum.WalkSpeed = agent.def.walkSpeed
+			end
+		end
 		if now >= agent.nextMoveCmdAt then
-			agent.nextMoveCmdAt = now + 0.3
-			hum:MoveTo(agent.homePos)
+			agent.nextMoveCmdAt = now + 0.25
+			local retGoal = Vector3.new(
+				agent.homePos.X,
+				root.Position.Y + math.clamp(agent.homePos.Y - root.Position.Y, -3.0, 3.0),
+				agent.homePos.Z
+			)
+			hum:MoveTo(retGoal)
 		end
 		-- Re-aggro if a player steps close while returning (Neutral mobs stay peaceful once disengaged!)
 		if not agent.def.isNeutral then
@@ -2760,19 +2820,70 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 			end
 		end
 
-		-- Move toward player (stop just outside personal space so NPCs don't push the player)
-		if flatDist > 4.2 then
+		local isCrawler = (agent.def.archetype == "Mossbud" or agent.def.archetype == "Pebble")
+		local stopDist = if isCrawler then 3.2 else 4.2
+		if isCrawler then
+			hum.PlatformStand = false
+			hum.AutoRotate = true
+			if hum.WalkSpeed < agent.def.walkSpeed * 0.9 then
+				hum.WalkSpeed = agent.def.walkSpeed
+			end
+		end
+
+		-- Move toward player (stop cleanly without MoveTo(oldRootPos) which causes backward stepping!)
+		if flatDist > stopDist then
 			if now >= agent.nextMoveCmdAt then
 				agent.nextMoveCmdAt = now + 0.15
-				hum:MoveTo(targetRoot.Position)
+				local moveGoal = Vector3.new(
+					targetRoot.Position.X,
+					root.Position.Y + math.clamp(targetRoot.Position.Y - root.Position.Y, -3.0, 3.0),
+					targetRoot.Position.Z
+				)
+				hum:MoveTo(moveGoal)
+			end
+
+			-- Anti-stall safeguard for Mossbud & Pebble over Smooth Terrain ridges & cave floors
+			if isCrawler then
+				local movedFlat = Vector3.new(root.Position.X - agent.lastChasePos.X, 0, root.Position.Z - agent.lastChasePos.Z).Magnitude
+				if movedFlat >= 0.35 then
+					agent.lastChasePos = root.Position
+					agent.chaseStallTime = 0
+				else
+					agent.chaseStallTime += 0.1
+					if agent.chaseStallTime >= 0.40 then
+						agent.chaseStallTime = 0
+						agent.lastChasePos = root.Position
+						local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+						if flatDir.Magnitude > 1e-4 then
+							local unitDir = flatDir.Unit
+							local sideDir = Vector3.new(-unitDir.Z, 0, unitDir.X) * (if rng:NextNumber() < 0.5 then 1 else -1)
+							local rayParams = buildEnvRaycastParams()
+							local lowBlock = workspace:Raycast(root.Position - Vector3.new(0, 0.35, 0), unitDir * 3.0, rayParams)
+							local headBlock = workspace:Raycast(root.Position + Vector3.new(0, 1.8, 0), unitDir * 3.0, rayParams)
+							if lowBlock and not headBlock then
+								hum.Jump = true
+							end
+							local steerDir = if lowBlock then (unitDir * 0.55 + sideDir * 0.85).Unit else unitDir
+							hum:MoveTo(root.Position + steerDir * math.min(flatDist, 10.0))
+							local curVel = root.AssemblyLinearVelocity
+							root.AssemblyLinearVelocity = Vector3.new(
+								steerDir.X * (agent.def.walkSpeed * 0.85),
+								curVel.Y,
+								steerDir.Z * (agent.def.walkSpeed * 0.85)
+							)
+						end
+					end
+				end
 			end
 		else
+			agent.chaseStallTime = 0
+			agent.lastChasePos = root.Position
 			-- If player crowds point-blank while combo is cooling down, Thief/Brute may backstep to create space
 			local closeChance = if agent.def.archetype == "ArmoredThief" then 0.20 else 0.38
 			if now < agent.comboCooldownUntil and rng:NextNumber() < closeChance and tryStartDash(agent, "Backstep", targetRoot.Position, now) then
 				return
 			end
-			hum:MoveTo(root.Position)
+			stopHumanoidMove(hum, root)
 			faceFlat(root, toTarget)
 		end
 	end
@@ -2780,48 +2891,97 @@ end
 
 local started = false
 
+local function enterFullStagger(agent: ThiefAgent, duration: number, fromPos: Vector3?, now: number)
+	agent.activeAttack = nil
+	table.clear(agent.attackQueue)
+	releaseToken(agent)
+	agent.model:SetAttribute("EnemyTelegraph", "")
+	stopHumanoidMove(agent.humanoid, agent.root)
+	agent.humanoid.AutoRotate = false
+	agent.poise = 0
+	agent.lastPoiseDamageAt = now
+	agent.model:SetAttribute("EnemyPoise", 0)
+
+	-- Knock the staggered enemy back off balance (heavier stone golems barely budge)
+	if fromPos then
+		local push = Vector3.new(agent.root.Position.X - fromPos.X, 0, agent.root.Position.Z - fromPos.Z)
+		if push.Magnitude > 1e-4 then
+			if agent.def.hitstunImmune then
+				agent.root.AssemblyLinearVelocity = push.Unit * 4 + Vector3.new(0, agent.root.AssemblyLinearVelocity.Y, 0)
+			else
+				agent.root.AssemblyLinearVelocity = push.Unit * 16 + Vector3.new(0, 6, 0)
+			end
+		end
+	end
+
+	local finalDur = math.max(0.5, duration)
+	agent.staggerUntil = now + finalDur
+	setEnemyState(agent, "Staggered")
+	setEnemyAnim(agent.model, agent.animPrefix .. "Stagger", 0.55, true)
+	combatFeedback:FireAllClients("Stagger", agent.model, nil, math.floor(finalDur * 10 + 0.5))
+end
+
 -- Called by DamageService when a player lands a Perfect Parry on this enemy!
-function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos: Vector3?)
-	for _, agent in agents do
-		if agent.model == targetModel then
-			if agent.def.staggerImmune
-				or agent.state == "Dead"
-				or agent.state == "Burrowed"
-				or agent.state == "AmbushWarn"
-				or agent.humanoid.Health <= 0
-				or not agent.model.Parent
-			then
-				return
-			end
-			local now = os.clock()
-			agent.activeAttack = nil
-			table.clear(agent.attackQueue)
-			releaseToken(agent)
-			agent.model:SetAttribute("EnemyTelegraph", "")
-			agent.humanoid:MoveTo(agent.root.Position)
-			agent.humanoid.AutoRotate = false
+--   Basic Attack Parry -> brief Parry Recoil (~0.46-0.54s) + Poise drain (full Stagger ONLY if Poise reaches 0!)
+--   Heavy Attack Parry -> immediate Full Staggered!
+function ThiefService.ApplyStagger(targetModel: Model, duration: number, fromPos: Vector3?, isHeavyAttack: boolean?)
+	local agent = agentByModel[targetModel]
+	if not agent then
+		return
+	end
+	if agent.state == "Dead"
+		or agent.state == "Burrowed"
+		or agent.state == "AmbushWarn"
+		or agent.humanoid.Health <= 0
+		or not agent.model.Parent
+	then
+		return
+	end
 
-			-- Knock the parried Thief back off balance
-			if fromPos then
-				local push = Vector3.new(agent.root.Position.X - fromPos.X, 0, agent.root.Position.Z - fromPos.Z)
-				if push.Magnitude > 1e-4 then
-					agent.root.AssemblyLinearVelocity = push.Unit * 16 + Vector3.new(0, 6, 0)
-				end
-			end
+	local now = os.clock()
+	if isHeavyAttack == true then
+		enterFullStagger(agent, duration, fromPos, now)
+		return
+	end
 
-			agent.staggerUntil = now + math.max(0.5, duration)
-			setEnemyState(agent, "Staggered")
-			-- Played at 0.55x speed for crisp dazed stagger feedback
-			setEnemyAnim(agent.model, agent.animPrefix .. "Stagger", 0.55, true)
-			combatFeedback:FireAllClients("Stagger", agent.model, nil, math.floor(duration * 10 + 0.5))
+	-- Basic Attack Parried: interrupt attack, drain Poise, trigger Full Stagger ONLY if Poise breaks!
+	if now >= agent.poiseImmuneUntil then
+		agent.poise = math.max(0, agent.poise - agent.def.basicParryPoiseDamage)
+		agent.lastPoiseDamageAt = now
+		agent.model:SetAttribute("EnemyPoise", math.floor(agent.poise + 0.5))
+		if agent.poise <= 0 then
+			enterFullStagger(agent, agent.def.staggerDuration, fromPos, now)
 			return
 		end
 	end
+
+	-- Brief Parry Recoil interrupt (cancels current combo cleanly without overpowered full stagger)
+	agent.activeAttack = nil
+	table.clear(agent.attackQueue)
+	releaseToken(agent)
+	agent.model:SetAttribute("EnemyTelegraph", "")
+	stopHumanoidMove(agent.humanoid, agent.root)
+	agent.humanoid.AutoRotate = false
+
+	if fromPos then
+		local push = Vector3.new(agent.root.Position.X - fromPos.X, 0, agent.root.Position.Z - fromPos.Z)
+		if push.Magnitude > 1e-4 then
+			local pushSpd = if agent.def.hitstunImmune then 3 else 10
+			agent.root.AssemblyLinearVelocity = push.Unit * pushSpd + Vector3.new(0, agent.root.AssemblyLinearVelocity.Y, 0)
+		end
+	end
+
+	local recoilDur = math.clamp(agent.def.parryRecoilDuration, 0.42, 0.65)
+	agent.parryRecoilUntil = now + recoilDur
+	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + recoilDur + 0.16)
+	setEnemyState(agent, "ParryRecoil")
+	setEnemyAnim(agent.model, agent.animPrefix .. "HitFlinch", 0.85, false)
+	combatFeedback:FireAllClients("ParryRecoil", agent.model, nil, math.floor(agent.poise + 0.5), nil, agent.poiseMax)
 end
 
--- Brief micro-stun when a Thief takes a hit (cancels current swing & halts AI for ~280-420ms, without full Stagger/Poise Break)
+-- Brief micro-stun when an enemy takes a Finisher/Heavy hit (cancels current swing & halts AI briefly, without full Stagger)
 local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boolean)
-	if agent.state == "Dead" or agent.state == "Staggered" or agent.humanoid.Health <= 0 or not agent.model.Parent then
+	if agent.state == "Dead" or agent.state == "Staggered" or agent.state == "ParryRecoil" or agent.humanoid.Health <= 0 or not agent.model.Parent then
 		return
 	end
 	local now = os.clock()
@@ -2835,8 +2995,8 @@ local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boole
 		end
 		return
 	end
-	-- Big/Heavy Stone Golems (Living Rock) cannot be hitstunned or interrupted!
-	if agent.def.staggerImmune then
+	-- Big/Heavy Stone Golems (Living Rock) resist regular sword hitstun!
+	if agent.def.hitstunImmune then
 		if attacker and not agent.target then
 			local char = attacker.Character
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
@@ -2879,7 +3039,7 @@ local function applyHitstun(agent: ThiefAgent, attacker: Player?, isHeavy: boole
 	table.clear(agent.attackQueue)
 	releaseToken(agent)
 	agent.model:SetAttribute("EnemyTelegraph", "")
-	agent.humanoid:MoveTo(agent.root.Position)
+	stopHumanoidMove(agent.humanoid, agent.root)
 	agent.humanoid.AutoRotate = false
 	-- Push next attack back slightly so Thief cannot insta-swing the millisecond hitstun ends
 	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + dur + 0.14)
@@ -2905,6 +3065,30 @@ function ThiefService.Start()
 		if attacker then
 			agent.contributors[attacker] = (agent.contributors[attacker] or 0) + amount
 		end
+
+		-- Light Poise chip from player Heavy Attacks (R) & M1 Finishers -> rewards offensive pressure alongside Basic Parries!
+		local now = os.clock()
+		if agent.state ~= "Dead"
+			and agent.state ~= "Staggered"
+			and agent.state ~= "Burrowed"
+			and agent.state ~= "AmbushWarn"
+			and agent.humanoid.Health > 0
+			and now >= agent.poiseImmuneUntil
+		then
+			local poiseChip = if isHeavy == true then 16 elseif allowHitstun ~= false then 6 else 0
+			if poiseChip > 0 then
+				agent.poise = math.max(0, agent.poise - poiseChip)
+				agent.lastPoiseDamageAt = now
+				agent.model:SetAttribute("EnemyPoise", math.floor(agent.poise + 0.5))
+				if agent.poise <= 0 then
+					local srcHrp = sourceModel:FindFirstChild("HumanoidRootPart")
+					local fromPos = if srcHrp and srcHrp:IsA("BasePart") then srcHrp.Position else nil
+					enterFullStagger(agent, agent.def.staggerDuration, fromPos, now)
+					return
+				end
+			end
+		end
+
 		if allowHitstun == false then
 			-- Normal M1 step 1/2 hits wake & aggro idle/returning/burrowed enemy without interrupting active attacks!
 			local attackerHrp: BasePart? = nil
