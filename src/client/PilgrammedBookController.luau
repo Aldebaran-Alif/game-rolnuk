@@ -91,11 +91,197 @@ local function getBestiaryKills(enemyId: string): number
 	return 0
 end
 
--- Build a clean, zero-script 3D miniature of each enemy for the Bestiary ViewportFrame
-local function buildPreviewModel(enemyId: string): (Model, number)
+local cachedLiveBestiaryClones: { [string]: Model } = {}
+
+-- Strip scripts, HP nameplates, VFX, sounds & live Animator tracks from a cloned Workspace enemy
+-- while keeping Humanoid + Shirt + Pants + Accessory + Head Face + Weapon intact for WorldModel rendering!
+local function sanitizeClonedPreview(clone: Model, keepHumanoid: boolean): (Model, number, number)
+	clone.Archivable = true
+	for _, desc in clone:GetDescendants() do
+		if desc:IsA("BaseScript")
+			or desc:IsA("BillboardGui")
+			or desc:IsA("SurfaceGui")
+			or desc:IsA("Sound")
+			or desc:IsA("ParticleEmitter")
+			or desc:IsA("Trail")
+			or desc:IsA("Beam")
+			or desc:IsA("Highlight")
+			or desc:IsA("Light")
+			or desc:IsA("ForceField")
+			or desc:IsA("Animator")
+		then
+			desc:Destroy()
+		elseif (not keepHumanoid) and desc:IsA("Humanoid") then
+			desc:Destroy()
+		end
+	end
+
+	local hrpInst = clone:FindFirstChild("HumanoidRootPart")
+	local hrp = if hrpInst and hrpInst:IsA("BasePart") then hrpInst else nil
+	if hrp then
+		clone.PrimaryPart = hrp
+	end
+
+	for _, desc in clone:GetDescendants() do
+		if desc:IsA("Motor6D") then
+			desc.Transform = CFrame.identity
+		elseif desc:IsA("BasePart") then
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			if desc.Name == "HumanoidRootPart" then
+				desc.Transparency = 1
+			end
+			if keepHumanoid then
+				-- Anchor ONLY HumanoidRootPart so WorldModel evaluates R6 Motor6D/AccessoryWeld transforms cleanly!
+				desc.Anchored = (desc == hrp)
+			else
+				desc.Anchored = true
+			end
+		end
+	end
+
+	if keepHumanoid then
+		local hum = clone:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+			hum.PlatformStand = true
+			hum.AutoRotate = false
+		end
+	end
+
+	-- Orient front (-Z LookVector) to face +Z toward our front-angled ViewportFrame camera, centered at origin
+	if hrp then
+		clone:PivotTo(CFrame.Angles(0, math.pi, 0))
+	end
+	local boxCF, boxSize = clone:GetBoundingBox()
+	local targetShift = Vector3.new(-boxCF.Position.X, -boxCF.Position.Y, -boxCF.Position.Z)
+	clone:PivotTo(CFrame.new(targetShift) * clone:GetPivot())
+
+	local span = math.max(boxSize.Y * 1.18, boxSize.X * 1.05, boxSize.Z * 1.05, 4.0)
+	local camDist = math.clamp(span * 1.38, 5.2, 11.2)
+	local lookY = if keepHumanoid then (boxSize.Y * 0.06) else 0.0
+	return clone, camDist, lookY
+end
+
+-- Find & clone a live spawned enemy directly from Workspace.Enemies (preserving Shirt, Pants, Face, Helm & Weapon!)
+local function tryCloneLiveEnemy(enemyId: string): Model?
+	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
+	if enemiesFolder then
+		local bestCand: Model? = nil
+		for _, child in enemiesFolder:GetChildren() do
+			if child:IsA("Model") and child:GetAttribute("EnemyArchetype") == enemyId then
+				local hrp = child:FindFirstChild("HumanoidRootPart")
+				local hum = child:FindFirstChildOfClass("Humanoid")
+				if hrp and hrp:IsA("BasePart") and hum and hum.Health > 0 then
+					-- Prefer a Thief/Brute that has its full Shirt/Accessory/Head loaded
+					if enemyId == "Thief" or enemyId == "ArmoredThief" then
+						if child:FindFirstChildOfClass("Shirt") and child:FindFirstChild("Head") then
+							if child:FindFirstChildOfClass("Accessory") then
+								bestCand = child
+								break
+							end
+							bestCand = bestCand or child
+						end
+					else
+						bestCand = child
+						break
+					end
+				end
+			end
+		end
+		if bestCand then
+			local prevArch = bestCand.Archivable
+			bestCand.Archivable = true
+			local ok, cloned = pcall(function()
+				return bestCand:Clone()
+			end)
+			bestCand.Archivable = prevArch
+			if ok and cloned and cloned:IsA("Model") then
+				-- Cache a clean copy for streaming resilience when player is far from Prairie/Mine
+				local oldCache = cachedLiveBestiaryClones[enemyId]
+				if oldCache then
+					oldCache:Destroy()
+				end
+				cachedLiveBestiaryClones[enemyId] = cloned:Clone()
+				return cloned
+			end
+		end
+	end
+
+	local cached = cachedLiveBestiaryClones[enemyId]
+	if cached then
+		return cached:Clone()
+	end
+
+	-- Streaming-safe fallback published by ThiefService (exact same HumanoidDescription Shirt/Pants/Face/Helm + weapon!)
+	local previewsFolder = ReplicatedStorage:FindFirstChild("BestiaryPreviews")
+	local published = if previewsFolder then previewsFolder:FindFirstChild(enemyId) else nil
+	if published and published:IsA("Model") then
+		return published:Clone()
+	end
+
+	return nil
+end
+
+-- Build/clone a clean, zero-script 3D showcase model of each enemy for the Bestiary ViewportFrame
+local function buildPreviewModel(enemyId: string): (Model, number, number)
+	-- 1. Thief & Brute: ALWAYS clone real in-game R6 model (Workspace.Enemies or BestiaryPreviews) — ZERO manual blocky dummies!
+	if enemyId == "Thief" or enemyId == "ArmoredThief" then
+		local liveClone = tryCloneLiveEnemy(enemyId)
+		if liveClone then
+			return sanitizeClonedPreview(liveClone, true)
+		end
+		-- Empty placeholder while server finishes initial 0.5s HumanoidDescription pre-warm
+		local waitModel = Instance.new("Model")
+		waitModel.Name = "Loading_" .. enemyId
+		return waitModel, 7.2, 0.2
+	end
+
+	-- 2. Mossbud & Pebble: clone directly from Workspace.Enemies or ReplicatedStorage["ModelEnemies/NPC"].Pebble
+	if enemyId == "Mossbud" or enemyId == "Pebble" then
+		local npcFolder = ReplicatedStorage:FindFirstChild("ModelEnemies/NPC")
+		local tpl = if npcFolder then npcFolder:FindFirstChild("Pebble") else nil
+		if tpl and tpl:IsA("Model") then
+			local clone = tpl:Clone()
+			if enemyId == "Pebble" then
+				local fl = clone:FindFirstChild("Flower", true)
+				if fl then
+					fl:Destroy()
+				end
+				local caveRock = Color3.fromRGB(92, 86, 80)
+				local caveSlate = Color3.fromRGB(68, 63, 58)
+				for _, desc in clone:GetDescendants() do
+					if desc:IsA("BasePart") then
+						if desc.Name == "Body" then
+							desc.Color = caveRock
+							desc.Material = Enum.Material.Rock
+						elseif desc.Name == "Rock1" or desc.Name == "Rock2" or desc.Name == "LeftLeg" or desc.Name == "RightLeg" then
+							desc.Color = caveSlate
+							desc.Material = Enum.Material.Slate
+						end
+					end
+				end
+			end
+			return sanitizeClonedPreview(clone, false)
+		end
+		local liveSmall = tryCloneLiveEnemy(enemyId)
+		if liveSmall then
+			return sanitizeClonedPreview(liveSmall, false)
+		end
+	end
+
+	-- 3. Living Rock: clone live Golem from Workspace.Enemies if streamed in, else sculpted stone golem miniature
+	if enemyId == "LivingRock" then
+		local liveGolem = tryCloneLiveEnemy(enemyId)
+		if liveGolem then
+			return sanitizeClonedPreview(liveGolem, false)
+		end
+	end
+
 	local model = Instance.new("Model")
 	model.Name = "Preview_" .. enemyId
-
 	local function makePart(name: string, size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material, refl: number?): Part
 		local p = Instance.new("Part")
 		p.Name = name
@@ -112,126 +298,23 @@ local function buildPreviewModel(enemyId: string): (Model, number)
 		return p
 	end
 
-	if enemyId == "Mossbud" or enemyId == "Pebble" then
-		local npcFolder = ReplicatedStorage:FindFirstChild("ModelEnemies/NPC")
-		local tpl = if npcFolder then npcFolder:FindFirstChild("Pebble") else nil
-		if tpl and tpl:IsA("Model") then
-			local clone = tpl:Clone()
-			for _, desc in clone:GetDescendants() do
-				if desc:IsA("BaseScript") or desc:IsA("Humanoid") then
-					desc:Destroy()
-				end
-			end
-			if enemyId == "Pebble" then
-				local fl = clone:FindFirstChild("Flower", true)
-				if fl then
-					fl:Destroy()
-				end
-			end
-			local caveRock = Color3.fromRGB(92, 86, 80)
-			local caveSlate = Color3.fromRGB(68, 63, 58)
-			for _, desc in clone:GetDescendants() do
-				if desc:IsA("BasePart") then
-					desc.Anchored = true
-					desc.CanCollide = false
-					if desc.Name == "HumanoidRootPart" then
-						desc.Transparency = 1
-					elseif enemyId == "Pebble" then
-						if desc.Name == "Body" then
-							desc.Color = caveRock
-							desc.Material = Enum.Material.Rock
-						elseif desc.Name == "Rock1" or desc.Name == "Rock2" or desc.Name == "LeftLeg" or desc.Name == "RightLeg" then
-							desc.Color = caveSlate
-							desc.Material = Enum.Material.Slate
-						end
-					end
-				end
-			end
-			-- Center clone at origin facing +Z toward viewport camera
-			local boxCF = clone:GetBoundingBox()
-			clone:PivotTo(CFrame.new(-boxCF.Position) * clone:GetPivot())
-			clone.Parent = model
-			return model, 6.4
-		end
-		-- Procedural rock sprite fallback
-		local bodyCol = if enemyId == "Pebble" then Color3.fromRGB(92, 86, 80) else Color3.fromRGB(134, 136, 128)
-		local legCol = if enemyId == "Pebble" then Color3.fromRGB(68, 63, 58) else Color3.fromRGB(102, 134, 82)
-		makePart("Body", Vector3.new(2.8, 2.8, 2.8), CFrame.new(0, 0.2, 0), bodyCol, Enum.Material.Rock)
-		makePart("LeftLeg", Vector3.new(0.9, 1.0, 0.9), CFrame.new(-0.8, -1.5, 0), legCol, Enum.Material.Slate)
-		makePart("RightLeg", Vector3.new(0.9, 1.0, 0.9), CFrame.new(0.8, -1.5, 0), legCol, Enum.Material.Slate)
-		if enemyId == "Mossbud" then
-			makePart("Flower", Vector3.new(2.4, 0.5, 2.4), CFrame.new(0, 1.85, 0), Color3.fromRGB(196, 74, 72), Enum.Material.SmoothPlastic)
-		end
-		return model, 6.2
-	elseif enemyId == "LivingRock" then
-		local stoneMain = Color3.fromRGB(84, 78, 72)
-		local stoneDark = Color3.fromRGB(62, 57, 52)
-		local stoneRim = Color3.fromRGB(102, 94, 86)
-		local copperCol = Color3.fromRGB(224, 132, 68)
-		local ironCol = Color3.fromRGB(204, 214, 226)
-		makePart("Torso", Vector3.new(3.2, 2.7, 2.1), CFrame.new(0, 0.4, 0), stoneMain, Enum.Material.Rock)
-		makePart("Head", Vector3.new(1.65, 1.3, 1.5), CFrame.new(0, 2.15, 0.1), stoneDark, Enum.Material.Slate)
-		makePart("Crown", Vector3.new(1.3, 0.6, 1.2), CFrame.new(0.05, 2.8, -0.05) * CFrame.Angles(0.1, 0.2, -0.1), stoneRim, Enum.Material.Rock)
-		makePart("LeftArm", Vector3.new(1.25, 3.2, 1.25), CFrame.new(-2.25, 0.15, 0) * CFrame.Angles(0, 0, 0.12), stoneMain, Enum.Material.Rock)
-		makePart("RightArm", Vector3.new(1.25, 3.2, 1.25), CFrame.new(2.25, 0.15, 0) * CFrame.Angles(0, 0, -0.12), stoneMain, Enum.Material.Rock)
-		makePart("LeftLeg", Vector3.new(1.3, 2.1, 1.35), CFrame.new(-0.92, -1.9, 0), stoneDark, Enum.Material.Slate)
-		makePart("RightLeg", Vector3.new(1.3, 2.1, 1.35), CFrame.new(0.92, -1.9, 0), stoneDark, Enum.Material.Slate)
-		-- Protruding metallic Copper & Iron ore chunks
-		makePart("Ore1", Vector3.new(0.85, 1.0, 0.85), CFrame.new(-2.6, 1.4, 0.2) * CFrame.Angles(0.25, 0.3, 0.45), copperCol, Enum.Material.Metal, 0.22)
-		makePart("Ore2", Vector3.new(0.95, 1.1, 0.9), CFrame.new(2.6, 1.35, -0.15) * CFrame.Angles(-0.2, -0.35, -0.48), ironCol, Enum.Material.Metal, 0.30)
-		makePart("Ore3", Vector3.new(1.0, 0.9, 0.9), CFrame.new(0.75, 0.7, 1.05) * CFrame.Angles(0.3, -0.4, 0.2), copperCol, Enum.Material.Metal, 0.22)
-		makePart("Ore4", Vector3.new(0.7, 0.8, 0.7), CFrame.new(-0.55, 2.55, 0.2) * CFrame.Angles(-0.2, 0.4, 0.35), ironCol, Enum.Material.Metal, 0.30)
-		return model, 9.6
-	else
-		-- Classic Pilgrammed R6 Thief / Brute preview (whitish-grey skin, ragged bandit vest/pants, weapon + Viking helm for Brute!)
-		local skin = Color3.fromRGB(218, 218, 224)
-		local vest = Color3.fromRGB(68, 60, 52)
-		local sleeve = Color3.fromRGB(96, 102, 88)
-		local pants = Color3.fromRGB(54, 62, 54)
-		local head = makePart("Head", Vector3.new(1.25, 1.25, 1.25), CFrame.new(0, 1.65, 0), skin, Enum.Material.SmoothPlastic)
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.Head
-		mesh.Scale = Vector3.new(1.18, 1.18, 1.18)
-		mesh.Parent = head
-
-		-- Expressive scowling eyes & brow on +Z front face
-		makePart("EyeL", Vector3.new(0.16, 0.16, 0.08), CFrame.new(-0.22, 1.72, 0.64), Color3.fromRGB(22, 22, 26), Enum.Material.SmoothPlastic)
-		makePart("EyeR", Vector3.new(0.16, 0.16, 0.08), CFrame.new(0.22, 1.72, 0.64), Color3.fromRGB(22, 22, 26), Enum.Material.SmoothPlastic)
-		makePart("BrowL", Vector3.new(0.26, 0.07, 0.08), CFrame.new(-0.22, 1.88, 0.64) * CFrame.Angles(0, 0, -0.26), Color3.fromRGB(22, 22, 26), Enum.Material.SmoothPlastic)
-		makePart("BrowR", Vector3.new(0.26, 0.07, 0.08), CFrame.new(0.22, 1.88, 0.64) * CFrame.Angles(0, 0, 0.26), Color3.fromRGB(22, 22, 26), Enum.Material.SmoothPlastic)
-		makePart("Mouth", Vector3.new(0.32, 0.06, 0.08), CFrame.new(0, 1.44, 0.64), Color3.fromRGB(36, 34, 38), Enum.Material.SmoothPlastic)
-
-		makePart("Torso", Vector3.new(2.0, 2.0, 1.0), CFrame.new(0, 0.0, 0), vest, Enum.Material.SmoothPlastic)
-		makePart("Belt", Vector3.new(2.06, 0.28, 1.06), CFrame.new(0, -0.82, 0), Color3.fromRGB(48, 36, 26), Enum.Material.Leather)
-		makePart("LArmTop", Vector3.new(1.0, 0.85, 1.0), CFrame.new(-1.5, 0.56, 0), sleeve, Enum.Material.SmoothPlastic)
-		makePart("LArmLow", Vector3.new(1.0, 1.15, 1.0), CFrame.new(-1.5, -0.44, 0), skin, Enum.Material.SmoothPlastic)
-		makePart("RArmTop", Vector3.new(1.0, 0.85, 1.0), CFrame.new(1.5, 0.56, 0), sleeve, Enum.Material.SmoothPlastic)
-		makePart("RArmLow", Vector3.new(1.0, 1.15, 1.0), CFrame.new(1.5, -0.44, 0), skin, Enum.Material.SmoothPlastic)
-		makePart("LLegTop", Vector3.new(0.96, 1.15, 1.0), CFrame.new(-0.5, -1.58, 0), pants, Enum.Material.SmoothPlastic)
-		makePart("LLegLow", Vector3.new(0.96, 0.85, 1.0), CFrame.new(-0.5, -2.56, 0), skin, Enum.Material.SmoothPlastic)
-		makePart("RLegTop", Vector3.new(0.96, 1.15, 1.0), CFrame.new(0.5, -1.58, 0), pants, Enum.Material.SmoothPlastic)
-		makePart("RLegLow", Vector3.new(0.96, 0.85, 1.0), CFrame.new(0.5, -2.56, 0), skin, Enum.Material.SmoothPlastic)
-
-		-- Weapon in right hand
-		local bladeCol = if enemyId == "ArmoredThief" then Color3.fromRGB(224, 146, 86) else Color3.fromRGB(168, 142, 108)
-		local bladeLen = if enemyId == "ArmoredThief" then 2.6 else 1.85
-		makePart("Handle", Vector3.new(0.18, 0.6, 0.18), CFrame.new(1.5, -1.05, 0.45) * CFrame.Angles(math.rad(72), 0, 0), Color3.fromRGB(84, 54, 34), Enum.Material.Wood)
-		makePart("Blade", Vector3.new(0.14, bladeLen, 0.34), CFrame.new(1.5, -1.35, 1.35) * CFrame.Angles(math.rad(72), 0, 0), bladeCol, Enum.Material.Metal, 0.25)
-
-		if enemyId == "ArmoredThief" then
-			-- Iron Viking Helmet for Brute!
-			local helmSteel = Color3.fromRGB(132, 138, 148)
-			local hornBone = Color3.fromRGB(224, 214, 192)
-			makePart("HelmDome", Vector3.new(1.56, 0.82, 1.56), CFrame.new(0, 2.08, 0), helmSteel, Enum.Material.Metal, 0.28)
-			makePart("HelmRim", Vector3.new(1.64, 0.22, 1.64), CFrame.new(0, 1.72, 0), Color3.fromRGB(94, 98, 108), Enum.Material.Metal, 0.22)
-			makePart("HornL", Vector3.new(0.75, 0.26, 0.26), CFrame.new(-1.02, 2.28, 0.05) * CFrame.Angles(0, 0, -0.58), hornBone, Enum.Material.SmoothPlastic)
-			makePart("HornR", Vector3.new(0.75, 0.26, 0.26), CFrame.new(1.02, 2.28, 0.05) * CFrame.Angles(0, 0, 0.58), hornBone, Enum.Material.SmoothPlastic)
-		else
-			-- Crimson Bandit Durag accent on Thief preview
-			makePart("Durag", Vector3.new(1.42, 0.42, 1.42), CFrame.new(0, 2.12, 0), Color3.fromRGB(168, 28, 34), Enum.Material.Fabric)
-		end
-		return model, 7.2
-	end
+	local stoneMain = Color3.fromRGB(84, 78, 72)
+	local stoneDark = Color3.fromRGB(62, 57, 52)
+	local stoneRim = Color3.fromRGB(102, 94, 86)
+	local copperCol = Color3.fromRGB(224, 132, 68)
+	local ironCol = Color3.fromRGB(204, 214, 226)
+	makePart("Torso", Vector3.new(3.2, 2.7, 2.1), CFrame.new(0, 0.4, 0), stoneMain, Enum.Material.Rock)
+	makePart("Head", Vector3.new(1.65, 1.3, 1.5), CFrame.new(0, 2.15, 0.1), stoneDark, Enum.Material.Slate)
+	makePart("Crown", Vector3.new(1.3, 0.6, 1.2), CFrame.new(0.05, 2.8, -0.05) * CFrame.Angles(0.1, 0.2, -0.1), stoneRim, Enum.Material.Rock)
+	makePart("LeftArm", Vector3.new(1.25, 3.2, 1.25), CFrame.new(-2.25, 0.15, 0) * CFrame.Angles(0, 0, 0.12), stoneMain, Enum.Material.Rock)
+	makePart("RightArm", Vector3.new(1.25, 3.2, 1.25), CFrame.new(2.25, 0.15, 0) * CFrame.Angles(0, 0, -0.12), stoneMain, Enum.Material.Rock)
+	makePart("LeftLeg", Vector3.new(1.3, 2.1, 1.35), CFrame.new(-0.92, -1.9, 0), stoneDark, Enum.Material.Slate)
+	makePart("RightLeg", Vector3.new(1.3, 2.1, 1.35), CFrame.new(0.92, -1.9, 0), stoneDark, Enum.Material.Slate)
+	makePart("Ore1", Vector3.new(0.85, 1.0, 0.85), CFrame.new(-2.6, 1.4, 0.2) * CFrame.Angles(0.25, 0.3, 0.45), copperCol, Enum.Material.Metal, 0.22)
+	makePart("Ore2", Vector3.new(0.95, 1.1, 0.9), CFrame.new(2.6, 1.35, -0.15) * CFrame.Angles(-0.2, -0.35, -0.48), ironCol, Enum.Material.Metal, 0.30)
+	makePart("Ore3", Vector3.new(1.0, 0.9, 0.9), CFrame.new(0.75, 0.7, 1.05) * CFrame.Angles(0.3, -0.4, 0.2), copperCol, Enum.Material.Metal, 0.22)
+	makePart("Ore4", Vector3.new(0.7, 0.8, 0.7), CFrame.new(-0.55, 2.55, 0.2) * CFrame.Angles(-0.2, 0.4, 0.35), ironCol, Enum.Material.Metal, 0.30)
+	return model, 9.4, 0.2
 end
 
 function PilgrammedBookController.IsOpen(): boolean
@@ -478,8 +561,10 @@ function PilgrammedBookController.Start(onCloseOthers: (() -> ())?)
 	previewWorld.Parent = previewVp
 
 	local activePreviewModel: Model? = nil
-	local activePreviewDist = 7.0
-	local previewYaw = 0.45
+	local activePreviewDist = 7.4
+	local activePreviewLookY = 0.2
+	local previewSwayPhase = 0.0
+	local BASE_FRONT_YAW = math.rad(-22) -- Slightly angled front-three-quarter view showing face, helm/hat & right-hand weapon!
 
 	local descLbl = Instance.new("TextLabel")
 	descLbl.Name = "EnemyDescription"
@@ -688,14 +773,16 @@ function PilgrammedBookController.Start(onCloseOthers: (() -> ())?)
 			activePreviewModel:Destroy()
 			activePreviewModel = nil
 		end
-		local built, dist = buildPreviewModel(enemyId)
+		local built, dist, lookY = buildPreviewModel(enemyId)
 		built.Parent = previewWorld
 		activePreviewModel = built
 		activePreviewDist = dist
-		previewYaw = 0.42
+		activePreviewLookY = lookY
+		previewSwayPhase = 0.0
+		local yaw = BASE_FRONT_YAW
 		previewCam.CFrame = CFrame.lookAt(
-			Vector3.new(math.sin(previewYaw) * dist, 1.0, math.cos(previewYaw) * dist),
-			Vector3.new(0, 0.1, 0)
+			Vector3.new(math.sin(yaw) * dist, lookY + 0.65, math.cos(yaw) * dist),
+			Vector3.new(0, lookY, 0)
 		)
 	end
 
@@ -1536,16 +1623,18 @@ function PilgrammedBookController.Start(onCloseOthers: (() -> ())?)
 		end
 	end)
 
-	-- Gentle turntable rotation for the 3D Bestiary preview model (gated to open Bestiary tab!)
+	-- Gentle front-facing three-quarter showcase sway (always keeps face, helm/hat & weapon clearly visible!)
 	RunService.RenderStepped:Connect(function(dt: number)
 		if not isOpen or activeTab ~= "Bestiary" or not activePreviewModel then
 			return
 		end
-		previewYaw += dt * 0.65
+		previewSwayPhase += dt * 0.85
+		local yaw = BASE_FRONT_YAW + math.sin(previewSwayPhase) * math.rad(11)
 		local dist = activePreviewDist
+		local lookY = activePreviewLookY
 		previewCam.CFrame = CFrame.lookAt(
-			Vector3.new(math.sin(previewYaw) * dist, 1.0, math.cos(previewYaw) * dist),
-			Vector3.new(0, 0.05, 0)
+			Vector3.new(math.sin(yaw) * dist, lookY + 0.65, math.cos(yaw) * dist),
+			Vector3.new(0, lookY, 0)
 		)
 	end)
 

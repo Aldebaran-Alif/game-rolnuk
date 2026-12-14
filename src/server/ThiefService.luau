@@ -3199,6 +3199,50 @@ function ThiefService.Start()
 		end
 		doneSignal:Destroy()
 
+		-- Publish clean display clones (real HumanoidDescription Shirt/Pants/Face/Helm + weapon)
+		-- into ReplicatedStorage.BestiaryPreviews as a streaming-safe backup if Prairie is streamed out!
+		local previewFolder = ReplicatedStorage:FindFirstChild("BestiaryPreviews")
+		if previewFolder then
+			previewFolder:Destroy()
+		end
+		local pf = Instance.new("Folder")
+		pf.Name = "BestiaryPreviews"
+		pf.Parent = ReplicatedStorage
+
+		local function publishPreview(enemyKey: string, variantId: string, hatId: number?, recolorRed: boolean, weaponId: string)
+			local clone = getOrCreateThiefTemplate(variantId, hatId, recolorRed)
+			clone.Name = enemyKey
+			local hrp = clone:FindFirstChild("HumanoidRootPart")
+			local rightArm = clone:FindFirstChild("Right Arm")
+			local hum = clone:FindFirstChildOfClass("Humanoid")
+			if hrp and hrp:IsA("BasePart") then
+				clone.PrimaryPart = hrp
+				clone:PivotTo(CFrame.identity)
+				sanitizeThiefRig(clone, recolorRed)
+				if rightArm and rightArm:IsA("BasePart") then
+					local built = MeleeWeaponModels.BuildInto(weaponId, clone, rightArm.CFrame * CFrame.new(0, -1, 0))
+					createMotor("Handle", rightArm, built.handle, CFrame.new(0, -1, 0), CFrame.identity)
+				end
+				hrp.Anchored = true
+			end
+			if hum then
+				hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+				hum.PlatformStand = true
+			end
+			for _, desc in clone:GetDescendants() do
+				if desc:IsA("BaseScript") or desc:IsA("BillboardGui") or desc:IsA("Trail") then
+					desc:Destroy()
+				elseif desc:IsA("BasePart") then
+					desc.CanCollide = false
+				end
+			end
+			clone.Parent = pf
+		end
+
+		publishPreview("Thief", "Durag", 127290326482794, true, "OldSword")
+		publishPreview("ArmoredThief", "ArmoredHelm", app.ArmoredHelmHatId, false, "CopperSword")
+
 		local pop = EnemyConfig.PrairiePopulation
 		local thiefDef = EnemyConfig.Defs.Thief
 		if thiefDef then
