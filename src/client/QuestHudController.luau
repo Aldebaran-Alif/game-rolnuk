@@ -529,6 +529,212 @@ function QuestHudController.Start()
 	local typeToken = 0
 	local currentToken = 0
 
+	-- ================================================================ 2b. Smooth NPC Dialogue Camera Framing
+	-- Gently tweens CurrentCamera (~0.35s) to an angled front-portrait view (~6.6 studs, upper-center above
+	-- dialogue banner) when talking to any NPC, respects ReducedMotionEnabled, never overrides Elder-ton's
+	-- dedicated fireside cutscene camera, and always restores CameraType.Custom on close / death / respawn.
+	local dlgCamActive = false
+	local dlgCamToken = 0
+	local dlgCamTween: Tween? = nil
+	local dlgCamTargetRoot: BasePart? = nil
+	local savedCamCFrame: CFrame? = nil
+
+	local function isReducedMotion(): boolean
+		return GuiService.ReducedMotionEnabled or (LocalPlayer:GetAttribute("SettingReducedMotion") == true)
+	end
+
+	local function cancelDialogueCamTween()
+		if dlgCamTween then
+			dlgCamTween:Cancel()
+			dlgCamTween = nil
+		end
+	end
+
+	local function resolveNpcRoot(screenData: { [string]: any }): BasePart?
+		local sentRoot = screenData.npcRoot
+		if typeof(sentRoot) == "Instance" and sentRoot:IsA("BasePart") and sentRoot.Parent then
+			return sentRoot
+		end
+		-- Fallback: find nearest NPC model with a ProximityPrompt near the player
+		local char = LocalPlayer.Character
+		local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if not (pHrp and pHrp:IsA("BasePart")) then
+			return nil
+		end
+		local enemiesFolder = workspace:FindFirstChild("Enemies")
+		local bestRoot: BasePart? = nil
+		local bestDist = 22
+		for _, desc in workspace:GetDescendants() do
+			if desc:IsA("ProximityPrompt") and desc.Parent then
+				if enemiesFolder and desc:IsDescendantOf(enemiesFolder) then
+					continue
+				end
+				local model = desc:FindFirstAncestorOfClass("Model")
+				if model and model ~= char and model:FindFirstChildOfClass("Humanoid") then
+					local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+					if root and root:IsA("BasePart") then
+						local d = (root.Position - pHrp.Position).Magnitude
+						if d < bestDist then
+							bestDist = d
+							bestRoot = root
+						end
+					end
+				end
+			end
+		end
+		return bestRoot
+	end
+
+	local function computeNpcDialogueCameraCFrame(npcRoot: BasePart): CFrame
+		local npcModel = npcRoot:FindFirstAncestorOfClass("Model")
+		local headInst = if npcModel then npcModel:FindFirstChild("Head") else nil
+		local headPos = if headInst and headInst:IsA("BasePart")
+			then headInst.Position
+			else (npcRoot.Position + Vector3.new(0, 1.5, 0))
+
+		local flatFwd = Vector3.new(npcRoot.CFrame.LookVector.X, 0, npcRoot.CFrame.LookVector.Z)
+		if flatFwd.Magnitude < 1e-4 then
+			flatFwd = Vector3.new(0, 0, 1)
+		else
+			flatFwd = flatFwd.Unit
+		end
+		local flatRight = Vector3.new(-flatFwd.Z, 0, flatFwd.X)
+
+		-- Angle slightly toward the side the player approached from (~20 deg three-quarter front view)
+		local sideSign = 1
+		local char = LocalPlayer.Character
+		local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if pHrp and pHrp:IsA("BasePart") then
+			local toPlayer = pHrp.Position - npcRoot.Position
+			if toPlayer:Dot(flatRight) < -0.5 then
+				sideSign = -1
+			end
+		end
+
+		-- ~6.6 studs front-angled distance; look below chest so face & upper torso sit cleanly ABOVE the dialogue banner!
+		local desiredPos = headPos + flatFwd * 6.2 + flatRight * (2.2 * sideSign) + Vector3.new(0, 0.30, 0)
+		local lookTarget = headPos - Vector3.new(0, 1.85, 0)
+
+		-- Prevent camera clipping behind cave/house walls
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		local ignore: { Instance } = {}
+		if npcModel then
+			table.insert(ignore, npcModel)
+		end
+		if char then
+			table.insert(ignore, char)
+		end
+		rayParams.FilterDescendantsInstances = ignore
+
+		local offset = desiredPos - headPos
+		local hit = workspace:Raycast(headPos, offset, rayParams)
+		local finalPos = desiredPos
+		if hit and offset.Magnitude > 1e-4 then
+			local safeDist = math.max(3.2, (hit.Position - headPos).Magnitude - 0.65)
+			finalPos = headPos + offset.Unit * safeDist
+		end
+
+		return CFrame.lookAt(finalPos, lookTarget)
+	end
+
+	local function focusDialogueCamera(screenData: { [string]: any })
+		local mode = screenData.cutsceneMode
+		if ElderTonCutsceneController.IsActive() or mode == "sit_fade" or mode == "active" then
+			-- Yield camera cleanly to Elder-ton's dedicated fireside cutscene without resetting CameraType!
+			dlgCamToken += 1
+			cancelDialogueCamTween()
+			dlgCamActive = false
+			dlgCamTargetRoot = nil
+			return
+		end
+
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local npcRoot = resolveNpcRoot(screenData)
+		if not npcRoot then
+			return
+		end
+
+		-- Already smoothly focused on this exact NPC across multi-page dialogue -> keep steady!
+		if dlgCamActive and dlgCamTargetRoot == npcRoot then
+			return
+		end
+
+		dlgCamToken += 1
+		cancelDialogueCamTween()
+
+		if not dlgCamActive then
+			savedCamCFrame = cam.CFrame
+			dlgCamActive = true
+		end
+		dlgCamTargetRoot = npcRoot
+		cam.CameraType = Enum.CameraType.Scriptable
+
+		local targetCF = computeNpcDialogueCameraCFrame(npcRoot)
+		if isReducedMotion() then
+			cam.CFrame = targetCF
+		else
+			local tw = TweenService:Create(
+				cam,
+				TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ CFrame = targetCF }
+			)
+			dlgCamTween = tw
+			tw:Play()
+		end
+	end
+
+	local function releaseDialogueCamera(immediate: boolean?)
+		dlgCamToken += 1
+		local myTok = dlgCamToken
+		cancelDialogueCamTween()
+
+		local wasActive = dlgCamActive
+		dlgCamActive = false
+		dlgCamTargetRoot = nil
+
+		if not wasActive then
+			return
+		end
+		if ElderTonCutsceneController.IsActive() then
+			return
+		end
+
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+
+		if immediate or isReducedMotion() or not savedCamCFrame then
+			savedCamCFrame = nil
+			cam.CameraType = Enum.CameraType.Custom
+			return
+		end
+
+		local returnCF = savedCamCFrame
+		savedCamCFrame = nil
+		local tw = TweenService:Create(
+			cam,
+			TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ CFrame = returnCF }
+		)
+		dlgCamTween = tw
+		tw.Completed:Connect(function()
+			if dlgCamToken ~= myTok or dlgCamActive or ElderTonCutsceneController.IsActive() then
+				return
+			end
+			dlgCamTween = nil
+			local c = workspace.CurrentCamera
+			if c then
+				c.CameraType = Enum.CameraType.Custom
+			end
+		end)
+		tw:Play()
+	end
+
 	local function revealChoices(ready: boolean)
 		for _, ch in choicesBox:GetChildren() do
 			if ch:IsA("TextButton") then
@@ -558,6 +764,9 @@ function QuestHudController.Start()
 
 		-- Drive Elder-ton live R6 demo animation & fireside cutscene camera if specified!
 		ElderTonCutsceneController.ApplyDialogueScreen(screenData)
+
+		-- Focus portrait dialogue camera on NPC (automatically skips when Elder-ton cutscene owns the camera!)
+		focusDialogueCamera(screenData)
 
 		-- Update optional interactive Key-Practice pill (never blocks Next/mobile!)
 		local pKey = screenData.practiceKey
@@ -846,9 +1055,35 @@ function QuestHudController.Start()
 		waypointDistLbl = dLbl
 	end
 
-	LocalPlayer.CharacterAdded:Connect(rebuildGuideForCharacter)
+	local function onCharacterSpawned(char: Model)
+		-- Safety: always restore normal player camera on respawn / death so camera can never get stuck Scriptable!
+		if dlgCamActive then
+			dlgFrame.Visible = false
+			practicePill.Visible = false
+			activePracticeKey = nil
+			LocalPlayer:SetAttribute("MenuModalOpen", false)
+			typeToken += 1
+			releaseDialogueCamera(true)
+		end
+		local hum = char:WaitForChild("Humanoid", 8)
+		if hum and hum:IsA("Humanoid") then
+			hum.Died:Connect(function()
+				if dlgFrame.Visible or dlgCamActive then
+					dlgFrame.Visible = false
+					practicePill.Visible = false
+					activePracticeKey = nil
+					LocalPlayer:SetAttribute("MenuModalOpen", false)
+					typeToken += 1
+					releaseDialogueCamera(true)
+				end
+			end)
+		end
+		rebuildGuideForCharacter(char)
+	end
+
+	LocalPlayer.CharacterAdded:Connect(onCharacterSpawned)
 	if LocalPlayer.Character then
-		task.spawn(rebuildGuideForCharacter, LocalPlayer.Character)
+		task.spawn(onCharacterSpawned, LocalPlayer.Character)
 	end
 
 	RunService.Heartbeat:Connect(function()
@@ -948,6 +1183,7 @@ function QuestHudController.Start()
 			if not skipNextCloseReset then
 				ElderTonCutsceneController.EndCutscene(false)
 			end
+			releaseDialogueCamera(false)
 			skipNextCloseReset = false
 		elseif kind == "Tracker" and typeof(payload) == "table" then
 			applyTracker(payload :: TrackerState)

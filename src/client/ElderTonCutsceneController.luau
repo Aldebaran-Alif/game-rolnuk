@@ -67,6 +67,7 @@ local firedCueFlags: { [string]: boolean } = {}
 local waveReturnAt = -math.huge
 
 local cutsceneActive = false
+local cutscenePending = false
 local camZoomExtra = 0
 local fadeOverlay: Frame? = nil
 local fadeToken = 0
@@ -613,6 +614,10 @@ end
 -- ============================================================================
 -- PUBLIC API
 -- ============================================================================
+function ElderTonCutsceneController.IsActive(): boolean
+	return cutsceneActive or cutscenePending
+end
+
 function ElderTonCutsceneController.SetDemoAnim(animName: DemoAnimName)
 	if currentAnim == animName and animName ~= "Wave" then
 		return
@@ -636,9 +641,11 @@ function ElderTonCutsceneController.ApplyDialogueScreen(screenData: { [string]: 
 
 	local mode = screenData.cutsceneMode
 	if mode == "sit_fade" then
+		cutscenePending = true
 		if isReducedMotion() then
 			seatLocalPlayerAtCampfire()
 			bindFiresideCamera()
+			cutscenePending = false
 		else
 			fadeToken += 1
 			local myTok = fadeToken
@@ -651,6 +658,7 @@ function ElderTonCutsceneController.ApplyDialogueScreen(screenData: { [string]: 
 				end
 				seatLocalPlayerAtCampfire()
 				bindFiresideCamera()
+				cutscenePending = false
 				task.delay(0.24, function()
 					if fadeToken ~= myTok then
 						return
@@ -660,18 +668,21 @@ function ElderTonCutsceneController.ApplyDialogueScreen(screenData: { [string]: 
 			end)
 		end
 	elseif mode == "active" then
+		cutscenePending = false
 		if not cutsceneActive then
 			seatLocalPlayerAtCampfire()
 			bindFiresideCamera()
 		end
 	elseif mode == "intro" then
 		-- Keep free camera on initial greeting until player sits down!
+		cutscenePending = false
 		unbindFiresideCamera()
 		releaseLocalPlayerSeat()
 	end
 end
 
 function ElderTonCutsceneController.EndCutscene(playWave: boolean?)
+	cutscenePending = false
 	fadeToken += 1
 	if fadeOverlay and fadeOverlay.Parent then
 		fadeOverlay.BackgroundTransparency = 1

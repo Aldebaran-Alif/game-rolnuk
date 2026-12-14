@@ -999,6 +999,15 @@ local function buildOutpostNpcDialogue(npcId: string, nodeKey: string, token: nu
 	}
 end
 
+local function sendDialogueScreen(player: Player, npcId: string, screen: { [string]: any })
+	screen.npcId = npcId
+	local root = npcRoots[npcId]
+	if root and root.Parent then
+		screen.npcRoot = root
+	end
+	questSync:FireClient(player, "DialogueScreen", screen)
+end
+
 local function openDialogue(player: Player, npcId: string)
 	if not PlayerDataService.CanMutate(player) then
 		return
@@ -1018,7 +1027,7 @@ local function openDialogue(player: Player, npcId: string)
 		then buildElderTonDialogue(slot, nextTok)
 		elseif npcId == WorldZones.QuestNpc.id then buildCaptainBramDialogue(slot, nextTok)
 		else buildOutpostNpcDialogue(npcId, "start", nextTok)
-	questSync:FireClient(player, "DialogueScreen", screen)
+	sendDialogueScreen(player, npcId, screen)
 end
 
 -- Allow world builders (e.g. MountainBuilder) to bind editable NPCs into the central Dialogue UI & watchdog!
@@ -1151,7 +1160,7 @@ function QuestDialogueService.Start()
 			local nextTok = sess.token + 1
 			sess.token = nextTok
 			local screen = buildOutpostNpcDialogue(sess.npcId, targetNode, nextTok)
-			questSync:FireClient(player, "DialogueScreen", screen)
+			sendDialogueScreen(player, sess.npcId, screen)
 			return
 		end
 
@@ -1167,7 +1176,7 @@ function QuestDialogueService.Start()
 			sess.token = nextTok
 			local isFirst = slot.tutorialState == "Pending"
 			local screen = buildElderTonLessonScreen(stepKey, nextTok, isFirst)
-			questSync:FireClient(player, "DialogueScreen", screen)
+			sendDialogueScreen(player, sess.npcId, screen)
 			return
 		end
 
@@ -1305,7 +1314,7 @@ function QuestDialogueService.Start()
 				-- Brief story beat hinting at the upcoming dark cave & boss quest
 				local nextTok = sess.token + 1
 				sess.token = nextTok
-				questSync:FireClient(player, "DialogueScreen", {
+				sendDialogueScreen(player, sess.npcId, {
 					sessionToken = nextTok,
 					speaker = WorldZones.QuestNpc.displayName .. " — " .. WorldZones.QuestNpc.roleTitle,
 					text = string.format(
