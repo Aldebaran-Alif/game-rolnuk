@@ -583,7 +583,8 @@ function QuestHudController.Start()
 
 		local choices = screenData.choices :: { { id: string, label: string } }?
 		if choices then
-			local btnW = if #choices == 1 then 320 elseif #choices == 2 then 258 else 214
+			local btnW = if #choices == 1 then 320 elseif #choices == 2 then 258 elseif #choices == 3 then 214 else 164
+			local txtSz = if #choices >= 4 then 15 else 17
 			for idx, c in choices do
 				local fillCol = InkTheme.COLORS.InkCharcoal
 				local rimCol = InkTheme.COLORS.InkWhite
@@ -593,7 +594,7 @@ function QuestHudController.Start()
 					UDim2.fromOffset(btnW, 44),
 					fillCol,
 					c.label,
-					17,
+					txtSz,
 					16
 				)
 				btn.LayoutOrder = idx

@@ -376,7 +376,7 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		end
 	end
 
-	applySlots({ CombatConfig.StarterWeaponId, CombatConfig.HealthPotionId, CombatConfig.MagicBranchId })
+	applySlots({ CombatConfig.StarterWeaponId, CombatConfig.HealthPotionId, CombatConfig.OldPickaxeId })
 
 	local handle: HotbarHandle = {
 		SetSlots = applySlots,

@@ -80,9 +80,11 @@ export type MagicBranchHeavyDef = {
 }
 
 local CombatConfig = {
-	-- Starter weapons in Hotbar Slots 1 & 2
+	-- Starter items in Hotbar Slots 1..3 (Old Sword, Health Potion, Old Pickaxe)
 	StarterWeaponId = "OldSword",
 	StarterWeaponName = "Old Sword",
+	OldPickaxeId = "OldPickaxe",
+	OldPickaxeName = "Old Pickaxe",
 	MagicBranchId = "MagicBranch",
 	MagicBranchName = "Magic Branch",
 	HealthPotionId = "HealthPotion",

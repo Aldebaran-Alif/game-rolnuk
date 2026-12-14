@@ -187,11 +187,145 @@ local function buildCopperSword(container: Instance, baseCFrame: CFrame?): Built
 	return { handle = handle, blade = blade, trail = trail }
 end
 
+local function buildOldPickaxe(container: Instance, baseCFrame: CFrame?): BuiltMeleeModel
+	local woodShaft = Color3.fromRGB(122, 86, 52)
+	local woodGrip = Color3.fromRGB(84, 56, 34)
+	local ironHead = Color3.fromRGB(132, 138, 146)
+	local ironTip = Color3.fromRGB(168, 174, 182)
+	local ironRust = Color3.fromRGB(98, 92, 86)
+
+	local handle = makePart("Handle", Vector3.new(0.24, 0.24, 1.05), woodGrip, Enum.Material.Wood)
+	if baseCFrame then
+		handle.CFrame = baseCFrame
+	end
+	handle.Parent = container
+
+	local shaft = makePart("PickShaft", Vector3.new(0.22, 0.22, 2.25), woodShaft, Enum.Material.Wood)
+	shaft.Parent = container
+	weldTo(handle, shaft, CFrame.new(0, 0, -1.55))
+
+	local collar = makePart("PickCollar", Vector3.new(0.36, 0.36, 0.36), ironRust, Enum.Material.Metal)
+	collar.Parent = container
+	weldTo(handle, collar, CFrame.new(0, 0, -2.55))
+
+	-- Classic Pilgrammed curved iron pickaxe head (SwordBlade anchor for trail/hit VFX)
+	local blade = makePart("SwordBlade", Vector3.new(0.20, 1.65, 0.32), ironHead, Enum.Material.Metal)
+	blade.Parent = container
+	weldTo(handle, blade, CFrame.new(0, 0, -2.62))
+
+	local topSpike = makePart("PickSpikeTop", Vector3.new(0.16, 0.85, 0.22), ironTip, Enum.Material.Metal)
+	topSpike.Parent = container
+	weldTo(blade, topSpike, CFrame.new(0, 1.08, 0.16) * CFrame.Angles(math.rad(-22), 0, 0))
+
+	local botSpike = makePart("PickSpikeBot", Vector3.new(0.16, 0.72, 0.24), ironTip, Enum.Material.Metal)
+	botSpike.Parent = container
+	weldTo(blade, botSpike, CFrame.new(0, -0.98, 0.14) * CFrame.Angles(math.rad(20), 0, 0))
+
+	local trail = attachTrail(
+		blade,
+		0.45,
+		-0.95,
+		Color3.fromRGB(224, 224, 220),
+		Color3.fromRGB(162, 158, 150),
+		0.14
+	)
+	return { handle = handle, blade = blade, trail = trail }
+end
+
+local function buildIronSword(container: Instance, baseCFrame: CFrame?): BuiltMeleeModel
+	local gripCol = Color3.fromRGB(48, 42, 46)
+	local guardCol = Color3.fromRGB(118, 126, 138)
+	local ironMain = Color3.fromRGB(194, 206, 220)
+	local ironEdge = Color3.fromRGB(234, 242, 252)
+	local ironFuller = Color3.fromRGB(122, 134, 148)
+
+	local handle = makePart("Handle", Vector3.new(0.23, 0.23, 0.88), gripCol, Enum.Material.Leather)
+	if baseCFrame then
+		handle.CFrame = baseCFrame
+	end
+	handle.Parent = container
+
+	local pommel = makePart("IronPommel", Vector3.new(0.32, 0.32, 0.24), guardCol, Enum.Material.Metal)
+	pommel.Parent = container
+	weldTo(handle, pommel, CFrame.new(0, 0, 0.48))
+
+	local guard = makePart("IronGuard", Vector3.new(1.12, 0.26, 0.22), guardCol, Enum.Material.Metal)
+	guard.Parent = container
+	weldTo(handle, guard, CFrame.new(0, 0, -0.50))
+
+	local blade = makePart("SwordBlade", Vector3.new(0.13, 0.46, 3.25), ironMain, Enum.Material.Metal)
+	blade.Parent = container
+	weldTo(handle, blade, CFrame.new(0, 0, -2.24))
+
+	local fuller = makePart("IronFuller", Vector3.new(0.16, 0.13, 2.86), ironFuller, Enum.Material.Metal)
+	fuller.Parent = container
+	weldTo(blade, fuller, CFrame.new(0, 0, 0.12))
+
+	local edge = makePart("IronEdge", Vector3.new(0.08, 0.50, 3.16), ironEdge, Enum.Material.Metal)
+	edge.Parent = container
+	weldTo(blade, edge, CFrame.new(0, 0, 0.02))
+
+	local tip = makePart("IronTip", Vector3.new(0.10, 0.28, 0.48), ironEdge, Enum.Material.Metal)
+	tip.Parent = container
+	weldTo(blade, tip, CFrame.new(0, 0, -1.78))
+
+	local tipPt = makePart("IronTipPoint", Vector3.new(0.08, 0.14, 0.24), ironEdge, Enum.Material.Metal)
+	tipPt.Parent = container
+	weldTo(blade, tipPt, CFrame.new(0, 0, -2.06))
+
+	local trail = attachTrail(
+		blade,
+		1.55,
+		-2.18,
+		Color3.fromRGB(238, 246, 255),
+		Color3.fromRGB(148, 198, 248),
+		0.17
+	)
+	return { handle = handle, blade = blade, trail = trail }
+end
+
+local function buildHandwraps(container: Instance, baseCFrame: CFrame?): BuiltMeleeModel
+	local clothMain = Color3.fromRGB(236, 226, 204)
+	local clothBand = Color3.fromRGB(198, 184, 156)
+	local clothTie = Color3.fromRGB(168, 66, 62)
+
+	-- Compact cloth fist wrap centered around right hand (placeholder ready for custom model later)
+	local handle = makePart("Handle", Vector3.new(1.06, 0.42, 1.06), clothMain, Enum.Material.Fabric)
+	if baseCFrame then
+		handle.CFrame = baseCFrame
+	end
+	handle.Parent = container
+
+	local blade = makePart("SwordBlade", Vector3.new(1.10, 0.24, 1.10), clothBand, Enum.Material.Fabric)
+	blade.Parent = container
+	weldTo(handle, blade, CFrame.new(0, 0.22, 0))
+
+	local accent = makePart("WrapTie", Vector3.new(1.12, 0.14, 1.12), clothTie, Enum.Material.Fabric)
+	accent.Parent = container
+	weldTo(handle, accent, CFrame.new(0, 0.42, 0))
+
+	local trail = attachTrail(
+		blade,
+		0.35,
+		-0.55,
+		Color3.fromRGB(255, 248, 232),
+		Color3.fromRGB(224, 212, 188),
+		0.11
+	)
+	return { handle = handle, blade = blade, trail = trail }
+end
+
 function MeleeWeaponModels.BuildInto(weaponId: string, container: Instance, baseCFrame: CFrame?): BuiltMeleeModel
 	if weaponId == "WoodenDagger" then
 		return buildWoodenDagger(container, baseCFrame)
 	elseif weaponId == "CopperSword" then
 		return buildCopperSword(container, baseCFrame)
+	elseif weaponId == "OldPickaxe" then
+		return buildOldPickaxe(container, baseCFrame)
+	elseif weaponId == "IronSword" then
+		return buildIronSword(container, baseCFrame)
+	elseif weaponId == "Handwraps" then
+		return buildHandwraps(container, baseCFrame)
 	end
 	return OldSwordModel.BuildInto(container, baseCFrame)
 end

@@ -159,7 +159,7 @@ local function newEmptySlot(nowUnix: number): SaveSlotData
 			apple = 0,
 			slime_gel = 0,
 		},
-		ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" },
+		ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" },
 		ownedGear = {},
 		equipped = {
 			helmet = nil,
@@ -212,7 +212,7 @@ local function reconcileSlot(raw: any): SaveSlotData
 		s.materials.slime_gel = if type(s.materials.slime_gel) == "number" then math.max(0, math.floor(s.materials.slime_gel)) else 0
 	end
 	if type(s.ownedWeapons) ~= "table" or #s.ownedWeapons == 0 then
-		s.ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" }
+		s.ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" }
 	end
 	if type(s.ownedGear) ~= "table" then
 		s.ownedGear = {}
@@ -241,6 +241,20 @@ local function reconcileSlot(raw: any): SaveSlotData
 	end
 	if type(s.quests.cooldowns) ~= "table" then
 		s.quests.cooldowns = {}
+	end
+	-- Migrate pre-update starter slots: swap starter MagicBranch -> OldPickaxe if Bandit Trouble hasn't been completed yet
+	do
+		local weapons = s.ownedWeapons :: { string }
+		local hasPick = table.find(weapons, "OldPickaxe") ~= nil
+		local completedBandit = (s.quests.completed.bandit_trouble or 0) > 0
+		if not hasPick then
+			local branchIdx = table.find(weapons, "MagicBranch")
+			if branchIdx and not completedBandit then
+				weapons[branchIdx] = "OldPickaxe"
+			elseif #weapons < 9 then
+				table.insert(weapons, "OldPickaxe")
+			end
+		end
 	end
 	if type(s.unlockedMirrors) ~= "table" then
 		s.unlockedMirrors = { havenbrook_plaza_mirror = true }

@@ -3,7 +3,15 @@
 -- Supports Wooden Dagger (fast, lower damage, short reach), Old Sword (balanced),
 -- Copper Sword (heavier, high damage & knockback), and Magic Branch (Mana orbs).
 
-export type WeaponId = "OldSword" | "WoodenDagger" | "CopperSword" | "MagicBranch" | "HealthPotion"
+export type WeaponId =
+	"OldSword"
+	| "OldPickaxe"
+	| "IronSword"
+	| "Handwraps"
+	| "WoodenDagger"
+	| "CopperSword"
+	| "MagicBranch"
+	| "HealthPotion"
 export type WeaponKind = "Melee" | "Mage" | "Consumable"
 
 export type WeaponSpec = {
@@ -32,7 +40,16 @@ export type WeaponSpec = {
 
 local WeaponCatalog = {}
 
-WeaponCatalog.OrderedIds = { "OldSword", "HealthPotion", "MagicBranch", "WoodenDagger", "CopperSword" } :: { WeaponId }
+WeaponCatalog.OrderedIds = {
+	"OldSword",
+	"HealthPotion",
+	"OldPickaxe",
+	"MagicBranch",
+	"IronSword",
+	"Handwraps",
+	"WoodenDagger",
+	"CopperSword",
+} :: { WeaponId }
 
 WeaponCatalog.Defs = {
 	OldSword = {
@@ -104,6 +121,75 @@ WeaponCatalog.Defs = {
 		thiefWalkSpeed = 13.5,
 		hitstunOnLight = false,
 	},
+	OldPickaxe = {
+		id = "OldPickaxe",
+		displayName = "Old Pickaxe",
+		shortLabel = "Old Pickaxe",
+		kind = "Melee",
+		classLabel = "Mining Pickaxe",
+		scaling = "Strength",
+		element = "Stone",
+		elementColor = Color3.fromRGB(184, 176, 162),
+		rarity = "Starter",
+		rarityTier = 1,
+		rarityColor = Color3.fromRGB(208, 202, 190),
+		lore = "A trusty weathered pickaxe ready to crack prairie stone and ore.",
+		description = "Mining pickaxe for breaking rock & ore nodes. Can also be swung in a pinch.",
+		damageMult = 0.78,
+		speedMult = 0.92,
+		reachMult = 0.92,
+		knockbackMult = 0.85,
+		dropWeight = 0,
+		dropChance = 0,
+		thiefWalkSpeed = 14.0,
+		hitstunOnLight = false,
+	},
+	IronSword = {
+		id = "IronSword",
+		displayName = "Iron Sword",
+		shortLabel = "Iron Sword",
+		kind = "Melee",
+		classLabel = "Medium Sword",
+		scaling = "Strength",
+		element = "Metal",
+		elementColor = Color3.fromRGB(184, 210, 236),
+		rarity = "Uncommon",
+		rarityTier = 2,
+		rarityColor = Color3.fromRGB(186, 216, 246),
+		lore = "A clean-forged village watch blade with keen balance and bite.",
+		description = "Forged iron blade. +45% damage and crisp reach — dependable frontline steel.",
+		damageMult = 1.45,
+		speedMult = 1.02,
+		reachMult = 1.08,
+		knockbackMult = 1.15,
+		dropWeight = 0,
+		dropChance = 0,
+		thiefWalkSpeed = 14.5,
+		hitstunOnLight = false,
+	},
+	Handwraps = {
+		id = "Handwraps",
+		displayName = "Handwraps",
+		shortLabel = "Handwraps",
+		kind = "Melee",
+		classLabel = "Fist / Brawler",
+		scaling = "Agility",
+		element = "Physical",
+		elementColor = Color3.fromRGB(242, 224, 178),
+		rarity = "Uncommon",
+		rarityTier = 2,
+		rarityColor = Color3.fromRGB(246, 224, 172),
+		lore = "Sturdy linen knuckle wraps favored by agile street brawlers.",
+		description = "Swift close-range handwraps. +42% faster combos with snappy mobility.",
+		damageMult = 0.92,
+		speedMult = 1.42,
+		reachMult = 0.76,
+		knockbackMult = 0.85,
+		dropWeight = 0,
+		dropChance = 0,
+		thiefWalkSpeed = 16.0,
+		hitstunOnLight = false,
+	},
 	MagicBranch = {
 		id = "MagicBranch",
 		displayName = "Magic Branch",
@@ -113,8 +199,8 @@ WeaponCatalog.Defs = {
 		scaling = "Intellect",
 		element = "Arcane",
 		elementColor = Color3.fromRGB(110, 224, 255),
-		rarity = "Starter",
-		rarityTier = 1,
+		rarity = "Uncommon",
+		rarityTier = 2,
 		rarityColor = Color3.fromRGB(110, 224, 255),
 		lore = "A living twig humming with azure arcane energy.",
 		description = "Channels Mana into cyan magic bolts and pushing blast orbs.",

@@ -241,7 +241,7 @@ function PilgrammedMenusController.Start(_showToast: ((string, Color3?) -> ())?)
 		gold = 0,
 		bankGold = 0,
 		potions = 3,
-		ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" },
+		ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" },
 		ownedGear = {},
 		equipped = { helmet = nil, armor = nil, accessories = {} },
 		skills = {},

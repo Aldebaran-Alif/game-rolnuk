@@ -120,7 +120,7 @@ local function getState(player: Player): PlayerCombatState
 	local curM = (player:GetAttribute("Mana") :: number?) or maxM
 	local ns: PlayerCombatState = {
 		timestamps = {},
-		ownedSlots = { CombatConfig.StarterWeaponId, CombatConfig.HealthPotionId, CombatConfig.MagicBranchId },
+		ownedSlots = { CombatConfig.StarterWeaponId, CombatConfig.HealthPotionId, CombatConfig.OldPickaxeId },
 		comboStep = 0,
 		lastSwingAt = -math.huge,
 		nextSwingAt = 0,

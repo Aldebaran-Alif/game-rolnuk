@@ -368,14 +368,14 @@ function PilgrammedBagController.Start(
 		gold = 0,
 		bankGold = 0,
 		potions = 3,
-		ownedWeapons = { "OldSword", "HealthPotion", "MagicBranch" },
+		ownedWeapons = { "OldSword", "HealthPotion", "OldPickaxe" },
 		ownedGear = {},
 		equipped = { helmet = nil, armor = nil, accessories = {} },
 		skills = {},
 		unlockedMirrors = { havenbrook_mirror = true },
 		materials = { wood = 0, apple = 0 },
 	}
-	local hotbarSlots: { string } = { "OldSword", "HealthPotion", "MagicBranch" }
+	local hotbarSlots: { string } = { "OldSword", "HealthPotion", "OldPickaxe" }
 	local lockedWeapons: { [string]: boolean } = {}
 	local activePromptCount = 0
 
@@ -1426,7 +1426,7 @@ function PilgrammedBagController.Start(
 			end
 		end
 		if #list == 0 then
-			for _, wid in { "OldSword", "HealthPotion", "MagicBranch" } do
+			for _, wid in { "OldSword", "HealthPotion", "OldPickaxe" } do
 				addId(wid)
 			end
 		end

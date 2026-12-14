@@ -1341,7 +1341,7 @@ function PilgrammedRightHud.Start(
 				end
 			end
 		else
-			ownedWepList = { "OldSword", "HealthPotion", "MagicBranch" }
+			ownedWepList = { "OldSword", "HealthPotion", "OldPickaxe" }
 		end
 
 		for _, wid in ownedWepList do
