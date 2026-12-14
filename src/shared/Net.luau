@@ -24,6 +24,7 @@ local NAMES = {
 	MenuOpen = "MenuOpen",
 	AirStomp = "AirStomp",
 	AppearanceAction = "AppearanceAction",
+	AdminAction = "AdminAction",
 }
 
 local Net = {}
@@ -117,5 +118,8 @@ function Net.WaitForAirStompEvent(): RemoteEvent return waitForEvent(NAMES.AirSt
 
 function Net.GetOrCreateAppearanceActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.AppearanceAction) end
 function Net.WaitForAppearanceActionEvent(): RemoteEvent return waitForEvent(NAMES.AppearanceAction) end
+
+function Net.GetOrCreateAdminActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.AdminAction) end
+function Net.WaitForAdminActionEvent(): RemoteEvent return waitForEvent(NAMES.AdminAction) end
 
 return Net

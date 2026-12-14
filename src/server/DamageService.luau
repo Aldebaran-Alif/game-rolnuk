@@ -99,6 +99,9 @@ function DamageService.ApplyDamage(
 	end
 
 	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
+	if targetPlayer and targetPlayer:GetAttribute("AdminGodMode") == true then
+		return "Ignored"
+	end
 	local heavy = (isHeavy == true)
 	local canHitstun = (allowHitstun ~= false)
 	local now = workspace:GetServerTimeNow()

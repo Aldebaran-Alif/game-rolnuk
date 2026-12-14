@@ -38,7 +38,9 @@ function PlayerSpeed.Compute(
 ): number
 	local nowT = nowServer or workspace:GetServerTimeNow()
 	local bonusWalk = if player then ((player:GetAttribute("BonusWalkSpeed") :: number?) or 0) else 0
-	local base = math.max(8, MovementConfig.WalkSpeed + bonusWalk)
+	local adminMult = if player then ((player:GetAttribute("AdminSpeedMult") :: number?) or 1) else 1
+	adminMult = math.clamp(adminMult, 1, 5)
+	local base = math.max(8, (MovementConfig.WalkSpeed + bonusWalk) * adminMult)
 
 	-- Determine active combat / movement state cleanly
 	local blocking: boolean
