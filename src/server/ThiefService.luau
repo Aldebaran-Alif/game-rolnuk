@@ -1528,6 +1528,8 @@ local function tryStartDash(agent: ThiefAgent, mode: "Backstep" | "Approach", re
 
 	setEnemyState(agent, "Backstep")
 	agent.model:SetAttribute("EnemyBackstepDir", safeDir)
+	agent.model:SetAttribute("EnemyTelegraphUnparryable", false)
+	agent.model:SetAttribute("EnemyTelegraphHeavy", false)
 	agent.model:SetAttribute("EnemyTelegraph", if mode == "Approach" then "ApproachDash" else "Backstep")
 	agent.model:SetAttribute("EnemyTelegraphT", workspace:GetServerTimeNow())
 	setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1.25, true)
@@ -1566,6 +1568,9 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 	local spd = math.max(0.5, wSpd * agent.def.attackSpeedMult)
 	setEnemyState(agent, "Attack")
 	agent.model:SetAttribute("EnemyTelegraph", atk.id)
+	agent.model:SetAttribute("EnemyTelegraphUnparryable", atk.unparryable == true)
+	agent.model:SetAttribute("EnemyTelegraphHeavy", atk.heavy == true)
+	agent.model:SetAttribute("EnemyTelegraphWindup", atk.windup)
 	agent.model:SetAttribute("EnemyTelegraphT", workspace:GetServerTimeNow())
 	setEnemyAnim(agent.model, agent.animPrefix .. atk.id, spd, false)
 	return true
@@ -1615,6 +1620,7 @@ local function scaleAttackByDef(
 		rollEndTime = if atk.rollEndTime then atk.rollEndTime / spd else nil,
 		cooldown = atk.cooldown,
 		heavy = atk.heavy,
+		unparryable = atk.unparryable,
 		jumpHeight = atk.jumpHeight,
 		telegraphRadius = atk.telegraphRadius,
 	}
@@ -1797,6 +1803,9 @@ local function startMossbudEmerge(agent: ThiefAgent, attacker: Player?, now: num
 	setEnemyState(agent, "Emerging")
 	setEnemyAnim(agent.model, "Mossbud_Emerge", 1, false)
 	combatFeedback:FireAllClients("MossPopOut", agent.model, nil, 0)
+	if attacker and attacker.Character then
+		combatFeedback:FireAllClients("AmbushAlert", attacker.Character, agent.model, 0)
+	end
 	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + MOSSBUD_EMERGE_DURATION + 0.15)
 end
 
@@ -1811,6 +1820,9 @@ local function startLivingRockAmbush(agent: ThiefAgent, target: Player?, now: nu
 	setEnemyAnim(agent.model, if isCeiling then "LivingRock_WarnCeiling" else "LivingRock_WarnFloor", 1, false)
 	local warnPos = if isCeiling and agent.ceilingPos then agent.ceilingPos else agent.homePos
 	combatFeedback:FireAllClients("RockAmbushWarn", agent.model, warnPos, if isCeiling then 1 else 0)
+	if target and target.Character then
+		combatFeedback:FireAllClients("AmbushAlert", target.Character, agent.model, 0)
+	end
 	agent.comboCooldownUntil = math.max(agent.comboCooldownUntil, now + LIVING_ROCK_WARN_DURATION + LIVING_ROCK_EMERGE_DURATION + 0.25)
 end
 
@@ -2459,7 +2471,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 									if radial.Magnitude > 1e-4 then
 										kbDir = (agent.attackDir * 0.65 + radial.Unit * 0.35).Unit
 									end
-									DamageService.ApplyDamage(char, atk.damage, agent.model, kbDir, atk.knockback, atk.heavy)
+									DamageService.ApplyDamage(char, atk.damage, agent.model, kbDir, atk.knockback, atk.heavy, nil, nil, atk.unparryable)
 									if agent.state ~= "Attack" then
 										root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
 										return
@@ -2535,7 +2547,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 									kbDir = radial.Unit
 								end
 							end
-							DamageService.ApplyDamage(char, tickDmg, agent.model, kbDir, tickKb, tickHeavy)
+							DamageService.ApplyDamage(char, tickDmg, agent.model, kbDir, tickKb, tickHeavy, nil, nil, atk.unparryable)
 							if agent.state ~= "Attack" then
 								break
 							end
@@ -2921,6 +2933,8 @@ local function resetComboState(agent: ThiefAgent)
 	agent.lastPatternId = nil
 	agent.model:SetAttribute("EnemyComboStep", 1)
 	agent.model:SetAttribute("EnemyTelegraph", "")
+	agent.model:SetAttribute("EnemyTelegraphUnparryable", false)
+	agent.model:SetAttribute("EnemyTelegraphHeavy", false)
 end
 
 local function enterFullStagger(agent: ThiefAgent, duration: number, fromPos: Vector3?, now: number)

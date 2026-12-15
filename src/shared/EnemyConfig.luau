@@ -43,7 +43,8 @@ export type AttackDef = {
 	knockback: number, -- horizontal knockback speed (studs/s)
 	lungeSpeed: number, -- forward step burst during strike
 	cooldown: number,
-	heavy: boolean, -- true = yellow heavy warning glint + HeavyHit recoil anim on player
+	heavy: boolean, -- true = yellow heavy warning star + HeavyHit recoil anim on player
+	unparryable: boolean?, -- true = Red Eye Flare 4-pt star + Red Highlight + Unparryable SFX; pierces Parry (must Roll/Dodge!)
 	jumpHeight: number?, -- optional parabolic jump apex height
 	rollSpeed: number?, -- optional continuous spinning forward roll speed (MossSpinRoll)
 	rollEndTime: number?, -- optional time when spinning roll finishes and recovery begins
@@ -616,7 +617,7 @@ local EnemyConfig = {
 					reach = 11.0, -- 360-deg crushing twin-arm boulder slam shockwave!
 					halfAngleDeg = 180,
 					heightTol = 7.5,
-					windup = 0.72, -- unmistakable golden Heavy star + twin-arm overhead lift
+					windup = 0.72, -- unmistakable Unparryable Red Eye Flare + Red Highlight + twin-arm overhead lift
 					hitTime = 0.88,
 					duration = 1.54,
 					damage = 32,
@@ -624,7 +625,7 @@ local EnemyConfig = {
 					lungeSpeed = 10,
 					cooldown = 3.2,
 					heavy = true,
-					telegraphRadius = 11.0,
+					unparryable = true,
 				},
 			},
 			patterns = {

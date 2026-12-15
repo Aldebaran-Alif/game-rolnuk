@@ -1041,8 +1041,90 @@ end
 
 local HEAVY_GOLD = Color3.fromRGB(255, 224, 68)
 local HEAVY_GOLD_RIM = Color3.fromRGB(255, 246, 168)
-local UNPARRYABLE_RED = Color3.fromRGB(255, 68, 52)
-local UNPARRYABLE_RED_RIM = Color3.fromRGB(255, 162, 136)
+local UNPARRYABLE_RED = Color3.fromRGB(255, 48, 42)
+local UNPARRYABLE_RED_RIM = Color3.fromRGB(255, 168, 152)
+local PURE_WHITE = Color3.fromRGB(255, 255, 255)
+local INK_SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Bodoni).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+
+-- Crisp upright 4-point sharp star flare (preserves the exact needle-sharp vertical/horizontal star arms & white hot core!)
+local function spawnCrispStarFlare(
+	texture: string,
+	posOrPart: Vector3 | BasePart,
+	localOffset: Vector3?,
+	startSize: number,
+	peakSize: number,
+	duration: number,
+	alwaysOnTop: boolean
+)
+	local item = VfxAssets.AcquireBillboard()
+	local part = item.part
+	local bb = item.gui
+	local img = item.img
+	img.Image = texture
+	img.ImageColor3 = PURE_WHITE
+	img.ImageTransparency = 0
+	img.Rotation = 0
+	bb.AlwaysOnTop = alwaysOnTop
+	bb.Brightness = 3.2
+	bb.Size = UDim2.fromScale(startSize, startSize)
+
+	local initPos = if typeof(posOrPart) == "Vector3"
+		then posOrPart
+		elseif localOffset then (posOrPart :: BasePart).CFrame:PointToWorldSpace(localOffset)
+		else (posOrPart :: BasePart).Position
+	part.CFrame = CFrame.new(initPos)
+
+	addTask(duration, nil, function(_dt: number, t: number)
+		if typeof(posOrPart) ~= "Vector3" then
+			local bp = posOrPart :: BasePart
+			if not bp.Parent then
+				return true
+			end
+			local p = if localOffset then bp.CFrame:PointToWorldSpace(localOffset) else bp.Position
+			part.CFrame = CFrame.new(p)
+		end
+		-- Fast snappy flare-in (0..0.24), bright crisp hold (0.24..0.58), clean sharp fade-out (0.58..1.0)
+		local sz: number
+		local alpha: number
+		if t < 0.24 then
+			local u = t / 0.24
+			local ease = 1 - (1 - u) ^ 3
+			sz = startSize + (peakSize - startSize) * ease
+			alpha = 0
+		elseif t < 0.58 then
+			local u = (t - 0.24) / 0.34
+			sz = peakSize * (1.0 - 0.08 * u)
+			alpha = 0.04 * u
+		else
+			local u = (t - 0.58) / 0.42
+			sz = peakSize * (0.92 - 0.52 * u)
+			alpha = 0.04 + 0.96 * (u ^ 1.35)
+		end
+		bb.Size = UDim2.fromScale(math.max(0.1, sz), math.max(0.1, sz))
+		-- Stay crisp & upright with tiny organic glint shimmer (+/- 3 deg) so 4 sharp cardinal tips read clearly
+		img.Rotation = math.sin(t * math.pi * 2) * 3.0
+		img.ImageTransparency = math.clamp(alpha, 0, 1)
+		return false
+	end, function()
+		VfxAssets.ReleaseBillboard(item)
+	end)
+end
+
+local function resolveEyeFlareAnchor(character: Model): (BasePart?, Vector3)
+	local head = character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		return head, Vector3.new(0, head.Size.Y * 0.08, -(head.Size.Z * 0.56 + 0.22))
+	end
+	local body = character:FindFirstChild("Body")
+	if body and body:IsA("BasePart") then
+		return body, Vector3.new(0, body.Size.Y * 0.22, -(body.Size.Z * 0.56 + 0.20))
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root, Vector3.new(0, root.Size.Y * 0.34, -(root.Size.Z * 0.56 + 0.25))
+	end
+	return nil, Vector3.zero
+end
 
 function PilgrammedVFX.PlayHeavyBodyHighlight(character: Model, duration: number?, unparryable: boolean?)
 	if not character.Parent then
@@ -1050,39 +1132,83 @@ function PilgrammedVFX.PlayHeavyBodyHighlight(character: Model, duration: number
 	end
 	local fillCol = if unparryable then UNPARRYABLE_RED else HEAVY_GOLD
 	local outCol = if unparryable then UNPARRYABLE_RED_RIM else HEAVY_GOLD_RIM
-	-- Subtle golden body tint (0.72 fill) + crisp bright golden outline (0.14) during Heavy wind-up!
-	VfxAssets.FlashModelHighlight(character, duration or 0.58, fillCol, outCol, 0.72, 0.14)
+	local fillTrans = if unparryable then 0.64 else 0.72
+	local outTrans = if unparryable then 0.08 else 0.14
+	VfxAssets.FlashModelHighlight(character, duration or 0.58, fillCol, outCol, fillTrans, outTrans)
+end
+
+-- Reusable Unparryable Telegraph for ANY Enemy / Boss:
+--   Crisp 4-pointed Red Eye Flare (white hot core) at the enemy's eye/head area + brief Red Body Highlight!
+function PilgrammedVFX.PlayUnparryableEyeFlare(character: Model, duration: number?)
+	if not character.Parent then
+		return
+	end
+	local anchor, localOff = resolveEyeFlareAnchor(character)
+	if not anchor then
+		return
+	end
+	local q = getQualityAt(anchor.Position, true)
+	if q <= 0 then
+		return
+	end
+
+	local dur = math.clamp(duration or 0.68, 0.42, 1.15)
+	local isBig = character:GetAttribute("EnemySizeClass") == "Big"
+	local peakSz = if isBig then 6.8 else 5.2
+
+	-- 1. Vivid brief Red Highlight over the enemy's body (matches Heavy Highlight style in red!)
+	PilgrammedVFX.PlayHeavyBodyHighlight(character, dur, true)
+
+	-- 2. Razor-sharp 4-point Red Eye Flare with glowing white core right over the eyes/head!
+	spawnCrispStarFlare(TEX.UnparryableStar4PtRed, anchor, localOff, 1.1, peakSz, math.min(0.62, dur * 0.88), true)
+
+	-- 3. Tight crimson glint sparks radiating off the red eye flare
+	local worldPos = anchor.CFrame:PointToWorldSpace(localOff)
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = worldPos,
+		count = math.max(5, math.floor(10 * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, PURE_WHITE),
+			ColorSequenceKeypoint.new(0.35, UNPARRYABLE_RED),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(185, 18, 22)),
+		}),
+		speed = NumberRange.new(7, 16),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.36),
+			NumberSequenceKeypoint.new(0.55, 0.20),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		lifetime = NumberRange.new(0.18, 0.34),
+		spreadDeg = 180,
+		drag = 5.4,
+		lightEmission = 0.85,
+		lightInfluence = 0,
+	})
 end
 
 function PilgrammedVFX.PlayBladeGlint(part: BasePart, heavy: boolean, unparryable: boolean?)
 	if not part.Parent then
 		return
 	end
-	local q = getQualityAt(part.Position, heavy)
+	local q = getQualityAt(part.Position, heavy or unparryable == true)
 	if q <= 0 then
 		return
 	end
 	local tipAtt = part:FindFirstChild("BladeTip")
-	-- Pilgrammed Telegraph Color Rule: Yellow/Gold = Parryable Heavy (big bright star!), Red = Unparryable (reserved for dodge-only attacks)
-	local col = if unparryable
-		then UNPARRYABLE_RED
-		elseif heavy then HEAVY_GOLD
-		else Color3.fromRGB(255, 238, 162)
-	local coreCol = if unparryable then UNPARRYABLE_RED_RIM else HEAVY_GOLD_RIM
-	local startPos = if tipAtt and tipAtt:IsA("Attachment") then tipAtt.WorldPosition else part.Position
 	local localOff: Vector3? = if tipAtt and tipAtt:IsA("Attachment") then tipAtt.Position else nil
 
-	if heavy then
-		-- Big, unmistakable Pilgrammed Heavy Starburst + crisp inner 4-point GlintStar + golden pulse ring!
-		spawnBillboardFlash(TEX.ParryStarburst, part, localOff, 1.5, 6.8, 0.44, col, 52, false)
-		spawnBillboardFlash(TEX.GlintStar, part, localOff, 1.1, 5.4, 0.40, coreCol, -64, false)
-		spawnTexturedPlane(TEX.ShockwaveRing, CFrame.new(startPos) * CFrame.Angles(math.rad(90), 0, 0), 1.6, 7.6, 0.34, col, 0.14, 4.2)
+	if unparryable then
+		spawnCrispStarFlare(TEX.UnparryableStar4PtRed, part, localOff, 1.1, 6.2, 0.48, true)
+	elseif heavy then
+		-- Signature crisp 4-pointed glowing Yellow Heavy Attack Star (with pure white core!)
+		spawnCrispStarFlare(TEX.HeavyStar4PtYellow, part, localOff, 1.2, 6.4, 0.46, true)
 	else
-		spawnBillboardFlash(TEX.GlintStar, part, localOff, 0.8, 3.2, 0.26, col, 72, false)
+		spawnBillboardFlash(TEX.GlintStar, part, localOff, 0.8, 3.2, 0.26, Color3.fromRGB(255, 238, 162), 72, false)
 	end
 end
 
--- Signature Pilgrammed Heavy Attack Wind-Up: Large Yellow-Gold Star + Subtle Yellow Body Highlight + Swirling Air-Ring!
+-- Signature Pilgrammed Heavy Attack Wind-Up: Crisp 4-Point Yellow-Gold Star + Subtle Yellow Body Highlight + Swirling Air-Ring!
 function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean, unparryable: boolean?)
 	if not root.Parent then
 		return
@@ -1094,16 +1220,16 @@ function PilgrammedVFX.PlayHeavyChargeRing(root: BasePart, important: boolean, u
 	local centerPos = root.Position + Vector3.new(0, 0.45, 0)
 	local starCol = if unparryable then UNPARRYABLE_RED else HEAVY_GOLD
 	local rimCol = if unparryable then UNPARRYABLE_RED_RIM else HEAVY_GOLD_RIM
+	local starTex = if unparryable then TEX.UnparryableStar4PtRed else TEX.HeavyStar4PtYellow
 
-	-- 1. Subtle yellow-gold Highlight around the character/enemy body during Heavy charge!
+	-- 1. Subtle yellow-gold (or red if unparryable) Highlight around the character/enemy body during Heavy charge!
 	local charModel = root.Parent
 	if charModel and charModel:IsA("Model") then
 		PilgrammedVFX.PlayHeavyBodyHighlight(charModel, 0.62, unparryable)
 	end
 
-	-- 2. Large radiant Heavy wind-up Star Flash right at torso/weapon height so players read Heavy instantly!
-	spawnBillboardFlash(TEX.ParryStarburst, root, Vector3.new(0, 0.55, -0.7), 1.4, 6.4, 0.42, starCol, 48, false)
-	spawnBillboardFlash(TEX.GlintStar, root, Vector3.new(0, 0.55, -0.7), 1.0, 5.0, 0.38, rimCol, -58, false)
+	-- 2. Crisp 4-pointed Heavy wind-up Star Flash right at torso/weapon height so players read Heavy instantly!
+	spawnCrispStarFlare(starTex, root, Vector3.new(0, 0.65, -0.75), 1.2, 6.2, 0.46, true)
 
 	-- 3. Twin counter-rotating painterly WindSwirlRing planes tinted warm pale-gold/white wrapping tightly around torso!
 	spawnTexturedPlane(TEX.WindSwirlRing, CFrame.new(centerPos) * CFrame.Angles(math.rad(16), 0, math.rad(12)), 1.6, 8.2, 0.30, rimCol, 0.12, 7.5, nil, root, CFrame.new(0, 0.35, 0) * CFrame.Angles(math.rad(16), 0, math.rad(12)))
@@ -2647,6 +2773,130 @@ function PilgrammedVFX.PlayRockSlamImpact(pos: Vector3, radius: number)
 		lightEmission = 0.14,
 		lightInfluence = 0.65,
 	})
+end
+
+-- ================================================================ Ambush Exclamation (!) BillboardGui (Ink/Serif Pop above Player Head!)
+function PilgrammedVFX.PlayAmbushExclamation(character: Model, duration: number?)
+	if not character.Parent then
+		return
+	end
+	local headInst = character:FindFirstChild("Head")
+	local hrpInst = character:FindFirstChild("HumanoidRootPart")
+	local adornee: BasePart? = if headInst and headInst:IsA("BasePart")
+		then headInst
+		elseif hrpInst and hrpInst:IsA("BasePart") then hrpInst
+		else nil
+	if not adornee then
+		return
+	end
+
+	-- Replace any active ambush exclamation on this character cleanly so rapid triggers never overlap
+	local prev = adornee:FindFirstChild("PilgrammedAmbushExcl")
+	if prev then
+		prev:Destroy()
+	end
+
+	local dur = math.clamp(duration or 0.90, 0.55, 1.35)
+	local reduced = VfxAssets.IsReducedMotion()
+	local baseY = if adornee == headInst then 2.35 else 4.10
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "PilgrammedAmbushExcl"
+	bb.Adornee = adornee
+	bb.AlwaysOnTop = true
+	bb.LightInfluence = 0
+	bb.Size = UDim2.fromOffset(78, 92)
+	bb.StudsOffset = Vector3.new(0, baseY, 0)
+	bb.MaxDistance = 90
+	bb.Parent = adornee
+
+	local holder = Instance.new("Frame")
+	holder.Name = "PopHolder"
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Position = UDim2.fromScale(0.5, 0.5)
+	holder.Size = UDim2.fromScale(1, 1)
+	holder.BackgroundTransparency = 1
+	holder.Parent = bb
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = if reduced then 1.0 else 0.22
+	uiScale.Parent = holder
+
+	-- Subtle ink drop-shadow offset behind the serif '!'
+	local shadow = Instance.new("TextLabel")
+	shadow.Name = "InkShadow"
+	shadow.Size = UDim2.fromScale(1, 1)
+	shadow.Position = UDim2.fromOffset(3, 4)
+	shadow.BackgroundTransparency = 1
+	shadow.FontFace = INK_SERIF_FONT
+	shadow.Text = "!"
+	shadow.TextScaled = true
+	shadow.TextColor3 = Color3.fromRGB(12, 10, 14)
+	shadow.TextTransparency = 0.25
+	shadow.ZIndex = 1
+	shadow.Parent = holder
+
+	-- Crisp Pilgrammed hand-inked serif exclamation mark ('!') in bright warning crimson-gold with bold black ink outline!
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "ExclMark"
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.Position = UDim2.fromScale(0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.FontFace = INK_SERIF_FONT
+	lbl.Text = "!"
+	lbl.TextScaled = true
+	lbl.TextColor3 = Color3.fromRGB(255, 76, 62)
+	lbl.TextTransparency = 0
+	lbl.ZIndex = 2
+	lbl.Parent = holder
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(16, 13, 18)
+	stroke.Thickness = 4.2
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Transparency = 0
+	stroke.Parent = lbl
+
+	Debris:AddItem(bb, dur + 0.25)
+
+	addTask(dur, nil, function(_dt: number, t: number)
+		if not bb.Parent or not adornee.Parent then
+			return true
+		end
+		if not reduced then
+			if t < 0.16 then
+				-- Elastic pop-in overshoot (0.22 -> 1.28)
+				local u = t / 0.16
+				local ease = 1 - (1 - u) ^ 3
+				uiScale.Scale = 0.22 + 1.06 * ease
+				bb.StudsOffset = Vector3.new(0, baseY - 0.35 + 0.72 * ease, 0)
+				holder.Rotation = math.sin(u * math.pi) * -7.0
+			elseif t < 0.30 then
+				-- Settle bounce (1.28 -> 1.0)
+				local u = (t - 0.16) / 0.14
+				uiScale.Scale = 1.28 - 0.28 * u
+				bb.StudsOffset = Vector3.new(0, baseY + 0.37 - 0.12 * u, 0)
+				holder.Rotation = (1 - u) * 3.5
+			else
+				uiScale.Scale = 1.0
+				holder.Rotation = 0
+				bb.StudsOffset = Vector3.new(0, baseY + 0.25 + (t - 0.30) * 0.28, 0)
+			end
+		end
+
+		if t > 0.72 then
+			local fade = (t - 0.72) / 0.28
+			local a = math.clamp(fade ^ 1.35, 0, 1)
+			lbl.TextTransparency = a
+			stroke.Transparency = a
+			shadow.TextTransparency = math.clamp(0.25 + 0.75 * a, 0, 1)
+		end
+		return false
+	end, function()
+		if bb.Parent then
+			bb:Destroy()
+		end
+	end)
 end
 
 return PilgrammedVFX

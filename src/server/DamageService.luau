@@ -84,7 +84,8 @@ function DamageService.ApplyDamage(
 	knockbackPower: number?,
 	isHeavy: boolean?,
 	critKind: string?,
-	allowHitstun: boolean?
+	allowHitstun: boolean?,
+	unparryable: boolean?
 ): DamageOutcome
 	-- Validate finite positive damage
 	if typeof(amount) ~= "number" or amount ~= amount or amount <= 0 or amount >= math.huge then
@@ -103,6 +104,7 @@ function DamageService.ApplyDamage(
 		return "Ignored"
 	end
 	local heavy = (isHeavy == true)
+	local isUnparryable = (unparryable == true)
 	local canHitstun = (allowHitstun ~= false)
 	local now = workspace:GetServerTimeNow()
 	local kbDir = computeFlatKnockbackDir(root, sourceModel, knockbackDir)
@@ -116,9 +118,18 @@ function DamageService.ApplyDamage(
 	end
 
 	-- 2. Check Perfect Parry timing window (Pilgrammed F parry -> 0 damage + staggers enemy!)
+	--    Unparryable attacks pierce straight through Parry (player must Roll/Dive with i-frames!).
 	local parryUntil = getNumberAttr(targetModel, targetPlayer, CombatConfig.AttrParryUntil)
 	local parryBonus = getNumberAttr(targetModel, targetPlayer, "StatParryBonus")
-	if now <= parryUntil + CombatConfig.ParryGraceSeconds + parryBonus then
+	if isUnparryable then
+		-- Clear any active parry window so the unparryable blow cleanly pierces through Parry
+		if parryUntil > 0 then
+			targetModel:SetAttribute(CombatConfig.AttrParryUntil, 0)
+			if targetPlayer then
+				targetPlayer:SetAttribute(CombatConfig.AttrParryUntil, 0)
+			end
+		end
+	elseif now <= parryUntil + CombatConfig.ParryGraceSeconds + parryBonus then
 		-- Consume parry window, release block state cleanly, grant brief post-parry protection, and reset parry cooldown immediately
 		targetModel:SetAttribute(CombatConfig.AttrBlocking, false)
 		targetModel:SetAttribute(CombatConfig.AttrParryUntil, 0)
@@ -156,7 +167,7 @@ function DamageService.ApplyDamage(
 	local isBlocking = targetModel:GetAttribute(CombatConfig.AttrBlocking) == true
 		or (targetPlayer ~= nil and targetPlayer:GetAttribute(CombatConfig.AttrBlocking) == true)
 	if isBlocking then
-		if heavy then
+		if heavy or isUnparryable then
 			local guardBreakUntil = now + CombatConfig.GuardBreakLockDuration
 			targetModel:SetAttribute(CombatConfig.AttrBlocking, false)
 			targetModel:SetAttribute(CombatConfig.AttrGuardBrokenUntil, guardBreakUntil)

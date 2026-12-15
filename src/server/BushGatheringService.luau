@@ -163,10 +163,8 @@ local function triggerBushAmbush(node: BushNode, target: Player?)
 	setBushVisualAvailable(node, false)
 
 	-- Dramatic burst of flying leaves + rustle sound across clients!
+	-- (Ambush alert feedback is handled cleanly via "AmbushAlert" ink '!' BillboardGui + SFX in ThiefService -> EnemyClient!)
 	combatFeedback:FireAllClients("BushAmbush", node.model, node.pos + Vector3.new(0, 1.8, 0), 0)
-	if target then
-		rewardNotify:FireClient(target, "Quest", { text = "A Mossbud ambushed you from the bush!" })
-	end
 
 	local spawned = ThiefService.TriggerBushMossbudAmbush(node.pos, target, function(killed: boolean)
 		node.ambushActive = false

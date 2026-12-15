@@ -84,6 +84,40 @@ SfxConfig.Defs = {
 		},
 	},
 
+	UnparryableTelegraph = {
+		bus = "SFX",
+		rolloff = "ability",
+		cooldown = 0.12,
+		maxInstances = 3,
+		priority = 5,
+		layers = {
+			{
+				ids = { "rbxassetid://115950712237348" }, -- User Custom Unparryable Red Eye Flare SFX (0.83s)
+				volume = 0.84,
+				pitchMin = 0.99,
+				pitchMax = 1.01,
+				source = "User Custom - Unparryable Red Eye Flare Telegraph SFX (115950712237348)",
+			},
+		},
+	},
+
+	AmbushAlert = {
+		bus = "SFX",
+		rolloff = "ability",
+		cooldown = 0.15,
+		maxInstances = 2,
+		priority = 5,
+		layers = {
+			{
+				ids = { "rbxassetid://80709596198024" }, -- User Custom Ambush Exclamation (!) Alert SFX (0.71s)
+				volume = 0.80,
+				pitchMin = 0.99,
+				pitchMax = 1.01,
+				source = "User Custom - Ambush Alert Exclamation SFX (80709596198024)",
+			},
+		},
+	},
+
 	HeavySpin = {
 		bus = "SFX",
 		rolloff = "ability",

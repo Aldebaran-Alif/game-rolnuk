@@ -1047,11 +1047,25 @@ local function trackEnemy(model: Instance)
 		if atkId == "" or atkId == nil then
 			return
 		end
+		local isUnparryable = (model:GetAttribute("EnemyTelegraphUnparryable") == true)
+		local isHeavyAttr = (model:GetAttribute("EnemyTelegraphHeavy") == true)
+		local windupDurAttr = model:GetAttribute("EnemyTelegraphWindup")
+		local windupDur = if typeof(windupDurAttr) == "number" and windupDurAttr > 0.15 then windupDurAttr else 0.72
+
+		-- Reusable Unparryable Telegraph (works for Living Rock Ground Slam & ANY future enemy/boss attack!):
+		--   Crisp 4-pt Red Eye Flare at head/eye area + brief Red Body Highlight + Unparryable SFX (ZERO ground rings!)
+		if isUnparryable then
+			PilgrammedVFX.PlayUnparryableEyeFlare(model, windupDur)
+			SfxController.Play("UnparryableTelegraph", head)
+			return
+		end
+
 		if atkId == "MossSpinRoll" then
 			local body = model:FindFirstChild("Body")
 			if body and body:IsA("BasePart") then
-				PilgrammedVFX.PlayBladeGlint(body, true)
+				PilgrammedVFX.PlayBladeGlint(body, true, false)
 			end
+			PilgrammedVFX.PlayHeavyBodyHighlight(model, windupDur, false)
 			local windDur = if archetype == "Pebble" then 0.44 else 0.48
 			st.activeTelegraphCancel = PilgrammedVFX.PlayMossRollDust(model, root, windDur, true)
 			return
@@ -1068,17 +1082,9 @@ local function trackEnemy(model: Instance)
 			end
 			return
 		elseif atkId == "GolemOverheadSmash" then
-			local torsoPart = model:FindFirstChild("Torso")
-			if torsoPart and torsoPart:IsA("BasePart") then
-				PilgrammedVFX.PlayBladeGlint(torsoPart, true)
-			end
-			PilgrammedVFX.PlayHeavyBodyHighlight(model, 0.72, false)
-			st.activeTelegraphCancel = PilgrammedVFX.PlayGroundTelegraphRing(
-				root.Position,
-				11.0,
-				0.86,
-				Color3.fromRGB(255, 214, 68)
-			)
+			-- Fallback only if ever switched back to parryable Heavy (still zero ground ring!)
+			PilgrammedVFX.PlayBladeGlint(head, true, false)
+			PilgrammedVFX.PlayHeavyBodyHighlight(model, windupDur, false)
 			return
 		elseif atkId == "Backstep" or atkId == "ApproachDash" then
 			-- Brief readable crouch/dust telegraph cue before the Thief/Brute launches into the evasive or approach roll
@@ -1092,12 +1098,14 @@ local function trackEnemy(model: Instance)
 			return
 		end
 		local blade = model:FindFirstChild("SwordBlade") or model:FindFirstChild("DaggerBlade")
-		local isHeavySpin = (atkId == "SpinSlash")
+		local isHeavySpin = (atkId == "SpinSlash") or isHeavyAttr
 		if blade and blade:IsA("BasePart") then
-			PilgrammedVFX.PlayBladeGlint(blade, isHeavySpin)
+			PilgrammedVFX.PlayBladeGlint(blade, isHeavySpin, false)
+		elseif isHeavySpin then
+			PilgrammedVFX.PlayBladeGlint(head, true, false)
 		end
 		if isHeavySpin then
-			PilgrammedVFX.PlayHeavyChargeRing(root, false)
+			PilgrammedVFX.PlayHeavyChargeRing(root, false, false)
 			local startT = model:GetAttribute("EnemyTelegraphT")
 			local spd = (model:GetAttribute("EnemyAnimSpeed") :: number?) or 1
 			task.delay(0.55 / math.max(0.5, spd), function()
@@ -1171,6 +1179,10 @@ function EnemyClient.Start()
 			if isLocal then
 				triggerHeavyCameraShake(0.45, 0.16)
 			end
+		elseif kind == "AmbushAlert" then
+			-- Crisp Pilgrammed ink/serif '!' BillboardGui pop above the ambushed player's head + custom alert SFX!
+			PilgrammedVFX.PlayAmbushExclamation(targetModel, 0.90)
+			SfxController.Play("AmbushAlert", if isLocal then nil else root, { isLocal = isLocal })
 		elseif kind == "MossPopOut" then
 			PilgrammedVFX.PlayMossBurrowBurst(root.Position, true)
 			SfxController.Play("MossPopOut", root)
