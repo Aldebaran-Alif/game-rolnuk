@@ -1293,19 +1293,19 @@ end
 local function buildSmoothPrairieTerrain()
 	local terrain = workspace.Terrain
 
-	-- Gentle natural ocean-to-prairie breeze so tall Terrain Grass sways gracefully!
-	workspace.GlobalWind = Vector3.new(11, 0, 5)
+	-- Subtle crisp meadow breeze tuned for shorter bloxy-stylized Terrain Grass
+	workspace.GlobalWind = Vector3.new(6.5, 0, 3.0)
 	pcall(function()
-		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(94, 138, 60))
-		terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(110, 136, 68))
-		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(128, 98, 68))
-		terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(214, 198, 148))
-		terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(102, 110, 118))
+		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(82, 120, 48))
+		terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(96, 128, 56))
+		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(118, 90, 60))
+		terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(210, 194, 144))
+		terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(98, 104, 112))
 	end)
 	-- Safe edit-mode/plugin guard (Decoration & GrassLength are persisted directly on the Place in Studio!)
 	pcall(function()
 		(terrain :: any).Decoration = true
-		(terrain :: any).GrassLength = 0.80
+		(terrain :: any).GrassLength = 0.36
 	end)
 
 	local CELL = 4

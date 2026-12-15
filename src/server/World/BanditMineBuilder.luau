@@ -54,6 +54,10 @@ local BANNER_RED = Color3.fromRGB(156, 38, 36)
 local CLOTH_BEDROLL = Color3.fromRGB(122, 68, 56)
 local FLAME_CORE = Color3.fromRGB(255, 168, 64)
 local LANTERN_GLOW = Color3.fromRGB(255, 212, 118)
+local MOSS_DARK = Color3.fromRGB(36, 68, 30)
+local MOSS_MID = Color3.fromRGB(52, 92, 38)
+local MOSS_BRIGHT = Color3.fromRGB(70, 114, 46)
+local MOSS_VINE = Color3.fromRGB(60, 102, 42)
 local SERIF_FONT = Font.new(Font.fromEnum(Enum.Font.Bodoni).Family, Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
 -- 36 curated server-authoritative ore deposits distributed from entrance to Deep Boss Den
@@ -138,6 +142,82 @@ local function makePart(
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Parent = parent
 	return p
+end
+
+local function mossHash(n: number): number
+	local x = math.sin(n * 127.1 + 311.7) * 43758.5453123
+	return x - math.floor(x)
+end
+
+-- Bloxy-stylized damp ceiling moss pads + stepped hanging bloxy moss vines (CanCollide=false, CanQuery=false)
+local function addCeilingMossCluster(
+	parent: Instance,
+	ceilPos: Vector3,
+	spanX: number,
+	spanZ: number,
+	maxDrop: number,
+	seed: number
+)
+	local padBaseH = 0.72 + mossHash(seed * 1.7) * 0.42
+	local flip = if mossHash(seed * 2.9) > 0.5 then 1 else -1
+
+	local function makeMossPart(name: string, size: Vector3, pos: Vector3, col: Color3)
+		local p = makePart(parent, name, size, CFrame.new(pos), col, Enum.Material.Grass, false, false)
+		p.CanQuery = false
+		p.CanTouch = false
+		return p
+	end
+
+	-- 3 stepped interlocking ceiling moss slabs (offset slightly on every axis -> crisp bloxy notches, 0 Z-fighting!)
+	makeMossPart(
+		"CeilMossPadA",
+		Vector3.new(spanX, padBaseH, spanZ * 0.72),
+		Vector3.new(ceilPos.X, ceilPos.Y - padBaseH * 0.42, ceilPos.Z),
+		MOSS_DARK
+	)
+	makeMossPart(
+		"CeilMossPadB",
+		Vector3.new(spanX * 0.70, padBaseH + 0.24, spanZ),
+		Vector3.new(ceilPos.X + flip * spanX * 0.08, ceilPos.Y - (padBaseH + 0.24) * 0.44, ceilPos.Z - flip * spanZ * 0.06),
+		MOSS_MID
+	)
+	makeMossPart(
+		"CeilMossPadC",
+		Vector3.new(spanX * 0.46, padBaseH + 0.56, spanZ * 0.48),
+		Vector3.new(ceilPos.X - flip * spanX * 0.16, ceilPos.Y - (padBaseH + 0.56) * 0.46, ceilPos.Z + flip * spanZ * 0.14),
+		MOSS_BRIGHT
+	)
+
+	-- Stepped hanging bloxy moss vines dripping downward from the ceiling moss pads
+	local vineCount = math.clamp(math.floor((spanX + spanZ) * 0.26), 3, 7)
+	for vIdx = 1, vineCount do
+		local s = seed * 19.3 + vIdx * 7.1
+		local ox = (mossHash(s + 1.1) - 0.5) * spanX * 0.84
+		local oz = (mossHash(s + 2.7) - 0.5) * spanZ * 0.84
+		local totalLen = math.max(1.4, maxDrop * (0.44 + mossHash(s + 4.3) * 0.56))
+		local segs = if totalLen >= 5.5 then 4 elseif totalLen >= 3.2 then 3 else 2
+
+		local curX = ceilPos.X + ox
+		local curZ = ceilPos.Z + oz
+		local curY = ceilPos.Y - padBaseH * 0.65
+		local segLen = totalLen / segs
+
+		for seg = 1, segs do
+			local w = math.max(0.32, (0.68 - (seg - 1) * 0.11) * (0.86 + mossHash(s + seg * 3.3) * 0.26))
+			local d = math.max(0.32, w * (0.84 + mossHash(s + seg * 5.9) * 0.30))
+			local col = if seg == segs then MOSS_BRIGHT elseif seg % 2 == 0 then MOSS_VINE else MOSS_MID
+			makeMossPart(
+				"MossVine_" .. tostring(vIdx) .. "_" .. tostring(seg),
+				Vector3.new(w, segLen + 0.14, d),
+				Vector3.new(curX, curY - segLen * 0.5, curZ),
+				col
+			)
+			curY -= segLen
+			-- Subtle bloxy stair-step drift between hanging segments
+			curX += (mossHash(s + seg * 8.1) - 0.5) * 0.34
+			curZ += (mossHash(s + seg * 11.7) - 0.5) * 0.34
+		end
+	end
 end
 
 local function makeWedge(
@@ -698,8 +778,6 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	-- North Bridge Landing Terrace (Y = 24.0) leading cleanly into the timbered Deep Shaft Tunnel!
 	box(floors, "BridgeNorthLanding", 317, 384, 16.5, 24.0, -347.5, -333.5, ROCK_FLOOR, Enum.Material.Rock, true)
 	addMineSupportArch(details, Vector3.new(328, 24.0, -346.5), 21.0, 12.2, 0, true)
-	local shaftSign = makePart(details, "DeepShaftSign", Vector3.new(10.4, 2.0, 0.45), CFrame.new(328, 36.2, -345.3), TIMBER_DARK, Enum.Material.WoodPlanks, false)
-	attachSignLabel(shaftSign, Enum.NormalId.Back, "DEEP MINE SHAFTS  v", Color3.fromRGB(255, 204, 126))
 	addWallTorch(details, Vector3.new(352, 29.0, -344.0), Vector3.new(0, 0, 1))
 	addCrateBarrelCluster(details, Vector3.new(347, 24.0, -342), -150)
 
@@ -776,19 +854,8 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addMineSupportArch(details, Vector3.new(417, -30.0, -456), 20.0, 11.8, 0, true)
 	addCrateBarrelCluster(details, Vector3.new(404, -30.0, -426), 35)
 	addMinecart(details, Vector3.new(428, -30.0, -452), -45, false)
-
-	-- Central Underground 3-Way Wooden Signpost in Deep Crossroads Hub (readable immediately facing East +X!)
-	local hubSignPos = Vector3.new(418, -30.0, -440)
-	makePart(details, "HubSignPost", Vector3.new(0.75, 9.6, 0.75), CFrame.new(hubSignPos + Vector3.new(0, 4.8, 0)), TIMBER_DARK, Enum.Material.Wood, true)
-	local sEast = makePart(details, "SignMining", Vector3.new(0.35, 1.45, 7.8), CFrame.new(hubSignPos + Vector3.new(0.2, 8.2, 0)), TIMBER_MID, Enum.Material.WoodPlanks, false)
-	attachSignLabel(sEast, Enum.NormalId.Left, "MINING CAVERN ^", Color3.fromRGB(246, 186, 108))
-	attachSignLabel(sEast, Enum.NormalId.Right, "EXIT SHAFTS ^", Color3.fromRGB(224, 214, 186))
-	local sNorth = makePart(details, "SignBoss", Vector3.new(0.35, 1.45, 7.8), CFrame.new(hubSignPos + Vector3.new(-0.2, 6.4, -2.6)), TIMBER_DARK, Enum.Material.WoodPlanks, false)
-	attachSignLabel(sNorth, Enum.NormalId.Left, "<- KING'S DEN", Color3.fromRGB(255, 128, 96))
-	attachSignLabel(sNorth, Enum.NormalId.Right, "KING'S DEN ->", Color3.fromRGB(255, 128, 96))
-	local sSouth = makePart(details, "SignOutpost", Vector3.new(0.35, 1.45, 7.8), CFrame.new(hubSignPos + Vector3.new(-0.2, 4.6, 2.6)), TIMBER_MID, Enum.Material.WoodPlanks, false)
-	attachSignLabel(sSouth, Enum.NormalId.Left, "BANDIT OUTPOST ->", Color3.fromRGB(238, 224, 176))
-	attachSignLabel(sSouth, Enum.NormalId.Right, "<- BANDIT OUTPOST", Color3.fromRGB(238, 224, 176))
+	-- Warm central hanging lantern replaces old wooden signpost so players explore naturally by torchlight!
+	addHangingLantern(details, Vector3.new(418, -16.8, -440), 3.6, 1.9, 40)
 
 	-- ============================================================================
 	-- 6. CABANG A — DEEP MINING CAVERN (Stoneman Spawn-Ready! X = 436..522, Z = -472..-408, Y = -30 -> -34)
@@ -905,10 +972,8 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addWallTorch(details, Vector3.new(346.4, -35.5, -556), Vector3.new(1, 0, 0), 2.1, 42)
 	addWallTorch(details, Vector3.new(377.6, -35.5, -556), Vector3.new(-1, 0, 0), 2.1, 42)
 
-	-- Grand Iron-Bound Boss Gate Archway at Z = -566
+	-- Grand Iron-Bound Boss Gate Archway at Z = -566 (pure crimson banners + warm lanterns, zero wooden signs!)
 	addMineSupportArch(details, Vector3.new(362, -42.0, -566), 30.0, 17.5, 0, true)
-	local bossGateSign = makePart(details, "BossDenGateSign", Vector3.new(14.5, 2.4, 0.5), CFrame.new(362, -24.0, -564.8), TIMBER_DARK, Enum.Material.Wood, false)
-	attachSignLabel(bossGateSign, Enum.NormalId.Back, "BANDIT KING'S DEN", Color3.fromRGB(255, 146, 88))
 
 	-- ============================================================================
 	-- 9. DEEP CIRCULAR BOSS ARENA: BANDIT KING'S DEN
@@ -1033,6 +1098,75 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addTreasureHoard(details, Vector3.new(362, -40.4, -636.5), 8)
 	addCrateBarrelCluster(details, Vector3.new(333, -42.0, -620), 45)
 	addCrateBarrelCluster(details, Vector3.new(390, -42.0, -620), -50)
+
+	-- ============================================================================
+	-- 10. BLOXY CEILING MOSS & HANGING MOSS VINES (Damp Subterranean Atmosphere!)
+	--     Every vine clears floor + 8.5+ studs so walking/combat sightlines stay crisp!
+	-- ============================================================================
+	local mossSpecs: { { pos: Vector3, sx: number, sz: number, drop: number } } = {
+		-- 1. Entry Archway & Ramp (ceil 27.6..29.8, floor 14..18)
+		{ pos = Vector3.new(296, 27.6, -176), sx = 7.5, sz = 6.5, drop = 4.2 },
+		{ pos = Vector3.new(309, 29.8, -168), sx = 8.0, sz = 7.0, drop = 4.6 },
+		-- 2. Upper Main Mine Gallery (ceil 33.0, 37.0, 41.5, floor 18..29)
+		{ pos = Vector3.new(324, 33.0, -172), sx = 10.5, sz = 9.0, drop = 5.4 },
+		{ pos = Vector3.new(340, 33.0, -190), sx = 9.5, sz = 8.5, drop = 5.2 },
+		{ pos = Vector3.new(326, 37.0, -210), sx = 11.0, sz = 10.0, drop = 5.5 },
+		{ pos = Vector3.new(339, 37.0, -234), sx = 10.0, sz = 9.5, drop = 4.8 },
+		{ pos = Vector3.new(325, 41.5, -258), sx = 11.5, sz = 10.5, drop = 5.6 },
+		{ pos = Vector3.new(339, 41.5, -284), sx = 10.0, sz = 9.0, drop = 4.5 },
+		-- Upper Branches 1 & 2 (ceil 36.5 & 41.0)
+		{ pos = Vector3.new(364, 36.5, -218), sx = 10.5, sz = 9.5, drop = 4.0 },
+		{ pos = Vector3.new(384, 36.5, -222), sx = 9.0, sz = 9.0, drop = 3.2 },
+		{ pos = Vector3.new(368, 41.0, -278), sx = 10.5, sz = 9.5, drop = 3.8 },
+		{ pos = Vector3.new(388, 41.0, -282), sx = 9.5, sz = 8.5, drop = 3.0 },
+		-- 3. First Chasm Suspension Bridge & Ravine (high vaulted ceil 50.5 -> dramatic moss curtains!)
+		{ pos = Vector3.new(324, 50.5, -306), sx = 12.5, sz = 11.5, drop = 11.5 },
+		{ pos = Vector3.new(346, 50.5, -318), sx = 13.5, sz = 12.0, drop = 12.5 },
+		{ pos = Vector3.new(368, 50.5, -308), sx = 12.0, sz = 11.0, drop = 13.0 },
+		{ pos = Vector3.new(334, 50.5, -334), sx = 11.5, sz = 10.5, drop = 11.0 },
+		{ pos = Vector3.new(366, 50.5, -336), sx = 12.0, sz = 10.0, drop = 11.5 },
+		-- 4. Winding 2-Leg Deep Mine Shaft Descent
+		{ pos = Vector3.new(324, 38.0, -356), sx = 8.5, sz = 7.5, drop = 4.0 },
+		{ pos = Vector3.new(333, 31.0, -374), sx = 8.5, sz = 7.5, drop = 4.2 },
+		{ pos = Vector3.new(326, 25.5, -396), sx = 9.0, sz = 8.5, drop = 4.4 },
+		{ pos = Vector3.new(332, 19.0, -415), sx = 8.5, sz = 7.5, drop = 4.0 },
+		{ pos = Vector3.new(326, 11.8, -440), sx = 9.5, sz = 9.0, drop = 4.6 },
+		{ pos = Vector3.new(348, 11.5, -442), sx = 8.0, sz = 8.0, drop = 4.2 },
+		{ pos = Vector3.new(363, 4.5, -440), sx = 7.5, sz = 8.0, drop = 4.0 },
+		{ pos = Vector3.new(377, -1.0, -444), sx = 7.5, sz = 8.0, drop = 4.2 },
+		{ pos = Vector3.new(390, -8.5, -440), sx = 7.5, sz = 8.0, drop = 4.4 },
+		-- 5. Deep Mine Crossroads Hub (ceil -16.5, floor -30.0)
+		{ pos = Vector3.new(410, -16.5, -448), sx = 10.5, sz = 9.5, drop = 4.2 },
+		{ pos = Vector3.new(425, -16.5, -432), sx = 10.5, sz = 9.5, drop = 4.4 },
+		-- 6. Branch A — Deep Mining Cavern (ceil -16.5, floor -34.0 -> lush damp moss!)
+		{ pos = Vector3.new(452, -16.5, -439), sx = 10.0, sz = 9.5, drop = 4.4 },
+		{ pos = Vector3.new(476, -16.5, -424), sx = 12.0, sz = 11.0, drop = 6.8 },
+		{ pos = Vector3.new(478, -16.5, -456), sx = 12.0, sz = 11.0, drop = 6.8 },
+		{ pos = Vector3.new(504, -16.5, -434), sx = 13.0, sz = 12.0, drop = 7.2 },
+		{ pos = Vector3.new(506, -16.5, -456), sx = 11.5, sz = 10.5, drop = 6.4 },
+		-- 7. Branch B — Bandit Outpost (ceil -16.5, floor -28..-30)
+		{ pos = Vector3.new(416, -16.5, -402), sx = 9.5, sz = 9.0, drop = 4.0 },
+		{ pos = Vector3.new(382, -16.5, -408), sx = 10.5, sz = 9.5, drop = 3.2 },
+		{ pos = Vector3.new(358, -16.5, -380), sx = 11.0, sz = 10.0, drop = 3.4 },
+		-- 8. King's Gauntlet Boss Approach (ceil -16.5, floor -30..-42)
+		{ pos = Vector3.new(416, -16.5, -478), sx = 10.0, sz = 10.0, drop = 5.2 },
+		{ pos = Vector3.new(417, -16.5, -504), sx = 10.5, sz = 9.5, drop = 6.0 },
+		{ pos = Vector3.new(388, -16.5, -503), sx = 10.5, sz = 9.5, drop = 6.8 },
+		{ pos = Vector3.new(360, -16.5, -503), sx = 11.0, sz = 10.0, drop = 7.6 },
+		{ pos = Vector3.new(356, -16.5, -534), sx = 11.0, sz = 10.5, drop = 8.4 },
+		{ pos = Vector3.new(368, -16.5, -554), sx = 11.5, sz = 10.0, drop = 8.8 },
+	}
+	for mIdx, ms in mossSpecs do
+		addCeilingMossCluster(details, ms.pos, ms.sx, ms.sz, ms.drop, mIdx * 13 + 7)
+	end
+
+	-- Outer Boss Arena Dome Rim Moss Curtains (around perimeter radius ~28-34, center sky kept clear!)
+	for aIdx = 1, 8 do
+		local ang = (aIdx / 8) * math.pi * 2 + 0.35
+		local mx = arenaCenter.X + math.cos(ang) * 29.0
+		local mz = arenaCenter.Z + math.sin(ang) * 29.0
+		addCeilingMossCluster(details, Vector3.new(mx, -17.6, mz), 11.5, 10.5, 9.2, 200 + aIdx * 17)
+	end
 
 	mineModel.Parent = landmarksFolder
 	if terrainFolder then

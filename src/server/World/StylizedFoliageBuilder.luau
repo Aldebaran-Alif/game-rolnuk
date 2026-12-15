@@ -1,12 +1,13 @@
 --!strict
--- Reference-Model Stylized RPG Foliage Builder (pilgrammed-world & pilgrammed-economy-crafting):
---   - Uses the user's curated reference models in ReplicatedStorage.Pepohonan ("Tree" & "Bush")
---     with automatic script-stripping, Anchored = true enforcement, natural rotation/scale/green
---     gradient variations, surface-hugging Berries, subtle Mossbud ambush tell flowers, and
---     Mature (choppable) vs Young Sapling (tunas, un-choppable) differentiation!
---   - Keeps a clean matte procedural fallback only if ReplicatedStorage.Pepohonan is ever absent.
-
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+-- Bloxy-Stylized RPG Foliage Builder (pilgrammed-world & make-map):
+--   - Aligned to the Pilgrammed bloxy-stylized aesthetic (dark-brown trunks with flared roots
+--     and angled boxy branches supporting crisp stepped/terraced boxy Grass-material canopies).
+--   - 4 distinct mature tree silhouettes (Classic, LushWide, TallStep, SplitOak) so Prairie &
+--     Forest groves read naturally varied instead of repetitive clones.
+--   - Matching miniature bloxy Young Saplings (Tunas, un-choppable) & stepped bloxy Bushes
+--     (with flush surface berries & subtle Mossbud crimson tell flowers).
+--   - Zero Z-fighting (all interlocking blocks offset cleanly on every axis) and 100% compatible
+--     with TreeGatheringService (stump + felling UpperTree) & BushGatheringService.
 
 local StylizedFoliageBuilder = {}
 
@@ -35,82 +36,84 @@ export type BuiltBushResult = {
 	leafParts: { BasePart },
 }
 
--- 4 rich natural Prairie green gradients + 3 deep Forest woodland gradients
+-- 4 rich earthy bloxy-stylized Prairie palettes (rich dark-chocolate bark + matte olive/meadow Grass greens)
 local PRAIRIE_PALETTES: { TreePalette } = {
-	{ -- Warm Sunlit Meadow Green
-		barkMain = Color3.fromRGB(108, 86, 72),
-		barkDark = Color3.fromRGB(86, 66, 54),
-		leafShadow = Color3.fromRGB(38, 108, 58),
-		leafMid = Color3.fromRGB(64, 136, 66),
-		leafLight = Color3.fromRGB(104, 166, 76),
+	{ -- Classic Earthy Olive (matches reference bloxy tree)
+		barkMain = Color3.fromRGB(78, 49, 32),
+		barkDark = Color3.fromRGB(60, 37, 24),
+		leafShadow = Color3.fromRGB(52, 86, 34),
+		leafMid = Color3.fromRGB(68, 108, 42),
+		leafLight = Color3.fromRGB(86, 128, 52),
 	},
-	{ -- Classic Lush Emerald
-		barkMain = Color3.fromRGB(98, 78, 66),
-		barkDark = Color3.fromRGB(78, 60, 48),
-		leafShadow = Color3.fromRGB(34, 98, 60),
-		leafMid = Color3.fromRGB(48, 128, 70),
-		leafLight = Color3.fromRGB(84, 156, 82),
+	{ -- Warm Sunlit Meadow Oak
+		barkMain = Color3.fromRGB(86, 54, 35),
+		barkDark = Color3.fromRGB(66, 41, 26),
+		leafShadow = Color3.fromRGB(60, 94, 38),
+		leafMid = Color3.fromRGB(78, 118, 46),
+		leafLight = Color3.fromRGB(98, 140, 58),
 	},
-	{ -- Golden Olive-Sage
-		barkMain = Color3.fromRGB(116, 92, 74),
-		barkDark = Color3.fromRGB(92, 72, 56),
-		leafShadow = Color3.fromRGB(52, 112, 54),
-		leafMid = Color3.fromRGB(82, 142, 62),
-		leafLight = Color3.fromRGB(124, 174, 74),
+	{ -- Deep Lush Prairie Green
+		barkMain = Color3.fromRGB(72, 45, 29),
+		barkDark = Color3.fromRGB(56, 34, 22),
+		leafShadow = Color3.fromRGB(44, 78, 34),
+		leafMid = Color3.fromRGB(58, 98, 42),
+		leafLight = Color3.fromRGB(76, 120, 52),
 	},
-	{ -- Fresh Coastal Spring
-		barkMain = Color3.fromRGB(104, 84, 70),
-		barkDark = Color3.fromRGB(82, 64, 52),
-		leafShadow = Color3.fromRGB(42, 104, 62),
-		leafMid = Color3.fromRGB(68, 138, 74),
-		leafLight = Color3.fromRGB(108, 168, 84),
+	{ -- Golden Sage-Olive Grove
+		barkMain = Color3.fromRGB(90, 58, 37),
+		barkDark = Color3.fromRGB(70, 44, 28),
+		leafShadow = Color3.fromRGB(64, 92, 36),
+		leafMid = Color3.fromRGB(84, 118, 46),
+		leafLight = Color3.fromRGB(104, 138, 58),
 	},
 }
 
 local FOREST_PALETTES: { TreePalette } = {
-	{ -- Deep Woodland Emerald
-		barkMain = Color3.fromRGB(88, 70, 58),
-		barkDark = Color3.fromRGB(66, 50, 40),
-		leafShadow = Color3.fromRGB(30, 82, 50),
-		leafMid = Color3.fromRGB(44, 108, 60),
-		leafLight = Color3.fromRGB(72, 134, 70),
+	{ -- Deep Woodland Oak
+		barkMain = Color3.fromRGB(68, 42, 28),
+		barkDark = Color3.fromRGB(52, 31, 20),
+		leafShadow = Color3.fromRGB(36, 68, 34),
+		leafMid = Color3.fromRGB(48, 88, 42),
+		leafLight = Color3.fromRGB(66, 108, 50),
 	},
 	{ -- Mossy Pine-Oak
-		barkMain = Color3.fromRGB(82, 66, 56),
-		barkDark = Color3.fromRGB(60, 46, 38),
-		leafShadow = Color3.fromRGB(28, 76, 54),
-		leafMid = Color3.fromRGB(40, 102, 64),
-		leafLight = Color3.fromRGB(68, 128, 74),
+		barkMain = Color3.fromRGB(74, 46, 30),
+		barkDark = Color3.fromRGB(58, 35, 22),
+		leafShadow = Color3.fromRGB(34, 64, 38),
+		leafMid = Color3.fromRGB(46, 84, 46),
+		leafLight = Color3.fromRGB(62, 104, 54),
 	},
-	{ -- Sun-Dappled Glade
-		barkMain = Color3.fromRGB(96, 76, 62),
-		barkDark = Color3.fromRGB(74, 56, 44),
-		leafShadow = Color3.fromRGB(38, 88, 52),
-		leafMid = Color3.fromRGB(56, 118, 62),
-		leafLight = Color3.fromRGB(86, 148, 72),
+	{ -- Shaded Glade Green
+		barkMain = Color3.fromRGB(78, 50, 32),
+		barkDark = Color3.fromRGB(62, 38, 24),
+		leafShadow = Color3.fromRGB(42, 74, 34),
+		leafMid = Color3.fromRGB(58, 96, 44),
+		leafLight = Color3.fromRGB(76, 118, 54),
 	},
 }
 
-local STUMP_TOP = Color3.fromRGB(186, 150, 102)
-local APPLE_RED = Color3.fromRGB(214, 52, 54)
-local BERRY_RED = Color3.fromRGB(228, 44, 56)
-local BERRY_BLUE = Color3.fromRGB(58, 130, 244)
-local MOSS_FLOWER_RED = Color3.fromRGB(204, 84, 82)
-local MOSS_FLOWER_CORE = Color3.fromRGB(246, 206, 98)
+local SAPLING_LEAF_SHADOW = Color3.fromRGB(68, 112, 42)
+local SAPLING_LEAF_MID = Color3.fromRGB(88, 138, 52)
+local SAPLING_LEAF_LIGHT = Color3.fromRGB(112, 162, 66)
 
--- Native heights of the user's ReplicatedStorage.Pepohonan templates
-local TEMPLATE_TREE_HEIGHT = 38.35
+local STUMP_TOP = Color3.fromRGB(178, 140, 94)
+local APPLE_RED = Color3.fromRGB(208, 48, 48)
+local BERRY_RED = Color3.fromRGB(224, 46, 54)
+local BERRY_BLUE = Color3.fromRGB(56, 128, 238)
+local MOSS_FLOWER_RED = Color3.fromRGB(204, 78, 76)
+local MOSS_FLOWER_CORE = Color3.fromRGB(246, 206, 94)
 
-local function getPepohonanTemplate(kind: "Tree" | "Bush"): Model?
-	local folder = ReplicatedStorage:FindFirstChild("Pepohonan")
-	if not folder then
-		return nil
-	end
-	local tmpl = folder:FindFirstChild(kind)
-	if tmpl and tmpl:IsA("Model") then
-		return tmpl
-	end
-	return nil
+local function hashUnit(n: number): number
+	local x = math.sin(n * 127.1 + 311.7) * 43758.5453123
+	return x - math.floor(x)
+end
+
+local function shiftColor(c: Color3, dr: number, dg: number, db: number): Color3
+	return Color3.fromRGB(
+		math.clamp(math.floor(c.R * 255 + dr + 0.5), 0, 255),
+		math.clamp(math.floor(c.G * 255 + dg + 0.5), 0, 255),
+		math.clamp(math.floor(c.B * 255 + db + 0.5), 0, 255)
+	)
 end
 
 function StylizedFoliageBuilder.GetPalette(seed: number, biome: "Prairie" | "Forest"): TreePalette
@@ -118,138 +121,181 @@ function StylizedFoliageBuilder.GetPalette(seed: number, biome: "Prairie" | "For
 	return list[((math.abs(math.floor(seed)) % #list) + 1)]
 end
 
-local function hashUnit(seed: number): number
-	local x = math.sin(seed * 12.9898 + 78.233) * 43758.5453
-	return x - math.floor(x)
-end
-
-local function shiftColor(col: Color3, dR: number, dG: number, dB: number): Color3
-	return Color3.new(
-		math.clamp(col.R + dR / 255, 0, 1),
-		math.clamp(col.G + dG / 255, 0, 1),
-		math.clamp(col.B + dB / 255, 0, 1)
-	)
-end
-
--- Crisp glossy fruit ball (for hanging Apples & surface Berries!)
-local function makeFruitBall(parent: Instance, name: string, diameter: number, cf: CFrame, col: Color3): Part
+local function makeBox(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	col: Color3,
+	mat: Enum.Material,
+	canCollide: boolean,
+	canQuery: boolean,
+	castShadow: boolean
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
-	p.Shape = Enum.PartType.Ball
 	p.Anchored = true
-	p.Size = Vector3.new(diameter, diameter, diameter)
+	p.Size = size
 	p.CFrame = cf
 	p.Color = col
-	p.Material = Enum.Material.SmoothPlastic
-	p.CanCollide = false
-	p.CanQuery = false
+	p.Material = mat
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CanCollide = canCollide
+	p.CanQuery = canQuery
 	p.CanTouch = false
-	p.CastShadow = false
+	p.CastShadow = castShadow
 	p.Parent = parent
 	return p
 end
 
--- Strip any stray scripts/cameras/welds from a cloned reference template and return its BaseParts cleanly
-local function sanitizeClonedTemplate(clone: Model): { BasePart }
-	local parts: { BasePart } = {}
-	for _, d in clone:GetDescendants() do
-		if d:IsA("BaseScript") or d:IsA("Camera") or d:IsA("Weld") or d:IsA("WeldConstraint") then
-			d:Destroy()
-		elseif d:IsA("BasePart") then
-			d.Anchored = true
-			d.CanTouch = false
-			table.insert(parts, d)
-		end
-	end
-	return parts
+local function addBarkSegment(
+	parent: Instance,
+	name: string,
+	fromPos: Vector3,
+	toPos: Vector3,
+	thickness: number,
+	col: Color3,
+	canCollide: boolean,
+	canQuery: boolean
+): Part
+	local diff = toPos - fromPos
+	local len = math.max(0.2, diff.Magnitude)
+	local mid = (fromPos + toPos) * 0.5
+	local cf = CFrame.lookAt(mid, toPos)
+	return makeBox(parent, name, Vector3.new(thickness, thickness, len + thickness * 0.25), cf, col, Enum.Material.Wood, canCollide, canQuery, true)
 end
 
--- Place a cloned template so its bottom-center rests cleanly at targetCF (works regardless of template pivot!)
-local function placeTemplateAtBottom(clone: Model, targetCF: CFrame, uniformScale: number, anchorPartName: string?)
-	clone:ScaleTo(math.clamp(uniformScale, 0.12, 2.5))
-	local bbCF, bbSz = clone:GetBoundingBox()
-	local anchorPart = if anchorPartName then clone:FindFirstChild(anchorPartName, true) else nil
-	local baseX = if anchorPart and anchorPart:IsA("BasePart") then anchorPart.Position.X else bbCF.Position.X
-	local baseZ = if anchorPart and anchorPart:IsA("BasePart") then anchorPart.Position.Z else bbCF.Position.Z
-	local baseY = bbCF.Position.Y - bbSz.Y * 0.5
-	local currentBaseCF = CFrame.new(baseX, baseY, baseZ)
-
-	-- Move every part relative to currentBaseCF -> targetCF cleanly without relying on WorldPivot/PrimaryPart quirks!
-	for _, d in clone:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.CFrame = targetCF * currentBaseCF:ToObjectSpace(d.CFrame)
-		end
-	end
-end
-
--- Apply natural height-based multi-tone green gradient + subtle bark hue shift across a cloned Pepohonan.Tree!
-local function tintClonedTree(
-	parts: { BasePart },
-	baseY: number,
+-- Build a notched, multi-tier bloxy stepped foliage cluster centered at localOffset relative to baseCF!
+-- Returns the list of created leaf parts so apples/tracking can attach cleanly.
+local function buildSteppedCanopyCluster(
+	parent: Instance,
+	baseCF: CFrame,
+	localCenter: Vector3,
+	widthX: number,
+	heightY: number,
+	depthZ: number,
 	pal: TreePalette,
 	seed: number,
-	isSapling: boolean,
-	canCollideBark: boolean
-): (BasePart?, { BasePart }, number)
-	local barkPart: BasePart? = nil
-	local leafParts: { BasePart } = {}
-	local minLeafY = math.huge
-	local maxLeafY = -math.huge
+	tagPrefix: string,
+	outTrack: ((p: BasePart) -> ())?,
+	outLowerSlabs: { BasePart }?
+)
+	-- Subtle per-tree organic color shift while keeping matte bloxy Grass readability
+	local dr = (hashUnit(seed * 3.1 + 1.7) - 0.5) * 14
+	local dg = (hashUnit(seed * 5.7 + 2.3) - 0.5) * 16
+	local db = (hashUnit(seed * 8.9 + 4.1) - 0.5) * 10
+	local cShadow = shiftColor(pal.leafShadow, dr, dg, db)
+	local cMid = shiftColor(pal.leafMid, dr, dg, db)
+	local cLight = shiftColor(pal.leafLight, dr, dg, db)
 
-	for _, p in parts do
-		if string.find(string.lower(p.Name), "bark", 1, true) then
-			barkPart = p
-		else
-			table.insert(leafParts, p)
-			if p.Position.Y < minLeafY then
-				minLeafY = p.Position.Y
-			end
-			if p.Position.Y > maxLeafY then
-				maxLeafY = p.Position.Y
-			end
+	local function addLeaf(suffix: string, ox: number, oy: number, oz: number, sx: number, sy: number, sz: number, col: Color3, isLower: boolean)
+		local p = makeBox(
+			parent,
+			tagPrefix .. "_" .. suffix,
+			Vector3.new(sx, sy, sz),
+			baseCF * CFrame.new(localCenter.X + ox, localCenter.Y + oy, localCenter.Z + oz),
+			col,
+			Enum.Material.Grass,
+			false,
+			false,
+			true
+		)
+		if outTrack then
+			outTrack(p)
+		end
+		if isLower and outLowerSlabs then
+			table.insert(outLowerSlabs, p)
 		end
 	end
 
-	local barkJitter = (hashUnit(seed * 3.1 + 1) - 0.5) * 16
-	if barkPart then
-		barkPart.Anchored = true
-		barkPart.CanCollide = canCollideBark
-		barkPart.CanQuery = canCollideBark
-		barkPart.CanTouch = false
-		barkPart.CastShadow = true
-		barkPart.Color = shiftColor(pal.barkMain, barkJitter, barkJitter * 0.8, barkJitter * 0.6)
-	end
+	-- 1. Recessed flat-bottomed underside terrace (sits directly atop the diagonal boxy branches)
+	addLeaf("Under", 0, -heightY * 0.34, 0, widthX * 0.80, heightY * 0.34, depthZ * 0.80, cShadow, true)
 
-	local spanY = math.max(1.0, maxLeafY - minLeafY)
-	for idx, lp in leafParts do
-		lp.Anchored = true
-		lp.CanCollide = false
-		lp.CanQuery = false
-		lp.CanTouch = false
-		lp.CastShadow = not isSapling
-		local u = math.clamp((lp.Position.Y - minLeafY) / spanY, 0, 1)
-		local col: Color3
-		if isSapling then
-			-- Tender fresh spring-green tones make Young Saplings unmistakable at a glance!
-			local youngMid = shiftColor(pal.leafMid, 16, 18, 6)
-			local youngTop = shiftColor(pal.leafLight, 18, 16, 8)
-			col = youngMid:Lerp(youngTop, u)
-		else
-			if u < 0.48 then
-				col = pal.leafShadow:Lerp(pal.leafMid, u / 0.48)
-			else
-				col = pal.leafMid:Lerp(pal.leafLight, (u - 0.48) / 0.52)
-			end
-		end
-		local j = (hashUnit(seed * 17.3 + idx * 5.7) - 0.5) * 14
-		lp.Color = shiftColor(col, j * 0.6, j, j * 0.4)
-	end
+	-- 2. Main stepped boxy cross-core (X-wing + Z-wing staggered slightly in Y so zero coplanar Z-fighting!)
+	addLeaf("CoreX", 0, -heightY * 0.04, 0, widthX * 1.00, heightY * 0.50, depthZ * 0.72, cMid, true)
+	addLeaf("CoreZ", 0, 0.04, 0, widthX * 0.72, heightY * 0.54, depthZ * 1.00, cMid, true)
 
-	return barkPart, leafParts, math.max(2.0, minLeafY - baseY)
+	-- 3. Asymmetric corner notch blocks (gives that authentic hand-built Pilgrammed stepped edge silhouette!)
+	local n1 = if hashUnit(seed * 2.1) > 0.5 then 1 else -1
+	local n2 = if hashUnit(seed * 4.3) > 0.5 then 1 else -1
+	addLeaf(
+		"StepA",
+		n1 * widthX * 0.24,
+		heightY * 0.10,
+		n2 * depthZ * 0.24,
+		widthX * 0.46,
+		heightY * 0.44,
+		depthZ * 0.46,
+		cMid,
+		false
+	)
+	addLeaf(
+		"StepB",
+		-n1 * widthX * 0.22,
+		-heightY * 0.08,
+		-n2 * depthZ * 0.22,
+		widthX * 0.44,
+		heightY * 0.42,
+		depthZ * 0.44,
+		cShadow,
+		true
+	)
+
+	-- 4. Stepped upper crown cap (slightly narrower + brighter sunlit top green!)
+	addLeaf("CrownMid", n1 * widthX * 0.04, heightY * 0.28, -n2 * depthZ * 0.03, widthX * 0.78, heightY * 0.34, depthZ * 0.76, cLight, false)
+	addLeaf("CrownTop", -n1 * widthX * 0.05, heightY * 0.44, n2 * depthZ * 0.04, widthX * 0.54, heightY * 0.24, depthZ * 0.52, cLight, false)
 end
 
--- Build a full Mature Choppable Tree using ReplicatedStorage.Pepohonan.Tree!
--- Permanent rooted stump sits neatly at ground base while the cloned Bark + 35 Leaves + Apples fall cleanly around cutCF.
+-- Build 4 crisp flared dark-brown boxy roots gripping the ground around the stump base
+local function buildFlaredRoots(
+	parent: Instance,
+	baseCF: CFrame,
+	trunkW: number,
+	s: number,
+	col: Color3,
+	seed: number,
+	count: number,
+	canCollide: boolean
+)
+	local baseAngle = hashUnit(seed * 1.9) * math.pi * 0.5
+	for i = 1, count do
+		local ang = baseAngle + ((i - 1) / count) * math.pi * 2 + (hashUnit(seed * 3.7 + i * 2.1) - 0.5) * 0.32
+		local dx = math.cos(ang)
+		local dz = math.sin(ang)
+		local reach = (trunkW * 0.85 + 1.05 * s) * (0.88 + hashUnit(seed * 6.3 + i) * 0.26)
+		local rootH = (1.35 + hashUnit(seed * 9.1 + i) * 0.45) * s
+		local rootW = math.max(0.45, trunkW * 0.44)
+
+		-- Root buttress stepping down and outward from lower trunk into terrain (-0.95 sink prevents hillside floating)
+		local startLocal = Vector3.new(dx * (trunkW * 0.28), rootH * 0.88, dz * (trunkW * 0.28))
+		local endLocal = Vector3.new(dx * reach, -0.85 * s, dz * reach)
+		local p1 = baseCF:PointToWorldSpace(startLocal)
+		local p2 = baseCF:PointToWorldSpace(endLocal)
+		addBarkSegment(parent, "FlaredRoot_" .. tostring(i), p1, p2, rootW, col, canCollide, false)
+
+		-- Flat boxy root toe hugging the grass just like the left reference tree
+		local toePos = baseCF:PointToWorldSpace(Vector3.new(dx * (reach * 0.86), 0.18 * s, dz * (reach * 0.86)))
+		makeBox(
+			parent,
+			"RootToe_" .. tostring(i),
+			Vector3.new(rootW * 0.92, 0.72 * s, reach * 0.55),
+			CFrame.lookAt(toePos, baseCF:PointToWorldSpace(Vector3.new(0, 0.18 * s, 0))),
+			col,
+			Enum.Material.Wood,
+			false,
+			false,
+			true
+		)
+	end
+end
+
+-- Build a choppable Mature Bloxy Tree directly inside `model`!
+-- Supports 4 distinct bloxy silhouettes:
+--   0 = Classic  (exact match to left reference tree: dark trunk + flared roots + angled branches + stepped boxy crown)
+--   1 = LushWide (wide multi-tiered lush stepped canopy)
+--   2 = TallStep (taller, slender trunk + compact vertically stacked stepped foliage tiers)
+--   3 = SplitOak (forked trunk with two asymmetric staggered stepped foliage clusters)
 function StylizedFoliageBuilder.PopulateChoppableMatureTree(
 	model: Model,
 	basePos: Vector3,
@@ -261,38 +307,66 @@ function StylizedFoliageBuilder.PopulateChoppableMatureTree(
 ): BuiltTreeResult
 	local pal = StylizedFoliageBuilder.GetPalette(variantSeed, biome)
 	local s = math.clamp(scale, 0.72, 2.0)
-	local stumpH = 1.65 * s
-	local trunkRad = math.clamp(1.05 * s, 0.85, 2.15)
+	local styleIdx = math.abs(math.floor(variantSeed)) % 4
 
-	-- Sink tree base -0.75 into rolling Smooth Terrain so roots never float on hillsides!
-	local leanX = math.rad((hashUnit(variantSeed * 7.3) - 0.5) * 5.0)
-	local leanZ = math.rad((hashUnit(variantSeed * 11.9) - 0.5) * 5.0)
-	local groundCF = CFrame.new(basePos - Vector3.new(0, 0.75, 0)) * CFrame.Angles(leanX, yawRad, leanZ)
+	-- Subtle organic height/width variation per tree instance
+	local sizeJitter = 0.93 + hashUnit(variantSeed * 5.3) * 0.15
+	local hs = s * sizeJitter
+	local stumpH = 1.75 * s
+
+	local trunkW = if styleIdx == 1
+		then 2.55 * s
+		elseif styleIdx == 2 then 1.95 * s
+		elseif styleIdx == 3 then 2.35 * s
+		else 2.25 * s
+	local trunkRad = trunkW * 0.62
+
+	-- Slight natural lean (<= 2.2 deg) so trunks still feel crisp & bloxy
+	local leanX = math.rad((hashUnit(variantSeed * 7.3) - 0.5) * 3.8)
+	local leanZ = math.rad((hashUnit(variantSeed * 11.9) - 0.5) * 3.8)
+	local groundCF = CFrame.new(basePos) * CFrame.Angles(0, yawRad, 0)
 	local cutCF = CFrame.new(basePos + Vector3.new(0, stumpH, 0)) * CFrame.Angles(0, yawRad, 0)
+	local treeCF = cutCF * CFrame.Angles(leanX, 0, leanZ)
 
-	-- Invisible ground anchor while sculpted Pepohonan Bark stands cleanly on the hillside
-	-- (revealed only if a tree is felled during its brief fall arc before becoming a regrowing Sapling!)
-	local stump = Instance.new("Part")
-	stump.Name = "StumpTrunk"
-	stump.Shape = Enum.PartType.Cylinder
-	stump.Anchored = true
-	stump.Size = Vector3.new(stumpH + 0.4, trunkRad * 1.15, trunkRad * 1.15)
-	stump.CFrame = CFrame.new(basePos + Vector3.new(0, (stumpH - 0.25) * 0.5, 0)) * CFrame.Angles(0, yawRad, math.rad(90))
-	stump.Color = pal.barkMain
-	stump.Material = Enum.Material.Slate
-	stump.Transparency = 1
-	stump.CanCollide = false
-	stump.CanQuery = false
-	stump.CastShadow = false
-	stump.Parent = model
+	-- 1. Anchored Boxy Stump & Flared Roots (stays cleanly planted in the ground when tree is felled!)
+	local stumpSink = 1.05 * s
+	local stump = makeBox(
+		model,
+		"StumpTrunk",
+		Vector3.new(trunkW * 1.06, stumpH + stumpSink, trunkW * 1.06),
+		groundCF * CFrame.new(0, (stumpH - stumpSink) * 0.5, 0),
+		pal.barkDark,
+		Enum.Material.Wood,
+		true,
+		true,
+		true
+	)
 	model.PrimaryPart = stump
 
-	-- Upper Felling Assembly (tips smoothly when felled!)
+	-- Cut wood surface hidden inside the seam until the upper tree topples off
+	makeBox(
+		model,
+		"StumpCutTop",
+		Vector3.new(trunkW * 0.88, 0.12, trunkW * 0.88),
+		groundCF * CFrame.new(0, stumpH - 0.04, 0),
+		STUMP_TOP,
+		Enum.Material.WoodPlanks,
+		false,
+		false,
+		false
+	)
+
+	-- 4 flared blocky roots gripping the hillside around the stump
+	buildFlaredRoots(model, groundCF, trunkW, s, pal.barkDark, variantSeed, 4, false)
+
+	-- 2. Upper Felling Assembly (tips smoothly around cutCF when chopped in TreeGatheringService!)
 	local upper = Instance.new("Folder")
 	upper.Name = "UpperTree"
 	upper.Parent = model
 
 	local upperParts: { { part: BasePart, relCF: CFrame } } = {}
+	local lowerSlabs: { BasePart } = {}
+
 	local function track(p: BasePart)
 		table.insert(upperParts, {
 			part = p,
@@ -300,89 +374,240 @@ function StylizedFoliageBuilder.PopulateChoppableMatureTree(
 		})
 	end
 
-	local tmpl = getPepohonanTemplate("Tree")
-	if tmpl then
-		local cl = tmpl:Clone()
-		local parts = sanitizeClonedTemplate(cl)
+	local canopyCenterRelY = 12.0 * hs
+	local canopyRadius = 8.5 * hs
 
-		-- Natural size variety: Medium ~22-25 studs, Large ~28-32 studs, Giant ~35-40 studs
-		local jitter = 0.94 + hashUnit(variantSeed * 5.3) * 0.12
-		local targetHeight = math.clamp((23.0 * s) * jitter, 19.5, 41.0)
-		local scaleFactor = targetHeight / TEMPLATE_TREE_HEIGHT
-		placeTemplateAtBottom(cl, groundCF, scaleFactor, "Bark")
+	if styleIdx == 0 then
+		-- ====================================================================
+		-- VARIANT 0: CLASSIC BLOXY OAK (Direct match to left reference tree!)
+		-- ====================================================================
+		local lowerH = 5.4 * hs
+		local upperH = 4.6 * hs
+		local trunkTopY = lowerH + upperH
 
-		local _bark, leafParts, lowLeafY = tintClonedTree(parts, basePos.Y, pal, variantSeed, false, true)
-		for _, p in parts do
-			p.Parent = upper
-			track(p)
+		local tLow = makeBox(upper, "TrunkLower", Vector3.new(trunkW, lowerH + 0.15, trunkW), treeCF * CFrame.new(0, lowerH * 0.5, 0), pal.barkMain, Enum.Material.Wood, true, true, true)
+		track(tLow)
+		local tHigh = makeBox(upper, "TrunkUpper", Vector3.new(trunkW * 0.86, upperH + 0.4, trunkW * 0.86), treeCF * CFrame.new(0, lowerH + upperH * 0.5, 0), pal.barkMain, Enum.Material.Wood, true, true, true)
+		track(tHigh)
+
+		-- 3 crisp diagonal boxy branches cradling the flat underside of the stepped crown
+		local branchAngles = { 0.35, 2.45, 4.45 }
+		for bIdx, ang in branchAngles do
+			local bx = math.cos(ang)
+			local bz = math.sin(ang)
+			local bStart = treeCF:PointToWorldSpace(Vector3.new(bx * trunkW * 0.20, trunkTopY - 3.6 * hs, bz * trunkW * 0.20))
+			local bEnd = treeCF:PointToWorldSpace(Vector3.new(bx * 3.4 * hs, trunkTopY + 0.8 * hs, bz * 3.4 * hs))
+			local br = addBarkSegment(upper, "Branch_" .. tostring(bIdx), bStart, bEnd, trunkW * 0.44, pal.barkDark, false, false)
+			track(br)
 		end
 
-		-- Tuck hanging crisp Red Apples directly beneath actual lower Leaves MeshParts!
-		if appleCount > 0 and #leafParts > 0 then
-			-- Sort lowest leaf clusters first so apples hang naturally within sight under the canopy
-			table.sort(leafParts, function(a: BasePart, b: BasePart)
-				return a.Position.Y < b.Position.Y
-			end)
-			local poolCount = math.min(#leafParts, 10)
-			local appleSz = math.clamp(0.92 * math.sqrt(s), 0.76, 1.28)
-			for a = 1, appleCount do
-				local pickIdx = ((a * 3 + variantSeed) % poolCount) + 1
-				local host = leafParts[pickIdx]
-				if host then
-					local aPos = Vector3.new(host.Position.X, host.Position.Y - host.Size.Y * 0.42, host.Position.Z)
-					local ap = makeFruitBall(upper, "HangingApple_" .. tostring(a), appleSz, CFrame.new(aPos), APPLE_RED)
-					track(ap)
-				end
-			end
+		local crownCenterY = trunkTopY + 2.9 * hs
+		buildSteppedCanopyCluster(
+			upper,
+			treeCF,
+			Vector3.new(0, crownCenterY, 0),
+			14.4 * hs,
+			6.6 * hs,
+			13.6 * hs,
+			pal,
+			variantSeed,
+			"ClassicLeaf",
+			track,
+			lowerSlabs
+		)
+		canopyCenterRelY = crownCenterY
+		canopyRadius = 7.8 * hs
+	elseif styleIdx == 1 then
+		-- ====================================================================
+		-- VARIANT 1: LUSH WIDE (Broad multi-tiered shady stepped oak!)
+		-- ====================================================================
+		local lowerH = 4.8 * hs
+		local upperH = 4.4 * hs
+		local trunkTopY = lowerH + upperH
+
+		local tLow = makeBox(upper, "TrunkLower", Vector3.new(trunkW, lowerH + 0.2, trunkW), treeCF * CFrame.new(0, lowerH * 0.5, 0), pal.barkMain, Enum.Material.Wood, true, true, true)
+		track(tLow)
+		local tHigh = makeBox(upper, "TrunkUpper", Vector3.new(trunkW * 0.88, upperH + 0.4, trunkW * 0.88), treeCF * CFrame.new(0, lowerH + upperH * 0.5, 0), pal.barkMain, Enum.Material.Wood, true, true, true)
+		track(tHigh)
+
+		-- 4 spreading boxy limbs supporting the wide overhanging stepped canopy
+		for bIdx = 1, 4 do
+			local ang = (bIdx - 1) * (math.pi * 0.5) + 0.45
+			local bx = math.cos(ang)
+			local bz = math.sin(ang)
+			local bStart = treeCF:PointToWorldSpace(Vector3.new(bx * trunkW * 0.22, trunkTopY - 3.4 * hs, bz * trunkW * 0.22))
+			local bEnd = treeCF:PointToWorldSpace(Vector3.new(bx * 4.8 * hs, trunkTopY + 0.9 * hs, bz * 4.8 * hs))
+			local br = addBarkSegment(upper, "WideBranch_" .. tostring(bIdx), bStart, bEnd, trunkW * 0.46, pal.barkDark, false, false)
+			track(br)
 		end
 
-		cl:Destroy()
-		return {
-			stumpPart = stump,
-			upperParts = upperParts,
-			canopyCenterRelY = lowLeafY + 4.0 * s,
-			canopyRadius = 11.0 * s,
-			trunkRadius = math.max(1.55, trunkRad * 1.45),
-			stumpH = stumpH,
-		}
+		-- Wide main lower tier + stepped lush upper crown
+		local crownY = trunkTopY + 2.6 * hs
+		buildSteppedCanopyCluster(
+			upper,
+			treeCF,
+			Vector3.new(0, crownY, 0),
+			18.4 * hs,
+			6.4 * hs,
+			17.2 * hs,
+			pal,
+			variantSeed + 11,
+			"LushBase",
+			track,
+			lowerSlabs
+		)
+		buildSteppedCanopyCluster(
+			upper,
+			treeCF,
+			Vector3.new(1.1 * hs, crownY + 3.6 * hs, -0.8 * hs),
+			11.6 * hs,
+			4.6 * hs,
+			11.0 * hs,
+			pal,
+			variantSeed + 29,
+			"LushTop",
+			track,
+			nil
+		)
+		canopyCenterRelY = crownY + 1.4 * hs
+		canopyRadius = 9.8 * hs
+	elseif styleIdx == 2 then
+		-- ====================================================================
+		-- VARIANT 2: TALL STEP (Slender tall trunk + stacked stepped tiers!)
+		-- ====================================================================
+		local lowerH = 7.4 * hs
+		local upperH = 6.2 * hs
+		local trunkTopY = lowerH + upperH
+
+		local tLow = makeBox(upper, "TrunkLower", Vector3.new(trunkW, lowerH + 0.15, trunkW), treeCF * CFrame.new(0, lowerH * 0.5, 0), pal.barkMain, Enum.Material.Wood, true, true, true)
+		track(tLow)
+		local tHigh = makeBox(upper, "TrunkUpper", Vector3.new(trunkW * 0.82, upperH + 0.4, trunkW * 0.82), treeCF * CFrame.new(0, lowerH + upperH * 0.5, 0), pal.barkMain, Enum.Material.Wood, true, true, true)
+		track(tHigh)
+
+		-- 2 crisp steep branches near the upper trunk
+		for bIdx, ang in { 0.8, 3.9 } do
+			local bx = math.cos(ang)
+			local bz = math.sin(ang)
+			local bStart = treeCF:PointToWorldSpace(Vector3.new(bx * trunkW * 0.18, trunkTopY - 4.0 * hs, bz * trunkW * 0.18))
+			local bEnd = treeCF:PointToWorldSpace(Vector3.new(bx * 2.5 * hs, trunkTopY + 0.4 * hs, bz * 2.5 * hs))
+			local br = addBarkSegment(upper, "TallBranch_" .. tostring(bIdx), bStart, bEnd, trunkW * 0.42, pal.barkDark, false, false)
+			track(br)
+		end
+
+		-- Lower narrow stepped shelf + upper tall tapering bloxy tier
+		local lowerCrownY = trunkTopY + 1.8 * hs
+		buildSteppedCanopyCluster(
+			upper,
+			treeCF,
+			Vector3.new(0, lowerCrownY, 0),
+			11.2 * hs,
+			5.4 * hs,
+			10.6 * hs,
+			pal,
+			variantSeed + 7,
+			"TallLow",
+			track,
+			lowerSlabs
+		)
+		buildSteppedCanopyCluster(
+			upper,
+			treeCF,
+			Vector3.new(-0.35 * hs, lowerCrownY + 4.4 * hs, 0.3 * hs),
+			7.8 * hs,
+			4.8 * hs,
+			7.4 * hs,
+			pal,
+			variantSeed + 23,
+			"TallHigh",
+			track,
+			nil
+		)
+		canopyCenterRelY = lowerCrownY + 2.2 * hs
+		canopyRadius = 6.2 * hs
+	else
+		-- ====================================================================
+		-- VARIANT 3: SPLIT OAK (Forking dual-limb asymmetric bloxy canopy!)
+		-- ====================================================================
+		local baseH = 5.4 * hs
+		local tBase = makeBox(upper, "TrunkBase", Vector3.new(trunkW, baseH + 0.15, trunkW), treeCF * CFrame.new(0, baseH * 0.5, 0), pal.barkMain, Enum.Material.Wood, true, true, true)
+		track(tBase)
+
+		-- Tall primary fork limb (+X, +Z slight)
+		local pFork = treeCF:PointToWorldSpace(Vector3.new(0, baseH - 0.5 * hs, 0))
+		local pMainTop = treeCF:PointToWorldSpace(Vector3.new(2.2 * hs, baseH + 6.4 * hs, 0.8 * hs))
+		local limbMain = addBarkSegment(upper, "ForkLimbMain", pFork, pMainTop, trunkW * 0.72, pal.barkMain, true, true)
+		track(limbMain)
+
+		-- Lower secondary side limb (-X, -Z)
+		local pSideTop = treeCF:PointToWorldSpace(Vector3.new(-3.8 * hs, baseH + 3.8 * hs, -1.6 * hs))
+		local limbSide = addBarkSegment(upper, "ForkLimbSide", pFork, pSideTop, trunkW * 0.58, pal.barkDark, false, false)
+		track(limbSide)
+
+		-- Small support twig off primary limb
+		local pTwigStart = treeCF:PointToWorldSpace(Vector3.new(1.5 * hs, baseH + 3.6 * hs, 0.5 * hs))
+		local pTwigEnd = treeCF:PointToWorldSpace(Vector3.new(4.2 * hs, baseH + 6.2 * hs, -1.4 * hs))
+		local twig = addBarkSegment(upper, "ForkTwig", pTwigStart, pTwigEnd, trunkW * 0.40, pal.barkDark, false, false)
+		track(twig)
+
+		-- Staggered twin stepped canopies (big high main crown + compact lower side crown!)
+		buildSteppedCanopyCluster(
+			upper,
+			treeCF,
+			Vector3.new(2.3 * hs, baseH + 8.6 * hs, 0.7 * hs),
+			12.6 * hs,
+			5.8 * hs,
+			12.0 * hs,
+			pal,
+			variantSeed + 17,
+			"SplitMain",
+			track,
+			lowerSlabs
+		)
+		buildSteppedCanopyCluster(
+			upper,
+			treeCF,
+			Vector3.new(-4.1 * hs, baseH + 5.6 * hs, -1.7 * hs),
+			9.4 * hs,
+			4.6 * hs,
+			9.0 * hs,
+			pal,
+			variantSeed + 41,
+			"SplitSide",
+			track,
+			lowerSlabs
+		)
+		canopyCenterRelY = baseH + 7.2 * hs
+		canopyRadius = 8.8 * hs
 	end
 
-	-- Matte fallback only if ReplicatedStorage.Pepohonan.Tree is missing
-	local trunk = Instance.new("Part")
-	trunk.Name = "FallbackTrunk"
-	trunk.Shape = Enum.PartType.Cylinder
-	trunk.Anchored = true
-	trunk.Size = Vector3.new(12 * s, trunkRad * 1.8, trunkRad * 1.8)
-	trunk.CFrame = cutCF * CFrame.new(0, 6 * s, 0) * CFrame.Angles(0, 0, math.rad(90))
-	trunk.Color = pal.barkMain
-	trunk.Material = Enum.Material.Wood
-	trunk.Parent = upper
-	track(trunk)
-
-	local crown = Instance.new("Part")
-	crown.Name = "FallbackCrown"
-	crown.Shape = Enum.PartType.Ball
-	crown.Anchored = true
-	crown.Size = Vector3.new(10 * s, 10 * s, 10 * s)
-	crown.CFrame = cutCF * CFrame.new(0, 12.5 * s, 0)
-	crown.Color = pal.leafMid
-	crown.Material = Enum.Material.Grass
-	crown.CanCollide = false
-	crown.Parent = upper
-	track(crown)
+	-- Tuck crisp boxy red apples directly beneath lower stepped leaf slabs!
+	if appleCount > 0 and #lowerSlabs > 0 then
+		local appleSz = math.clamp(0.76 * math.sqrt(s), 0.64, 1.05)
+		for a = 1, appleCount do
+			local host = lowerSlabs[((a * 2 + variantSeed) % #lowerSlabs) + 1]
+			if host then
+				local ox = (hashUnit(variantSeed * 3.3 + a * 5.1) - 0.5) * host.Size.X * 0.65
+				local oz = (hashUnit(variantSeed * 7.1 + a * 2.9) - 0.5) * host.Size.Z * 0.65
+				local appleCF = host.CFrame * CFrame.new(ox, -host.Size.Y * 0.5 - appleSz * 0.35, oz)
+				local ap = makeBox(upper, "HangingApple_" .. tostring(a), Vector3.new(appleSz, appleSz, appleSz), appleCF, APPLE_RED, Enum.Material.SmoothPlastic, false, false, false)
+				track(ap)
+			end
+		end
+	end
 
 	return {
 		stumpPart = stump,
 		upperParts = upperParts,
-		canopyCenterRelY = 12.5 * s,
-		canopyRadius = 8.0 * s,
-		trunkRadius = math.max(1.25, trunkRad * 1.25),
+		canopyCenterRelY = canopyCenterRelY,
+		canopyRadius = canopyRadius,
+		trunkRadius = math.max(1.45, trunkRad * 1.4),
 		stumpH = stumpH,
 	}
 end
 
--- Build a cute Young Tree / Sapling (Tunas) using ReplicatedStorage.Pepohonan.Tree at small sapling scale!
--- Visually unmistakable vs Mature Trees (9-12 studs tall, brighter tender green leaves, non-collidable, un-choppable!).
+-- Build a miniature Bloxy Young Tree / Sapling (Tunas)!
+-- Visually unmistakable vs Mature Trees (~6.5-8.5 studs tall, brighter tender spring green,
+-- non-collidable, un-choppable in TreeGatheringService!).
 function StylizedFoliageBuilder.PopulateSapling(
 	model: Model,
 	basePos: Vector3,
@@ -393,73 +618,56 @@ function StylizedFoliageBuilder.PopulateSapling(
 ): BasePart
 	local pal = StylizedFoliageBuilder.GetPalette(variantSeed, "Prairie")
 	local s = math.clamp(scale, 0.72, 1.25)
-	local groundCF = CFrame.new(basePos - Vector3.new(0, 0.35, 0)) * CFrame.Angles(0, yawRad, 0)
+	local groundCF = CFrame.new(basePos - Vector3.new(0, 0.25, 0)) * CFrame.Angles(0, yawRad, 0)
 
-	-- Soft soil mound around the young sapling root
-	local mound = Instance.new("Part")
-	mound.Name = "SaplingSoilMound"
-	mound.Shape = Enum.PartType.Cylinder
-	mound.Anchored = true
-	mound.Size = Vector3.new(0.42 * s, 2.2 * s, 2.2 * s)
-	mound.CFrame = groundCF * CFrame.new(0, 0.14 * s, 0) * CFrame.Angles(0, 0, math.rad(90))
-	mound.Color = Color3.fromRGB(110, 84, 56)
-	mound.Material = Enum.Material.Ground
-	mound.CanCollide = false
-	mound.CanQuery = false
-	mound.CastShadow = false
-	mound.Parent = model
+	-- Soft boxy soil bed around the young sapling root
+	local mound = makeBox(
+		model,
+		"SaplingSoilBed",
+		Vector3.new(2.2 * s, 0.36 * s, 2.2 * s),
+		groundCF * CFrame.new(0, 0.14 * s, 0),
+		Color3.fromRGB(106, 80, 52),
+		Enum.Material.Ground,
+		false,
+		false,
+		false
+	)
 
-	-- Small weathered stump beside a regrowing sapling (shows a mature tree was freshly felled here!)
+	-- Boxy weathered dark-brown stump beside a regrowing sapling (shows a mature tree was freshly felled!)
 	if showWeatheredStump then
-		local st = Instance.new("Part")
-		st.Name = "OldStumpRemnant"
-		st.Shape = Enum.PartType.Cylinder
-		st.Anchored = true
-		st.Size = Vector3.new(1.1 * s, 1.65 * s, 1.65 * s)
-		st.CFrame = groundCF * CFrame.new(1.45 * s, 0.42 * s, 0.45 * s) * CFrame.Angles(0, 0, math.rad(90))
-		st.Color = pal.barkDark
-		st.Material = Enum.Material.Slate
-		st.CanCollide = false
-		st.CanQuery = false
-		st.CastShadow = true
-		st.Parent = model
-
-		local ring = Instance.new("Part")
-		ring.Name = "OldStumpTop"
-		ring.Shape = Enum.PartType.Cylinder
-		ring.Anchored = true
-		ring.Size = Vector3.new(0.10, 1.38 * s, 1.38 * s)
-		ring.CFrame = groundCF * CFrame.new(1.45 * s, 0.96 * s, 0.45 * s) * CFrame.Angles(0, 0, math.rad(90))
-		ring.Color = STUMP_TOP
-		ring.Material = Enum.Material.WoodPlanks
-		ring.CanCollide = false
-		ring.CanQuery = false
-		ring.CastShadow = false
-		ring.Parent = model
+		local stumpOffset = groundCF * CFrame.new(1.55 * s, 0, 0.55 * s)
+		makeBox(model, "OldStumpRemnant", Vector3.new(1.55 * s, 1.35 * s, 1.55 * s), stumpOffset * CFrame.new(0, 0.52 * s, 0), pal.barkDark, Enum.Material.Wood, false, false, true)
+		makeBox(model, "OldStumpTop", Vector3.new(1.28 * s, 0.12, 1.28 * s), stumpOffset * CFrame.new(0, 1.21 * s, 0), STUMP_TOP, Enum.Material.WoodPlanks, false, false, false)
+		buildFlaredRoots(model, stumpOffset, 1.2 * s, 0.62 * s, pal.barkDark, variantSeed + 5, 3, false)
 	end
 
-	local tmpl = getPepohonanTemplate("Tree")
-	if tmpl then
-		local cl = tmpl:Clone()
-		local parts = sanitizeClonedTemplate(cl)
-		-- Cute small young sapling (~8.5 to 11.8 studs tall — less than half of a Mature Tree!)
-		local sapHeight = math.clamp((9.8 * s) * (0.92 + hashUnit(variantSeed * 3.7) * 0.16), 8.2, 12.2)
-		placeTemplateAtBottom(cl, groundCF, sapHeight / TEMPLATE_TREE_HEIGHT, "Bark")
+	-- Slender young bloxy trunk + mini flared roots
+	local stemH = (3.4 + hashUnit(variantSeed * 3.7) * 0.9) * s
+	local stemW = 0.78 * s
+	local stem = makeBox(
+		model,
+		"SaplingStem",
+		Vector3.new(stemW, stemH + 0.5, stemW),
+		groundCF * CFrame.new(0, stemH * 0.5 - 0.15, 0),
+		pal.barkMain,
+		Enum.Material.Wood,
+		false,
+		false,
+		true
+	)
+	buildFlaredRoots(model, groundCF, stemW, 0.42 * s, pal.barkDark, variantSeed + 2, 3, false)
 
-		local barkPart = tintClonedTree(parts, basePos.Y, pal, variantSeed, true, false)
-		for _, p in parts do
-			p.Parent = model
-		end
-		cl:Destroy()
-		model.PrimaryPart = barkPart or mound
-		return mound
-	end
+	-- Crisp miniature 3-tier bloxy stepped leaf cap in bright tender green
+	local topY = stemH + 0.95 * s
+	makeBox(model, "SaplingLeafLow", Vector3.new(4.0 * s, 1.55 * s, 3.6 * s), groundCF * CFrame.new(0, topY, 0), SAPLING_LEAF_SHADOW, Enum.Material.Grass, false, false, true)
+	makeBox(model, "SaplingLeafMid", Vector3.new(3.2 * s, 1.65 * s, 4.1 * s), groundCF * CFrame.new(0.15 * s, topY + 0.25 * s, -0.10 * s), SAPLING_LEAF_MID, Enum.Material.Grass, false, false, true)
+	makeBox(model, "SaplingLeafCap", Vector3.new(2.4 * s, 1.15 * s, 2.5 * s), groundCF * CFrame.new(-0.12 * s, topY + 1.25 * s, 0.12 * s), SAPLING_LEAF_LIGHT, Enum.Material.Grass, false, false, true)
 
-	model.PrimaryPart = mound
+	model.PrimaryPart = stem
 	return mound
 end
 
--- Build a static decorative tree (used by ForestBuilder & PrairieTerrainBuilder.BuildTree)
+-- Build a static decorative bloxy tree (used by ForestBuilder & PrairieTerrainBuilder.BuildTree)
 function StylizedFoliageBuilder.BuildStaticTree(
 	parent: Instance,
 	name: string,
@@ -479,9 +687,9 @@ function StylizedFoliageBuilder.BuildStaticTree(
 	return m
 end
 
--- Build a Stylized Prairie Bush using ReplicatedStorage.Pepohonan.Bush!
--- Preserves its sculpted multi-part Grass geometry with natural green variation, surface-hugging Berries,
--- and subtle crimson Mossbud tell-flower perched cleanly on top of Ambush Bushes!
+-- Build a Matching Bloxy-Stylized Stepped Prairie Bush!
+-- Interlocking stepped boxy Grass blocks in natural meadow-olive tones, flush surface berries,
+-- and subtle crimson Mossbud tell-flower perched cleanly atop Ambush Bushes!
 function StylizedFoliageBuilder.BuildStylizedBush(
 	parent: Instance,
 	name: string,
@@ -496,108 +704,89 @@ function StylizedFoliageBuilder.BuildStylizedBush(
 	m.Name = name
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
-	local s = math.clamp(scale, 0.72, 1.40)
-	local groundCF = CFrame.new(pos - Vector3.new(0, 0.35, 0)) * CFrame.Angles(0, yawRad, 0)
+	local pal = StylizedFoliageBuilder.GetPalette(seed, "Prairie")
+	local s = math.clamp(scale, 0.72, 1.40) * (0.92 + hashUnit(seed * 4.7) * 0.16)
+	local groundCF = CFrame.new(pos - Vector3.new(0, 0.25, 0)) * CFrame.Angles(0, yawRad, 0)
+
+	local dr = (hashUnit(seed * 2.9 + 1) - 0.5) * 16
+	local dg = (hashUnit(seed * 6.1 + 3) - 0.5) * 18
+	local db = (hashUnit(seed * 9.3 + 5) - 0.5) * 12
+	local cShadow = shiftColor(pal.leafShadow, dr, dg, db)
+	local cMid = shiftColor(pal.leafMid, dr, dg, db)
+	local cLight = shiftColor(pal.leafLight, dr, dg, db)
 
 	local leafParts: { BasePart } = {}
 	local berryParts: { BasePart } = {}
-	local primaryPart: BasePart? = nil
 
-	local tmpl = getPepohonanTemplate("Bush")
-	if tmpl then
-		local cl = tmpl:Clone()
-		local parts = sanitizeClonedTemplate(cl)
-		-- Native Bush is 8.15 x 4.79 x 8.18 -> scale 0.62 * s gives ~5.0 x 3.0 x 5.0 natural RPG bush!
-		local scaleFactor = 0.62 * s * (0.92 + hashUnit(seed * 4.7) * 0.16)
-		placeTemplateAtBottom(cl, groundCF, scaleFactor, nil)
+	-- Tiny hidden woody base core grounding the stepped shrub into Smooth Terrain
+	makeBox(m, "BushWoodBase", Vector3.new(1.5 * s, 0.9 * s, 1.5 * s), groundCF * CFrame.new(0, 0.25 * s, 0), pal.barkDark, Enum.Material.Wood, false, false, false)
 
-		-- Gentle per-bush green tint shift preserving built-in multi-shade leaf contrast!
-		local tintR = (hashUnit(seed * 2.9 + 1) - 0.5) * 20
-		local tintG = (hashUnit(seed * 6.1 + 3) - 0.5) * 24
-		local tintB = (hashUnit(seed * 9.3 + 5) - 0.5) * 14
-		local largestVol = -1
-		for idx, p in parts do
-			p.Name = "BushMesh_" .. tostring(idx)
-			p.Anchored = true
-			p.CanCollide = false
-			p.CanQuery = false
-			p.CanTouch = false
-			p.CastShadow = (idx <= 3)
-			p.Color = shiftColor(p.Color, tintR, tintG, tintB)
-			p.Parent = m
-			table.insert(leafParts, p)
-			local vol = p.Size.X * p.Size.Y * p.Size.Z
-			if vol > largestVol then
-				largestVol = vol
-				primaryPart = p
-			end
-		end
-		cl:Destroy()
-	else
-		local pal = StylizedFoliageBuilder.GetPalette(seed, "Prairie")
-		local fallback = Instance.new("Part")
-		fallback.Name = "BushFallback"
-		fallback.Shape = Enum.PartType.Ball
-		fallback.Anchored = true
-		fallback.Size = Vector3.new(3.6 * s, 3.6 * s, 3.6 * s)
-		fallback.CFrame = groundCF * CFrame.new(0, 1.3 * s, 0)
-		fallback.Color = pal.leafMid
-		fallback.Material = Enum.Material.Grass
-		fallback.CanCollide = false
-		fallback.CanQuery = false
-		fallback.Parent = m
-		primaryPart = fallback
-		table.insert(leafParts, fallback)
+	-- 6 interlocking stepped boxy leaf blocks (varied sizes & offsets -> notched bloxy shrub, 0 Z-fighting!)
+	local flip = if hashUnit(seed * 4.1) > 0.5 then 1 else -1
+	local bushSpecs = {
+		{ name = "BushBaseX", size = Vector3.new(4.6, 1.7, 3.3), off = Vector3.new(0, 0.95, 0), col = cShadow, shadow = true },
+		{ name = "BushBaseZ", size = Vector3.new(3.3, 1.85, 4.5), off = Vector3.new(0.10 * flip, 1.05, -0.08 * flip), col = cMid, shadow = true },
+		{ name = "BushStepA", size = Vector3.new(2.5, 1.65, 2.3), off = Vector3.new(1.05 * flip, 1.35, 0.75 * flip), col = cMid, shadow = false },
+		{ name = "BushStepB", size = Vector3.new(2.3, 1.55, 2.6), off = Vector3.new(-1.05 * flip, 1.25, -0.70 * flip), col = cShadow, shadow = false },
+		{ name = "BushCrownMid", size = Vector3.new(3.1, 1.40, 2.9), off = Vector3.new(-0.15 * flip, 2.05, 0.12 * flip), col = cLight, shadow = true },
+		{ name = "BushCrownTop", size = Vector3.new(1.9, 0.95, 2.0), off = Vector3.new(0.22 * flip, 2.65, -0.15 * flip), col = cLight, shadow = false },
+	}
+
+	for _, sp in bushSpecs do
+		local p = makeBox(
+			m,
+			sp.name,
+			sp.size * s,
+			groundCF * CFrame.new(sp.off * s),
+			sp.col,
+			Enum.Material.Grass,
+			false,
+			false,
+			sp.shadow
+		)
+		table.insert(leafParts, p)
 	end
 
 	local bbCF, bbSz = m:GetBoundingBox()
 	local centerPos = bbCF.Position
 	local crownTopY = bbCF.Position.Y + bbSz.Y * 0.5
 
-	-- Attach 6-7 plump Red or Blue Berries directly onto the outer surfaces of the cloned Bush MeshParts!
-	if berryKind ~= "None" and #leafParts > 0 then
+	-- Attach 6 crisp boxy berry clusters flush on the outer stepped faces of the bush blocks!
+	if berryKind ~= "None" then
 		local bCol = if berryKind == "Red" then BERRY_RED else BERRY_BLUE
-		local bCount = math.min(7, math.max(6, #leafParts))
-		for bIdx = 1, bCount do
-			local host = leafParts[((bIdx - 1) % #leafParts) + 1]
-			local radial = Vector3.new(host.Position.X - centerPos.X, 0, host.Position.Z - centerPos.Z)
-			local dirXZ: Vector3
-			if radial.Magnitude > 0.25 then
-				dirXZ = radial.Unit
-			else
-				local ang = (bIdx / bCount) * math.pi * 2 + yawRad
-				dirXZ = Vector3.new(math.cos(ang), 0, math.sin(ang))
-			end
-			-- Nest each berry right on the outer upper-side curve of its host MeshPart so zero berries float or bury!
-			local outR = math.max(host.Size.X, host.Size.Z) * 0.36
-			local upY = host.Size.Y * (if bIdx % 2 == 0 then 0.32 else 0.14)
-			local bPos = host.Position + dirXZ * outR + Vector3.new(0, upY, 0)
-			local bSz = (0.42 + (bIdx % 2) * 0.08) * s
-			local b = makeFruitBall(m, "Berry_" .. tostring(bIdx), bSz, CFrame.new(bPos), bCol)
+		local berrySpots = {
+			Vector3.new(2.32, 1.15, 0.45),
+			Vector3.new(-2.32, 1.10, -0.35),
+			Vector3.new(0.55, 1.25, 2.26),
+			Vector3.new(-0.60, 1.30, -2.26),
+			Vector3.new(1.42 * flip, 2.18, 1.02 * flip),
+			Vector3.new(-1.35 * flip, 2.24, -0.92 * flip),
+		}
+		for bIdx, localPos in berrySpots do
+			local bSz = (0.38 + (bIdx % 2) * 0.08) * s
+			local b = makeBox(
+				m,
+				"Berry_" .. tostring(bIdx),
+				Vector3.new(bSz, bSz, bSz),
+				groundCF * CFrame.new(localPos * s) * CFrame.Angles(0, math.rad(bIdx * 23), 0),
+				bCol,
+				Enum.Material.SmoothPlastic,
+				false,
+				false,
+				false
+			)
 			table.insert(berryParts, b)
 		end
 	end
 
-	-- Subtle crimson Mossbud tell-flower perched cleanly atop the crown of Ambush Bushes!
+	-- Subtle crimson bloxy Mossbud tell-flower perched cleanly atop Ambush Bushes!
 	local tellFlower: BasePart? = nil
 	if withMossbudTell then
-		local fl = Instance.new("Part")
-		fl.Name = "MossbudTellFlower"
-		fl.Shape = Enum.PartType.Cylinder
-		fl.Anchored = true
-		fl.Size = Vector3.new(0.28 * s, 1.38 * s, 1.38 * s)
-		fl.CFrame = CFrame.new(centerPos.X, crownTopY - 0.12, centerPos.Z) * CFrame.Angles(math.rad(6), yawRad, math.rad(84))
-		fl.Color = MOSS_FLOWER_RED
-		fl.Material = Enum.Material.Grass
-		fl.CanCollide = false
-		fl.CanQuery = false
-		fl.CanTouch = false
-		fl.CastShadow = false
-		fl.Parent = m
-
-		local stamen = makeFruitBall(m, "MossbudTellCore", 0.42 * s, CFrame.new(centerPos.X, crownTopY + 0.02, centerPos.Z), MOSS_FLOWER_CORE)
-		stamen.Material = Enum.Material.Grass
-		tellFlower = fl
+		local flCF = CFrame.new(centerPos.X, crownTopY + 0.06 * s, centerPos.Z) * CFrame.Angles(0, yawRad + math.rad(20), 0)
+		local flA = makeBox(m, "MossbudTellFlower", Vector3.new(1.32 * s, 0.30 * s, 0.54 * s), flCF, MOSS_FLOWER_RED, Enum.Material.Grass, false, false, false)
+		makeBox(m, "MossbudTellPetalB", Vector3.new(0.54 * s, 0.32 * s, 1.32 * s), flCF, MOSS_FLOWER_RED, Enum.Material.Grass, false, false, false)
+		makeBox(m, "MossbudTellCore", Vector3.new(0.42 * s, 0.38 * s, 0.42 * s), flCF * CFrame.new(0, 0.06 * s, 0), MOSS_FLOWER_CORE, Enum.Material.Grass, false, false, false)
+		tellFlower = flA
 	end
 
 	-- Invisible centered prompt anchor so ProximityPrompt sits cleanly in the middle of the bush!
@@ -606,7 +795,7 @@ function StylizedFoliageBuilder.BuildStylizedBush(
 	anchor.Anchored = true
 	anchor.Transparency = 1
 	anchor.Size = Vector3.new(1, 1, 1)
-	anchor.CFrame = CFrame.new(centerPos.X, pos.Y + 1.5 * s, centerPos.Z)
+	anchor.CFrame = CFrame.new(centerPos.X, pos.Y + 1.45 * s, centerPos.Z)
 	anchor.CanCollide = false
 	anchor.CanQuery = false
 	anchor.CanTouch = false
