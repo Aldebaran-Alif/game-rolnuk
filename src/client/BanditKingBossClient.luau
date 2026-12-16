@@ -20,6 +20,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local KeyframePlayer = require(Shared:WaitForChild("KeyframePlayer"))
 local Net = require(Shared:WaitForChild("Net"))
 local R6BossClips = require(Shared:WaitForChild("R6BossClips"))
+local R6Clips = require(Shared:WaitForChild("R6Clips"))
+local R6EnemyClips = require(Shared:WaitForChild("R6EnemyClips"))
 local ZoneAudioConfig = require(Shared:WaitForChild("ZoneAudioConfig"))
 
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
@@ -697,6 +699,47 @@ end
 -- ============================================================================
 -- SMOOTH 60 FPS R6 KEYFRAMEPLAYER ANIMATION & CLAMPED CLOAK PHYSICS
 -- ============================================================================
+-- ============================================================================
+-- PROVEN R6 CLIP REUSE FOR BOSS (R6EnemyClips + R6Clips at Heavy ~0.85x Feel!)
+--   Idle, Walk, Run, FrontRoll, BackRoll, SideDashL/R, HitFlinch, ParryRecoil,
+--   Staggered, and GreatswordCombo1..3 / IronGripOverhead directly reuse the
+--   proven Thief / Player R6 clips (zero twisted poses on 1.35x canonical R6!).
+--   Only Boss-unique V2 cutscene & Iron-Arm ground moves use R6BossClips.
+-- ============================================================================
+local BOSS_LOOPED_ANIMS: { [string]: boolean } = {
+	Idle = true,
+	Walk = true,
+	Run = true,
+	Staggered = true,
+	CeilingPlunge = true,
+	EscapeJump = true,
+}
+
+local BOSS_HEAVY_SPEED_MULT: { [string]: number } = {
+	Idle = 0.85,
+	Walk = 0.85,
+	Run = 0.85,
+	FrontRoll = 0.85,
+	BackRoll = 0.85,
+	SideDashL = 0.85,
+	SideDashR = 0.85,
+	HitFlinch = 0.85,
+	ParryRecoil = 0.45,
+	Staggered = 0.82,
+	-- Weighted Old Greatsword swings built on proven Thief_Combo1..3 sword arcs (slower & heavier!)
+	GreatswordCombo1 = 0.68,
+	GreatswordCombo2 = 0.64,
+	GreatswordCombo3 = 0.74,
+	IronGripOverhead = 0.56,
+	SansBarrage = 1.0,
+	IronGroundSlam = 1.0,
+	CeilingPlunge = 1.0,
+	HeroLand = 1.0,
+	GateSealSlam = 1.0,
+	EscapeKneel = 1.0,
+	EscapeJump = 1.0,
+}
+
 local function setBossSwordTrail(model: Model, enabled: boolean)
 	local blade = model:FindFirstChild("SwordBlade")
 	local tr = if blade then blade:FindFirstChild("SwordTrail") else nil
@@ -726,16 +769,36 @@ local function applyBossAnim(st: BossRigState)
 	if not tr then
 		return
 	end
-	local speed = (m:GetAttribute("BossAnimSpeed") :: number?) or 1.0
-	local looped = R6BossClips.Looped[rawName] == true
+	local attrSpeed = (m:GetAttribute("BossAnimSpeed") :: number?) or 1.0
+	local speed = attrSpeed * (BOSS_HEAVY_SPEED_MULT[rawName] or 0.85)
+	local looped = BOSS_LOOPED_ANIMS[rawName] == true
 	local t0 = (m:GetAttribute("BossAnimT") :: number?) or workspace:GetServerTimeNow()
 	local offset = math.max(0, workspace:GetServerTimeNow() - t0)
+
+	-- Keep base Idle track alive at Idle priority so one-shots NEVER snap to T-pose when ending!
+	local idleTr = st.tracks.Idle
+	if idleTr and not idleTr.IsPlaying then
+		idleTr.Looped = true
+		idleTr:Play(0.12, 1, BOSS_HEAVY_SPEED_MULT.Idle)
+	end
+
+	if rawName == "Idle" then
+		if st.activeTrack and st.activeTrack ~= idleTr then
+			st.activeTrack:Stop(0.16)
+		end
+		if idleTr then
+			idleTr:AdjustSpeed(speed)
+		end
+		st.activeTrack = idleTr
+		st.activeAnimName = "Idle"
+		return
+	end
 
 	if st.activeTrack == tr and looped and tr.IsPlaying then
 		tr:AdjustSpeed(speed)
 		return
 	end
-	if st.activeTrack and st.activeTrack ~= tr then
+	if st.activeTrack and st.activeTrack ~= tr and st.activeTrack ~= idleTr then
 		st.activeTrack:Stop(if looped then 0.14 else 0.06)
 	elseif not looped and tr.IsPlaying then
 		tr:Stop(0)
@@ -788,13 +851,36 @@ local function attachBossRig(model: Model)
 		end
 	end
 
-	-- Load all smooth R6 Boss KeyframeSequences scaled cleanly to BOSS_SCALE = 1.35!
+	-- Load PROVEN smooth R6 clips from R6EnemyClips & R6Clips (Thief / Player battle-tested choreography!)
+	-- plus Boss-only V2 cutscene & Iron-Arm slam clips from R6BossClips.
 	KeyframePlayer.SetImportant(model, true)
 	KeyframePlayer.MarkDirty(model)
-	local tracks: { [string]: any } = {}
-	for _, clipName in R6BossClips.Names do
-		tracks[clipName] = KeyframePlayer.Load(model, R6BossClips.Get(clipName))
-	end
+	local tracks: { [string]: any } = {
+		-- Reused proven locomotion, mobility, reaction & stagger clips (~0.85x heavy boss cadence)
+		Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
+		Walk = KeyframePlayer.Load(model, R6Clips.Get("Walk")),
+		Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Run")),
+		FrontRoll = KeyframePlayer.Load(model, R6Clips.Get("Roll")),
+		BackRoll = KeyframePlayer.Load(model, R6Clips.Get("Roll")),
+		SideDashL = KeyframePlayer.Load(model, R6Clips.Get("DashLeft")),
+		SideDashR = KeyframePlayer.Load(model, R6Clips.Get("DashRight")),
+		HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
+		ParryRecoil = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
+		Staggered = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Stagger")),
+		-- Reused proven sword slash arcs slowed to heavy Old Greatsword cadence (with built-in TrailOn/TrailOff!)
+		GreatswordCombo1 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo1")),
+		GreatswordCombo2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
+		GreatswordCombo3 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),
+		IronGripOverhead = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),
+		-- Boss-specific Iron-Arm & V2 Cutscene clips (all canonical R6_ROOT aligned!)
+		SansBarrage = KeyframePlayer.Load(model, R6BossClips.Get("SansBarrage")),
+		IronGroundSlam = KeyframePlayer.Load(model, R6BossClips.Get("IronGroundSlam")),
+		CeilingPlunge = KeyframePlayer.Load(model, R6BossClips.Get("CeilingPlunge")),
+		HeroLand = KeyframePlayer.Load(model, R6BossClips.Get("HeroLand")),
+		GateSealSlam = KeyframePlayer.Load(model, R6BossClips.Get("GateSealSlam")),
+		EscapeKneel = KeyframePlayer.Load(model, R6BossClips.Get("EscapeKneel")),
+		EscapeJump = KeyframePlayer.Load(model, R6BossClips.Get("EscapeJump")),
+	}
 
 	-- Drive Old Greatsword Trail ribbon cleanly from TrailOn / TrailOff KeyframeMarkers!
 	local activeTrailOwner: any? = nil
@@ -854,6 +940,20 @@ local function attachBossRig(model: Model)
 	-- React immediately to BossAnimT changes (exact Enemy Animation State Protocol!)
 	table.insert(st.conns, model:GetAttributeChangedSignal("BossAnimT"):Connect(function()
 		applyBossAnim(st)
+	end))
+
+	-- Non-interrupting HitFlinch overlay on normal player hits (reusing proven Thief_HitFlinch at 0.85x!)
+	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyFlinchT"):Connect(function()
+		local stName = model:GetAttribute("EnemyState")
+		if stName == "Staggered" or stName == "ParryRecoil" or stName == "Cutscene" or stName == "Escaping" or hum.Health <= 0 then
+			return
+		end
+		local flinch = st.tracks.HitFlinch
+		if flinch then
+			flinch.Looped = false
+			flinch:Stop(0)
+			flinch:Play(0.05, 1, BOSS_HEAVY_SPEED_MULT.HitFlinch)
+		end
 	end))
 	applyBossAnim(st)
 

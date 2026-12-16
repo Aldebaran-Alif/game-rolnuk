@@ -602,13 +602,20 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 	rightLeg.CFrame = spawnCF * CFrame.new(0.5 * s, -2.0 * s, 0)
 	rightLeg.Parent = model
 
+	-- Canonical Roblox R6 joint rotations (EXACT match to R6EnemyClips / R6Clips / ThiefService so
+	-- KeyframePlayer never inverts Torso/Head pitch, roll, or Y/Z translations on the 1.35x rig!)
+	local R6_ROOT = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0)
+	local R6_R = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0)
+	local R6_L = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+
 	-- Scaled 1.35x Standard R6 Motor6D Joints
-	makeMotor("RootJoint", hrp, torso, CFrame.Angles(math.rad(-90), math.rad(180), 0), CFrame.Angles(math.rad(-90), math.rad(180), 0))
-	makeMotor("Neck", torso, head, CFrame.new(0, 1 * s, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0), CFrame.new(0, -0.5 * s, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0))
-	makeMotor("Left Shoulder", torso, leftArm, CFrame.new(-1 * s, 0.5 * s, 0) * CFrame.Angles(0, math.rad(-90), 0), CFrame.new(0.5 * s, 0.5 * s, 0) * CFrame.Angles(0, math.rad(-90), 0))
-	makeMotor("Right Shoulder", torso, rightArm, CFrame.new(1 * s, 0.5 * s, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(-0.5 * s, 0.5 * s, 0) * CFrame.Angles(0, math.rad(90), 0))
-	makeMotor("Left Hip", torso, leftLeg, CFrame.new(-1 * s, -1 * s, 0) * CFrame.Angles(0, math.rad(-90), 0), CFrame.new(-0.5 * s, 1 * s, 0) * CFrame.Angles(0, math.rad(-90), 0))
-	makeMotor("Right Hip", torso, rightLeg, CFrame.new(1 * s, -1 * s, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(0.5 * s, 1 * s, 0) * CFrame.Angles(0, math.rad(90), 0))
+	local rootJoint = makeMotor("RootJoint", hrp, torso, R6_ROOT, R6_ROOT)
+	makeMotor("Neck", torso, head, CFrame.new(0, 1 * s, 0) * R6_ROOT, CFrame.new(0, -0.5 * s, 0) * R6_ROOT)
+	makeMotor("Left Shoulder", torso, leftArm, CFrame.new(-1 * s, 0.5 * s, 0) * R6_L, CFrame.new(0.5 * s, 0.5 * s, 0) * R6_L)
+	makeMotor("Right Shoulder", torso, rightArm, CFrame.new(1 * s, 0.5 * s, 0) * R6_R, CFrame.new(-0.5 * s, 0.5 * s, 0) * R6_R)
+	makeMotor("Left Hip", torso, leftLeg, CFrame.new(-1 * s, -1 * s, 0) * R6_L, CFrame.new(-0.5 * s, 1 * s, 0) * R6_L)
+	makeMotor("Right Hip", torso, rightLeg, CFrame.new(1 * s, -1 * s, 0) * R6_R, CFrame.new(0.5 * s, 1 * s, 0) * R6_R)
+	assert(rootJoint.C0.UpVector:Dot(Vector3.new(0, 0, 1)) > 0.99, "BanditKing RootJoint must match canonical R6_ROOT!")
 
 	local bc = Instance.new("BodyColors")
 	bc.HeadColor3 = SKIN_COLOR -- clear scavenger skin so fierce classic Face Decal is 100% readable!
@@ -698,6 +705,7 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 	model:SetAttribute("EnemyArchetype", BOSS_ID)
 	model:SetAttribute("EnemyDisplayName", BOSS_NAME)
 	model:SetAttribute("EnemySizeClass", "Medium")
+	model:SetAttribute("EnemyHeavyImmovable", true) -- Heavy Boss stance: parryable & staggerable, NEVER launched skyward by knockback!
 	model:SetAttribute("EnemyDefense", BOSS_DEFENSE)
 	model:SetAttribute("EnemyMaxPoise", BOSS_POISE_MAX)
 	model:SetAttribute("EnemyPoise", BOSS_POISE_MAX)
@@ -788,6 +796,18 @@ local function clearBossDashMover()
 		end
 		activeDashAtt = nil
 	end
+end
+
+-- Plant Boss firmly on the ground with ZERO horizontal dash/lunge/knockback velocity (never launched/mental on Parry!)
+local function stopBossHorizontalMomentum(root: BasePart, hum: Humanoid?)
+	clearBossDashMover()
+	if hum and hum.Parent then
+		hum:MoveTo(root.Position)
+	end
+	-- Keep downward gravity only (clamp Y <= 0 so collision impulse can never pop Boss into the air!)
+	local curY = root.AssemblyLinearVelocity.Y
+	root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, curY), 0)
+	root.AssemblyAngularVelocity = Vector3.zero
 end
 
 local function getArena()
@@ -1161,11 +1181,11 @@ local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: n
 	return true
 end
 
-local function enterBossStagger(duration: number, fromPos: Vector3?, now: number)
+local function enterBossStagger(duration: number, _fromPos: Vector3?, now: number)
 	if phase ~= "Combat" or not (bossModel and bossRoot and bossHum) then
 		return
 	end
-	clearBossDashMover()
+	stopBossHorizontalMomentum(bossRoot, bossHum)
 	activeAtk = nil
 	table.clear(attackQueue)
 	clearBossTelegraph()
@@ -1176,13 +1196,6 @@ local function enterBossStagger(duration: number, fromPos: Vector3?, now: number
 	bossModel:SetAttribute("EnemyPoise", 0)
 	setBossEnemyState("Staggered")
 	setBossAnim("Staggered", 1.0)
-	bossHum:MoveTo(bossRoot.Position)
-	if fromPos then
-		local push = Vector3.new(bossRoot.Position.X - fromPos.X, 0, bossRoot.Position.Z - fromPos.Z)
-		if push.Magnitude > 1e-4 then
-			bossRoot.AssemblyLinearVelocity = push.Unit * 14 + Vector3.new(0, 5, 0)
-		end
-	end
 	combatFeedback:FireAllClients("Stagger", bossModel, nil, math.floor(duration * 10 + 0.5))
 end
 
@@ -1193,6 +1206,9 @@ local function onBossParried(targetModel: Model, _duration: number, fromPos: Vec
 	if combatState == "Staggered" then
 		return
 	end
+	-- Immediately kill active dash/lunge velocity on ANY parry so Boss stays firmly planted (never flies/mentals!)
+	stopBossHorizontalMomentum(bossRoot, bossHum)
+
 	local now = os.clock()
 	lastPoiseHitAt = now
 	if isHeavyAttack then
@@ -1208,7 +1224,6 @@ local function onBossParried(targetModel: Model, _duration: number, fromPos: Vec
 		return
 	end
 
-	clearBossDashMover()
 	activeAtk = nil
 	table.clear(attackQueue)
 	clearBossTelegraph()
@@ -1216,7 +1231,6 @@ local function onBossParried(targetModel: Model, _duration: number, fromPos: Vec
 	subStateUntil = now + BOSS_PARRY_RECOIL_DURATION
 	setBossEnemyState("ParryRecoil")
 	setBossAnim("ParryRecoil", 1.0)
-	bossHum:MoveTo(bossRoot.Position)
 	combatFeedback:FireAllClients("ParryRecoil", bossModel, nil, math.floor(BOSS_PARRY_RECOIL_DURATION * 10 + 0.5))
 end
 
@@ -1457,7 +1471,12 @@ local function stepBossCombat(dt: number, now: number)
 
 	-- 1. Staggered / ParryRecoil / Recover timers (with active post-recovery Boss Dash/Roll decision!)
 	if combatState == "Staggered" or combatState == "ParryRecoil" or combatState == "Recover" then
-		if combatState == "Recover" and bestRoot then
+		if combatState == "Staggered" or combatState == "ParryRecoil" then
+			-- Hold Boss grounded & steady in place throughout ParryRecoil / Staggered (zero sliding or flying!)
+			local curY = root.AssemblyLinearVelocity.Y
+			root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, curY), 0)
+			root.AssemblyAngularVelocity = Vector3.zero
+		elseif combatState == "Recover" and bestRoot then
 			faceFlat(root, bestRoot.Position - root.Position)
 		end
 		if now >= subStateUntil then
