@@ -19,6 +19,7 @@ local EquipmentCatalog = require(Shared:WaitForChild("EquipmentCatalog"))
 local Net = require(Shared:WaitForChild("Net"))
 local QuestDefs = require(Shared:WaitForChild("QuestDefs"))
 local SkillCatalog = require(Shared:WaitForChild("SkillCatalog"))
+local SoulCatalog = require(Shared:WaitForChild("SoulCatalog"))
 local StatFormula = require(Shared:WaitForChild("StatFormula"))
 local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 
@@ -29,13 +30,14 @@ local LocalPlayer = Players.LocalPlayer
 local profileSync = Net.WaitForProfileSyncEvent()
 local questSync = Net.WaitForQuestSyncEvent()
 local menuOpen = Net.WaitForMenuOpenEvent()
+local soulAction = Net.WaitForSoulActionEvent()
 
 local FONT_BOLD = InkTheme.FONT_BOLD
 local FONT_SERIF = InkTheme.FONT_SERIF
 local FONT_ITALIC = InkTheme.FONT_ITALIC_REG
 local COLORS = InkTheme.COLORS
 
-export type BookTabId = "Quests" | "Bestiary" | "Achievements" | "Guild" | "Status"
+export type BookTabId = "Quests" | "Bestiary" | "Soul" | "Achievements" | "Guild" | "Status"
 
 local PilgrammedBookController = {}
 
@@ -43,6 +45,7 @@ local started = false
 local isOpen = false
 local activeTab: BookTabId = "Bestiary"
 local selectedEnemyId: string = "Thief"
+local selectedSoulId: string = "Heavyweight"
 local searchQuery = ""
 local slotState: { [string]: any } = {}
 local liveQuestTracker: { [string]: any }? = nil
@@ -227,8 +230,8 @@ end
 
 -- Build/clone a clean, zero-script 3D showcase model of each enemy for the Bestiary ViewportFrame
 local function buildPreviewModel(enemyId: string): (Model, number, number)
-	-- 1. Thief & Brute: ALWAYS clone real in-game R6 model (Workspace.Enemies or BestiaryPreviews) — ZERO manual blocky dummies!
-	if enemyId == "Thief" or enemyId == "ArmoredThief" then
+	-- 1. Thief, Brute & Bandit King: ALWAYS clone real in-game R6 model (Workspace.Enemies or BestiaryPreviews)!
+	if enemyId == "Thief" or enemyId == "ArmoredThief" or enemyId == "BanditKing" then
 		local liveClone = tryCloneLiveEnemy(enemyId)
 		if liveClone then
 			return sanitizeClonedPreview(liveClone, true)
@@ -418,11 +421,12 @@ function PilgrammedBookController.Start(onCloseOthers: (() -> ())?)
 
 	type TabDef = { id: BookTabId, label: string, color: Color3, width: number }
 	local tabDefs: { TabDef } = {
-		{ id = "Quests", label = "Quests", color = COLORS.TabQuest, width = 122 },
-		{ id = "Bestiary", label = "Bestiary", color = COLORS.TabBestiary, width = 132 },
-		{ id = "Achievements", label = "Achievements", color = COLORS.TabAchieve, width = 148 },
-		{ id = "Guild", label = "Guild", color = COLORS.TabGuild, width = 122 },
-		{ id = "Status", label = "Status", color = COLORS.TabStatus, width = 126 },
+		{ id = "Quests", label = "Quests", color = COLORS.TabQuest, width = 104 },
+		{ id = "Bestiary", label = "Bestiary", color = COLORS.TabBestiary, width = 112 },
+		{ id = "Soul", label = "Soul", color = COLORS.TabSoul, width = 92 },
+		{ id = "Achievements", label = "Achievements", color = COLORS.TabAchieve, width = 132 },
+		{ id = "Guild", label = "Guild", color = COLORS.TabGuild, width = 96 },
+		{ id = "Status", label = "Status", color = COLORS.TabStatus, width = 104 },
 	}
 
 	local tabButtons: { [BookTabId]: { btn: TextButton, baseColor: Color3 } } = {}
@@ -734,6 +738,385 @@ function PilgrammedBookController.Start(onCloseOthers: (() -> ())?)
 	local achieveScroll = makePageScroll(pages.Achievements, "AchievementsScroll")
 	local guildScroll = makePageScroll(pages.Guild, "GuildScroll")
 	local statusScroll = makePageScroll(pages.Status, "StatusScroll")
+
+	-- ---------------------------------------------------------------- SOUL PAGE (4-Slot Boss Souls & Heart Icons!)
+	local soulPage = pages.Soul
+
+	-- Crisp procedural ink-outlined Heart emblem builder (zero external font/asset issues, razor-sharp at any scale!)
+	local function createHeartEmblem(parent: Instance, sizePx: number, fillCol: Color3, locked: boolean, zBase: number): Frame
+		local root = Instance.new("Frame")
+		root.Name = "SoulHeartEmblem"
+		root.Size = UDim2.fromOffset(sizePx, sizePx)
+		root.BackgroundTransparency = 1
+		root.ZIndex = zBase
+		root.Parent = parent
+
+		local function addLayer(scaleOffset: number, col: Color3, z: number)
+			local lobeSz = math.floor(sizePx * 0.44 + scaleOffset)
+			local diaSz = math.floor(sizePx * 0.44 + scaleOffset)
+			local lobeY = math.floor(sizePx * 0.16 - scaleOffset * 0.5)
+			local leftX = math.floor(sizePx * 0.12 - scaleOffset * 0.5)
+			local rightX = math.floor(sizePx * 0.44 - scaleOffset * 0.5)
+
+			local lLobe = Instance.new("Frame")
+			lLobe.Position = UDim2.fromOffset(leftX, lobeY)
+			lLobe.Size = UDim2.fromOffset(lobeSz, lobeSz)
+			lLobe.BackgroundColor3 = col
+			lLobe.BorderSizePixel = 0
+			lLobe.ZIndex = z
+			lLobe.Parent = root
+			local lc = Instance.new("UICorner")
+			lc.CornerRadius = UDim.new(1, 0)
+			lc.Parent = lLobe
+
+			local rLobe = Instance.new("Frame")
+			rLobe.Position = UDim2.fromOffset(rightX, lobeY)
+			rLobe.Size = UDim2.fromOffset(lobeSz, lobeSz)
+			rLobe.BackgroundColor3 = col
+			rLobe.BorderSizePixel = 0
+			rLobe.ZIndex = z
+			rLobe.Parent = root
+			local rc = Instance.new("UICorner")
+			rc.CornerRadius = UDim.new(1, 0)
+			rc.Parent = rLobe
+
+			local dia = Instance.new("Frame")
+			dia.AnchorPoint = Vector2.new(0.5, 0.5)
+			dia.Position = UDim2.fromOffset(math.floor(sizePx * 0.50), math.floor(sizePx * 0.54))
+			dia.Size = UDim2.fromOffset(diaSz, diaSz)
+			dia.Rotation = 45
+			dia.BackgroundColor3 = col
+			dia.BorderSizePixel = 0
+			dia.ZIndex = z
+			dia.Parent = root
+		end
+
+		-- Thick black ink outline halo
+		local outlinePx = math.max(4, math.floor(sizePx * 0.10))
+		addLayer(outlinePx, COLORS.InkBlack, zBase)
+		-- Crisp white hand-drawn inner ink rim
+		addLayer(math.max(2, math.floor(outlinePx * 0.5)), if locked then Color3.fromRGB(134, 136, 152) else COLORS.InkWhite, zBase + 1)
+		-- Core heart fill
+		addLayer(0, if locked then Color3.fromRGB(40, 42, 52) else fillCol, zBase + 2)
+
+		if locked then
+			-- Crisp geometric padlock overlay centered inside locked heart
+			local padW = math.max(12, math.floor(sizePx * 0.34))
+			local padH = math.max(10, math.floor(sizePx * 0.27))
+			local shackle = Instance.new("Frame")
+			shackle.AnchorPoint = Vector2.new(0.5, 1)
+			shackle.Position = UDim2.fromOffset(math.floor(sizePx * 0.5), math.floor(sizePx * 0.48))
+			shackle.Size = UDim2.fromOffset(math.floor(padW * 0.68), math.floor(padH * 0.72))
+			shackle.BackgroundTransparency = 1
+			shackle.ZIndex = zBase + 3
+			shackle.Parent = root
+			local shC = Instance.new("UICorner")
+			shC.CornerRadius = UDim.new(1, 0)
+			shC.Parent = shackle
+			local shS = Instance.new("UIStroke")
+			shS.Color = COLORS.InkWhite
+			shS.Thickness = math.max(1.8, sizePx * 0.045)
+			shS.Parent = shackle
+
+			local body = Instance.new("Frame")
+			body.AnchorPoint = Vector2.new(0.5, 0)
+			body.Position = UDim2.fromOffset(math.floor(sizePx * 0.5), math.floor(sizePx * 0.45))
+			body.Size = UDim2.fromOffset(padW, padH)
+			body.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+			body.BorderSizePixel = 0
+			body.ZIndex = zBase + 4
+			body.Parent = root
+			local bC = Instance.new("UICorner")
+			bC.CornerRadius = UDim.new(0, 3)
+			bC.Parent = body
+			local bS = Instance.new("UIStroke")
+			bS.Color = COLORS.InkWhite
+			bS.Thickness = math.max(1.5, sizePx * 0.04)
+			bS.Parent = body
+
+			local keyDot = Instance.new("Frame")
+			keyDot.AnchorPoint = Vector2.new(0.5, 0.5)
+			keyDot.Position = UDim2.fromScale(0.5, 0.48)
+			keyDot.Size = UDim2.fromOffset(math.max(3, math.floor(padW * 0.24)), math.max(4, math.floor(padH * 0.42)))
+			keyDot.BackgroundColor3 = COLORS.InkWhite
+			keyDot.BorderSizePixel = 0
+			keyDot.ZIndex = zBase + 5
+			keyDot.Parent = body
+			local kC = Instance.new("UICorner")
+			kC.CornerRadius = UDim.new(1, 0)
+			kC.Parent = keyDot
+		else
+			-- Subtle upper-left specular ink gloss dot on unlocked hearts
+			local gloss = Instance.new("Frame")
+			gloss.Position = UDim2.fromOffset(math.floor(sizePx * 0.22), math.floor(sizePx * 0.26))
+			gloss.Size = UDim2.fromOffset(math.max(4, math.floor(sizePx * 0.14)), math.max(4, math.floor(sizePx * 0.14)))
+			gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+			gloss.BackgroundTransparency = 0.28
+			gloss.BorderSizePixel = 0
+			gloss.ZIndex = zBase + 3
+			gloss.Parent = root
+			local gC = Instance.new("UICorner")
+			gC.CornerRadius = UDim.new(1, 0)
+			gC.Parent = gloss
+		end
+
+		return root
+	end
+
+	-- Top 4 Active Boss Soul Slots Strip
+	local soulTopStrip = Instance.new("Frame")
+	soulTopStrip.Name = "SoulActiveStrip"
+	soulTopStrip.Position = UDim2.fromOffset(2, 0)
+	soulTopStrip.Size = UDim2.new(1, -4, 0, 82)
+	soulTopStrip.BackgroundTransparency = 1
+	soulTopStrip.ZIndex = 7
+	soulTopStrip.Parent = soulPage
+
+	local soulActiveTitle = Instance.new("TextLabel")
+	soulActiveTitle.Name = "ActiveSoulsHeader"
+	soulActiveTitle.Position = UDim2.fromOffset(4, 0)
+	soulActiveTitle.Size = UDim2.new(0.48, 0, 0, 22)
+	soulActiveTitle.BackgroundTransparency = 1
+	soulActiveTitle.FontFace = FONT_BOLD
+	soulActiveTitle.TextSize = 18
+	soulActiveTitle.TextXAlignment = Enum.TextXAlignment.Left
+	soulActiveTitle.TextColor3 = COLORS.InkGold
+	soulActiveTitle.Text = "Active Boss Souls (0 / 4)"
+	soulActiveTitle.ZIndex = 8
+	soulActiveTitle.Parent = soulTopStrip
+	InkTheme.AddInkTextStroke(soulActiveTitle, 1.6)
+
+	local soulCombatBadge = Instance.new("TextLabel")
+	soulCombatBadge.Name = "SoulCombatBadge"
+	soulCombatBadge.AnchorPoint = Vector2.new(1, 0)
+	soulCombatBadge.Position = UDim2.new(1, -4, 0, 2)
+	soulCombatBadge.Size = UDim2.new(0.50, 0, 0, 20)
+	soulCombatBadge.BackgroundTransparency = 1
+	soulCombatBadge.FontFace = FONT_ITALIC
+	soulCombatBadge.TextSize = 14
+	soulCombatBadge.TextXAlignment = Enum.TextXAlignment.Right
+	soulCombatBadge.TextColor3 = Color3.fromRGB(168, 232, 186)
+	soulCombatBadge.Text = "Out of Combat — Click a Soul to Equip or Unequip"
+	soulCombatBadge.ZIndex = 8
+	soulCombatBadge.Parent = soulTopStrip
+	InkTheme.AddInkTextStroke(soulCombatBadge, 1.3)
+
+	local soulSlotsRow = Instance.new("Frame")
+	soulSlotsRow.Name = "SoulSlotsRow"
+	soulSlotsRow.Position = UDim2.fromOffset(2, 25)
+	soulSlotsRow.Size = UDim2.new(1, -4, 0, 52)
+	soulSlotsRow.BackgroundTransparency = 1
+	soulSlotsRow.ZIndex = 7
+	soulSlotsRow.Parent = soulTopStrip
+
+	local soulSlotsLayout = Instance.new("UIListLayout")
+	soulSlotsLayout.FillDirection = Enum.FillDirection.Horizontal
+	soulSlotsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	soulSlotsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	soulSlotsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	soulSlotsLayout.Padding = UDim.new(0, 10)
+	soulSlotsLayout.Parent = soulSlotsRow
+
+	InkTheme.CreateSketchDivider(soulPage, UDim2.fromOffset(0, 84), UDim2.new(1, -2, 0, 9), 7)
+
+	-- Left Column: Boss Soul Heart Collection Grid
+	local soulLeftCol = Instance.new("Frame")
+	soulLeftCol.Name = "SoulLeftCol"
+	soulLeftCol.Position = UDim2.fromOffset(0, 96)
+	soulLeftCol.Size = UDim2.new(0, 252, 1, -98)
+	soulLeftCol.BackgroundTransparency = 1
+	soulLeftCol.ZIndex = 7
+	soulLeftCol.Parent = soulPage
+
+	local soulCollectionLbl = Instance.new("TextLabel")
+	soulCollectionLbl.Position = UDim2.fromOffset(4, 0)
+	soulCollectionLbl.Size = UDim2.new(1, -8, 0, 22)
+	soulCollectionLbl.BackgroundTransparency = 1
+	soulCollectionLbl.FontFace = FONT_BOLD
+	soulCollectionLbl.TextSize = 16
+	soulCollectionLbl.TextXAlignment = Enum.TextXAlignment.Left
+	soulCollectionLbl.TextColor3 = COLORS.InkWhite
+	soulCollectionLbl.Text = "Boss Soul Hearts (0 / 6)"
+	soulCollectionLbl.ZIndex = 8
+	soulCollectionLbl.Parent = soulLeftCol
+	InkTheme.AddInkTextStroke(soulCollectionLbl, 1.5)
+
+	local soulGridScroll = Instance.new("ScrollingFrame")
+	soulGridScroll.Name = "SoulHeartGrid"
+	soulGridScroll.Position = UDim2.fromOffset(0, 26)
+	soulGridScroll.Size = UDim2.new(1, 0, 1, -28)
+	soulGridScroll.BackgroundTransparency = 1
+	soulGridScroll.BorderSizePixel = 0
+	soulGridScroll.ScrollBarThickness = 5
+	soulGridScroll.ScrollBarImageColor3 = COLORS.InkWhite
+	soulGridScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	soulGridScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	soulGridScroll.ZIndex = 7
+	soulGridScroll.Parent = soulLeftCol
+
+	local soulGridPad = Instance.new("UIPadding")
+	soulGridPad.PaddingTop = UDim.new(0, 4)
+	soulGridPad.PaddingBottom = UDim.new(0, 6)
+	soulGridPad.PaddingLeft = UDim.new(0, 3)
+	soulGridPad.PaddingRight = UDim.new(0, 6)
+	soulGridPad.Parent = soulGridScroll
+
+	local soulGridLayout = Instance.new("UIGridLayout")
+	soulGridLayout.CellSize = UDim2.fromOffset(74, 82)
+	soulGridLayout.CellPadding = UDim2.fromOffset(8, 8)
+	soulGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	soulGridLayout.Parent = soulGridScroll
+
+	local soulVDivider = Instance.new("Frame")
+	soulVDivider.Name = "SoulVerticalDivider"
+	soulVDivider.Position = UDim2.fromOffset(258, 98)
+	soulVDivider.Size = UDim2.new(0, 2, 1, -104)
+	soulVDivider.BackgroundColor3 = COLORS.InkWhite
+	soulVDivider.BackgroundTransparency = 0.14
+	soulVDivider.BorderSizePixel = 0
+	soulVDivider.ZIndex = 7
+	soulVDivider.Parent = soulPage
+
+	-- Right Pane: Selected Soul Detail & Equip/Unequip Action
+	local soulRightPane = Instance.new("Frame")
+	soulRightPane.Name = "SoulRightPane"
+	soulRightPane.Position = UDim2.fromOffset(270, 96)
+	soulRightPane.Size = UDim2.new(1, -274, 1, -98)
+	soulRightPane.BackgroundTransparency = 1
+	soulRightPane.ZIndex = 7
+	soulRightPane.Parent = soulPage
+
+	local soulDetailIconHost = Instance.new("Frame")
+	soulDetailIconHost.Name = "SoulDetailIconHost"
+	soulDetailIconHost.Position = UDim2.fromOffset(6, 4)
+	soulDetailIconHost.Size = UDim2.fromOffset(74, 74)
+	soulDetailIconHost.BackgroundTransparency = 1
+	soulDetailIconHost.ZIndex = 8
+	soulDetailIconHost.Parent = soulRightPane
+
+	local soulDetailName = Instance.new("TextLabel")
+	soulDetailName.Position = UDim2.fromOffset(90, 6)
+	soulDetailName.Size = UDim2.new(1, -96, 0, 30)
+	soulDetailName.BackgroundTransparency = 1
+	soulDetailName.FontFace = FONT_BOLD
+	soulDetailName.TextSize = 25
+	soulDetailName.TextXAlignment = Enum.TextXAlignment.Left
+	soulDetailName.TextColor3 = COLORS.InkGold
+	soulDetailName.Text = "Heavyweight"
+	soulDetailName.ZIndex = 8
+	soulDetailName.Parent = soulRightPane
+	InkTheme.AddInkTextStroke(soulDetailName, 2.0)
+
+	local soulDetailSource = Instance.new("TextLabel")
+	soulDetailSource.Position = UDim2.fromOffset(90, 38)
+	soulDetailSource.Size = UDim2.new(1, -96, 0, 22)
+	soulDetailSource.BackgroundTransparency = 1
+	soulDetailSource.FontFace = FONT_SERIF
+	soulDetailSource.TextSize = 15
+	soulDetailSource.TextXAlignment = Enum.TextXAlignment.Left
+	soulDetailSource.TextColor3 = COLORS.InkMuted
+	soulDetailSource.Text = "Dropped by: The Bandit King"
+	soulDetailSource.ZIndex = 8
+	soulDetailSource.Parent = soulRightPane
+	InkTheme.AddInkTextStroke(soulDetailSource, 1.3)
+
+	local soulDetailStatus = Instance.new("TextLabel")
+	soulDetailStatus.Position = UDim2.fromOffset(90, 58)
+	soulDetailStatus.Size = UDim2.new(1, -96, 0, 20)
+	soulDetailStatus.BackgroundTransparency = 1
+	soulDetailStatus.FontFace = FONT_BOLD
+	soulDetailStatus.TextSize = 14
+	soulDetailStatus.TextXAlignment = Enum.TextXAlignment.Left
+	soulDetailStatus.TextColor3 = Color3.fromRGB(168, 232, 186)
+	soulDetailStatus.Text = "Locked"
+	soulDetailStatus.ZIndex = 8
+	soulDetailStatus.Parent = soulRightPane
+	InkTheme.AddInkTextStroke(soulDetailStatus, 1.3)
+
+	InkTheme.CreateSketchDivider(soulRightPane, UDim2.fromOffset(0, 82), UDim2.new(1, -4, 0, 8), 7)
+
+	local soulBuffHeader = Instance.new("TextLabel")
+	soulBuffHeader.Position = UDim2.fromOffset(6, 94)
+	soulBuffHeader.Size = UDim2.new(1, -12, 0, 20)
+	soulBuffHeader.BackgroundTransparency = 1
+	soulBuffHeader.FontFace = FONT_BOLD
+	soulBuffHeader.TextSize = 15
+	soulBuffHeader.TextXAlignment = Enum.TextXAlignment.Left
+	soulBuffHeader.TextColor3 = Color3.fromRGB(142, 236, 162)
+	soulBuffHeader.Text = "Strengths"
+	soulBuffHeader.ZIndex = 8
+	soulBuffHeader.Parent = soulRightPane
+	InkTheme.AddInkTextStroke(soulBuffHeader, 1.4)
+
+	local soulBuffTxt = Instance.new("TextLabel")
+	soulBuffTxt.Position = UDim2.fromOffset(6, 114)
+	soulBuffTxt.Size = UDim2.new(1, -12, 0, 38)
+	soulBuffTxt.BackgroundTransparency = 1
+	soulBuffTxt.FontFace = FONT_SERIF
+	soulBuffTxt.TextSize = 15
+	soulBuffTxt.TextWrapped = true
+	soulBuffTxt.TextXAlignment = Enum.TextXAlignment.Left
+	soulBuffTxt.TextYAlignment = Enum.TextYAlignment.Top
+	soulBuffTxt.TextColor3 = COLORS.InkWhite
+	soulBuffTxt.Text = ""
+	soulBuffTxt.ZIndex = 8
+	soulBuffTxt.Parent = soulRightPane
+	InkTheme.AddInkTextStroke(soulBuffTxt, 1.3)
+
+	local soulTradeHeader = Instance.new("TextLabel")
+	soulTradeHeader.Position = UDim2.fromOffset(6, 156)
+	soulTradeHeader.Size = UDim2.new(1, -12, 0, 20)
+	soulTradeHeader.BackgroundTransparency = 1
+	soulTradeHeader.FontFace = FONT_BOLD
+	soulTradeHeader.TextSize = 15
+	soulTradeHeader.TextXAlignment = Enum.TextXAlignment.Left
+	soulTradeHeader.TextColor3 = Color3.fromRGB(244, 154, 118)
+	soulTradeHeader.Text = "Trade-Off"
+	soulTradeHeader.ZIndex = 8
+	soulTradeHeader.Parent = soulRightPane
+	InkTheme.AddInkTextStroke(soulTradeHeader, 1.4)
+
+	local soulTradeTxt = Instance.new("TextLabel")
+	soulTradeTxt.Position = UDim2.fromOffset(6, 176)
+	soulTradeTxt.Size = UDim2.new(1, -12, 0, 38)
+	soulTradeTxt.BackgroundTransparency = 1
+	soulTradeTxt.FontFace = FONT_SERIF
+	soulTradeTxt.TextSize = 15
+	soulTradeTxt.TextWrapped = true
+	soulTradeTxt.TextXAlignment = Enum.TextXAlignment.Left
+	soulTradeTxt.TextYAlignment = Enum.TextYAlignment.Top
+	soulTradeTxt.TextColor3 = Color3.fromRGB(242, 220, 202)
+	soulTradeTxt.Text = ""
+	soulTradeTxt.ZIndex = 8
+	soulTradeTxt.Parent = soulRightPane
+	InkTheme.AddInkTextStroke(soulTradeTxt, 1.3)
+
+	local soulLoreTxt = Instance.new("TextLabel")
+	soulLoreTxt.Position = UDim2.fromOffset(6, 220)
+	soulLoreTxt.Size = UDim2.new(1, -12, 0, 56)
+	soulLoreTxt.BackgroundTransparency = 1
+	soulLoreTxt.FontFace = FONT_ITALIC
+	soulLoreTxt.TextSize = 14
+	soulLoreTxt.TextWrapped = true
+	soulLoreTxt.TextXAlignment = Enum.TextXAlignment.Left
+	soulLoreTxt.TextYAlignment = Enum.TextYAlignment.Top
+	soulLoreTxt.TextColor3 = COLORS.InkMuted
+	soulLoreTxt.Text = ""
+	soulLoreTxt.ZIndex = 8
+	soulLoreTxt.Parent = soulRightPane
+	InkTheme.AddInkTextStroke(soulLoreTxt, 1.2)
+
+	local soulActionBtn = InkTheme.CreateWobblyLabeledButton(
+		soulRightPane,
+		"SoulEquipToggleBtn",
+		UDim2.new(0, 240, 0, 38),
+		COLORS.BuyGreen,
+		"Equip Soul",
+		16,
+		10
+	)
+	soulActionBtn.AnchorPoint = Vector2.new(0, 1)
+	soulActionBtn.Position = UDim2.new(0, 6, 1, -6)
 
 	local function clearChildrenKeepLayout(container: Instance)
 		for _, ch in container:GetChildren() do
@@ -1479,6 +1862,291 @@ function PilgrammedBookController.Start(onCloseOthers: (() -> ())?)
 		gearTxt.Parent = gearCard
 	end
 
+	-- ================================================================ 4B. Boss Soul Tab Rendering (4 Active Slots)
+	local function getSoulState(): ({ [string]: boolean }, { string })
+		local raw = slotState.souls
+		local unlocked: { [string]: boolean } = {}
+		local equipped: { string } = {}
+		if typeof(raw) == "table" then
+			local t = raw :: { [string]: any }
+			if typeof(t.unlocked) == "table" then
+				for k, v in t.unlocked :: { [string]: any } do
+					if v == true then
+						unlocked[k] = true
+					end
+				end
+			end
+			if typeof(t.equipped) == "table" then
+				for _, sid in t.equipped :: { any } do
+					if typeof(sid) == "string" then
+						table.insert(equipped, sid)
+					end
+				end
+			end
+		end
+		return unlocked, equipped
+	end
+
+	local renderSoulTab: () -> ()
+	renderSoulTab = function()
+		local unlockedMap, equippedList = getSoulState()
+		local inCombat = LocalPlayer:GetAttribute("InCombat") == true
+
+		soulActiveTitle.Text = string.format("Active Boss Souls (%d / %d)", #equippedList, SoulCatalog.MaxActiveSlots)
+		if inCombat then
+			soulCombatBadge.Text = "IN COMBAT — Soul Slots Locked"
+			soulCombatBadge.TextColor3 = Color3.fromRGB(255, 118, 114)
+		else
+			soulCombatBadge.Text = "Out of Combat — Click a Soul to Equip or Unequip"
+			soulCombatBadge.TextColor3 = Color3.fromRGB(168, 232, 186)
+		end
+
+		-- 1. Render 4 Active Soul Slots across top strip
+		clearChildrenKeepLayout(soulSlotsRow)
+		for slotIdx = 1, SoulCatalog.MaxActiveSlots do
+			local eqId = equippedList[slotIdx]
+			local eqDef = if eqId then SoulCatalog.Get(eqId) else nil
+			local slotBtn = InkTheme.CreateStretchWobblySlotButton(
+				soulSlotsRow,
+				"ActiveSoulSlot_" .. tostring(slotIdx),
+				UDim2.fromOffset(178, 48),
+				if eqDef then Color3.fromRGB(34, 30, 38) else Color3.fromRGB(18, 19, 24),
+				if eqDef then eqDef.heartColor else Color3.fromRGB(122, 124, 138),
+				9,
+				if slotIdx % 2 == 1 then 0 else 2
+			)
+			slotBtn.LayoutOrder = slotIdx
+
+			if eqDef then
+				local h = createHeartEmblem(slotBtn, 34, eqDef.heartColor, false, 11)
+				h.AnchorPoint = Vector2.new(0, 0.5)
+				h.Position = UDim2.new(0, 10, 0.5, 0)
+
+				local nameL = Instance.new("TextLabel")
+				nameL.Position = UDim2.fromOffset(50, 6)
+				nameL.Size = UDim2.new(1, -58, 0, 20)
+				nameL.BackgroundTransparency = 1
+				nameL.FontFace = FONT_BOLD
+				nameL.TextSize = 15
+				nameL.TextXAlignment = Enum.TextXAlignment.Left
+				nameL.TextColor3 = eqDef.accentColor
+				nameL.Text = eqDef.displayName
+				nameL.ZIndex = 12
+				nameL.Parent = slotBtn
+				InkTheme.AddInkTextStroke(nameL, 1.4)
+
+				local subL = Instance.new("TextLabel")
+				subL.Position = UDim2.fromOffset(50, 25)
+				subL.Size = UDim2.new(1, -58, 0, 16)
+				subL.BackgroundTransparency = 1
+				subL.FontFace = FONT_ITALIC
+				subL.TextSize = 12
+				subL.TextXAlignment = Enum.TextXAlignment.Left
+				subL.TextColor3 = if inCombat then Color3.fromRGB(224, 136, 132) else COLORS.InkMuted
+				subL.Text = if inCombat then "Locked in combat" else "Click to unequip"
+				subL.ZIndex = 12
+				subL.Parent = slotBtn
+
+				local sid = eqDef.id
+				slotBtn.Activated:Connect(function()
+					selectedSoulId = sid
+					if not inCombat then
+						SfxController.PlayUI("Click")
+						soulAction:FireServer("Unequip", sid)
+					else
+						renderSoulTab()
+					end
+				end)
+			else
+				local h = createHeartEmblem(slotBtn, 30, Color3.fromRGB(48, 50, 60), true, 11)
+				h.AnchorPoint = Vector2.new(0, 0.5)
+				h.Position = UDim2.new(0, 10, 0.5, 0)
+
+				local emptyL = Instance.new("TextLabel")
+				emptyL.Position = UDim2.fromOffset(48, 0)
+				emptyL.Size = UDim2.new(1, -54, 1, 0)
+				emptyL.BackgroundTransparency = 1
+				emptyL.FontFace = FONT_ITALIC
+				emptyL.TextSize = 14
+				emptyL.TextXAlignment = Enum.TextXAlignment.Left
+				emptyL.TextColor3 = Color3.fromRGB(132, 134, 148)
+				emptyL.Text = string.format("Slot %d  (Empty)", slotIdx)
+				emptyL.ZIndex = 12
+				emptyL.Parent = slotBtn
+			end
+		end
+
+		-- 2. Render Boss Soul Heart Collection Grid (left column)
+		clearChildrenKeepLayout(soulGridScroll)
+		local unlockedCount = 0
+		for idx, sid in SoulCatalog.OrderedIds do
+			local def = SoulCatalog.Get(sid)
+			if not def then
+				continue
+			end
+			local isUnlocked = unlockedMap[sid] == true
+			local isEquipped = table.find(equippedList, sid) ~= nil
+			local isSelected = (sid == selectedSoulId)
+			if isUnlocked then
+				unlockedCount += 1
+			end
+
+			local tileFill = if isSelected
+				then Color3.fromRGB(44, 42, 54)
+				elseif isUnlocked then Color3.fromRGB(24, 24, 30)
+				else Color3.fromRGB(16, 17, 22)
+			local tileBorder = if isSelected
+				then COLORS.InkGold
+				elseif isEquipped then def.heartColor
+				elseif isUnlocked then COLORS.InkWhite
+				else Color3.fromRGB(116, 118, 132)
+
+			local tile = InkTheme.CreateStretchWobblySlotButton(
+				soulGridScroll,
+				"SoulTile_" .. sid,
+				UDim2.fromOffset(74, 82),
+				tileFill,
+				tileBorder,
+				8,
+				(idx - 1) % 4
+			)
+			tile.LayoutOrder = idx
+
+			local heart = createHeartEmblem(tile, 44, def.heartColor, not isUnlocked, 11)
+			heart.AnchorPoint = Vector2.new(0.5, 0)
+			heart.Position = UDim2.new(0.5, 0, 0, 8)
+
+			local lbl = Instance.new("TextLabel")
+			lbl.AnchorPoint = Vector2.new(0.5, 1)
+			lbl.Position = UDim2.new(0.5, 0, 1, -5)
+			lbl.Size = UDim2.new(1, -8, 0, 22)
+			lbl.BackgroundTransparency = 1
+			lbl.FontFace = FONT_BOLD
+			lbl.TextSize = 12
+			lbl.TextScaled = true
+			lbl.TextColor3 = if isUnlocked then def.accentColor else Color3.fromRGB(142, 144, 158)
+			lbl.Text = if isUnlocked then def.displayName else "???"
+			lbl.ZIndex = 12
+			lbl.Parent = tile
+			InkTheme.AddInkTextStroke(lbl, 1.3)
+			local tc = Instance.new("UITextSizeConstraint")
+			tc.MaxTextSize = 13
+			tc.MinTextSize = 9
+			tc.Parent = lbl
+
+			if isEquipped then
+				local dot = Instance.new("Frame")
+				dot.AnchorPoint = Vector2.new(1, 0)
+				dot.Position = UDim2.new(1, -6, 0, 6)
+				dot.Size = UDim2.fromOffset(10, 10)
+				dot.BackgroundColor3 = COLORS.InkGold
+				dot.BorderSizePixel = 0
+				dot.ZIndex = 15
+				dot.Parent = tile
+				local dc = Instance.new("UICorner")
+				dc.CornerRadius = UDim.new(1, 0)
+				dc.Parent = dot
+				local ds = Instance.new("UIStroke")
+				ds.Color = COLORS.InkBlack
+				ds.Thickness = 1.5
+				ds.Parent = dot
+			end
+
+			tile.Activated:Connect(function()
+				selectedSoulId = sid
+				SfxController.PlayUI("Click")
+				renderSoulTab()
+			end)
+		end
+		soulCollectionLbl.Text = string.format("Boss Soul Hearts (%d / %d)", unlockedCount, #SoulCatalog.OrderedIds)
+
+		-- 3. Render Selected Soul Details (right pane)
+		local def = SoulCatalog.Get(selectedSoulId) or SoulCatalog.Defs.Heavyweight
+		if not def then
+			return
+		end
+		local isUnlocked = unlockedMap[def.id] == true
+		local isEquipped = table.find(equippedList, def.id) ~= nil
+
+		for _, ch in soulDetailIconHost:GetChildren() do
+			ch:Destroy()
+		end
+		local bigHeart = createHeartEmblem(soulDetailIconHost, 70, def.heartColor, not isUnlocked, 10)
+		bigHeart.AnchorPoint = Vector2.new(0.5, 0.5)
+		bigHeart.Position = UDim2.fromScale(0.5, 0.5)
+
+		if isUnlocked then
+			soulDetailName.Text = def.displayName
+			soulDetailName.TextColor3 = def.accentColor
+			soulDetailSource.Text = "Boss Source: " .. def.sourceBoss
+			soulDetailStatus.Text = if isEquipped then "Equipped in Active Slot" else "Unlocked — Ready to Equip"
+			soulDetailStatus.TextColor3 = if isEquipped then COLORS.InkGold else Color3.fromRGB(142, 236, 162)
+			soulBuffTxt.Text = def.buffSummary
+			soulTradeTxt.Text = def.tradeoffSummary
+			soulLoreTxt.Text = '"' .. def.lore .. '"'
+		else
+			soulDetailName.Text = if def.implemented then "Locked Boss Soul" else "Uncharted Soul"
+			soulDetailName.TextColor3 = Color3.fromRGB(168, 170, 184)
+			soulDetailSource.Text = "Boss Source: " .. def.sourceBoss
+			soulDetailStatus.Text = "Locked — Defeat this Boss to unlock its Heart"
+			soulDetailStatus.TextColor3 = Color3.fromRGB(224, 152, 138)
+			soulBuffTxt.Text = "???"
+			soulTradeTxt.Text = "???"
+			soulLoreTxt.Text = '"' .. def.lore .. '"'
+		end
+
+		local btnLbl = soulActionBtn:FindFirstChild("Label")
+		local setBtnText = function(txt: string)
+			if btnLbl and btnLbl:IsA("TextLabel") then
+				btnLbl.Text = txt
+			end
+		end
+
+		if not isUnlocked then
+			InkTheme.SetButtonFill(soulActionBtn, Color3.fromRGB(48, 50, 60))
+			InkTheme.SetButtonBorder(soulActionBtn, Color3.fromRGB(136, 138, 152))
+			setBtnText("Locked Soul")
+		elseif inCombat then
+			InkTheme.SetButtonFill(soulActionBtn, Color3.fromRGB(84, 38, 42))
+			InkTheme.SetButtonBorder(soulActionBtn, Color3.fromRGB(224, 118, 118))
+			setBtnText("Locked While In Combat")
+		elseif isEquipped then
+			InkTheme.SetButtonFill(soulActionBtn, COLORS.DangerRed)
+			InkTheme.SetButtonBorder(soulActionBtn, COLORS.InkWhite)
+			setBtnText("Unequip Soul")
+		elseif #equippedList >= SoulCatalog.MaxActiveSlots then
+			InkTheme.SetButtonFill(soulActionBtn, Color3.fromRGB(98, 72, 36))
+			InkTheme.SetButtonBorder(soulActionBtn, COLORS.InkGold)
+			setBtnText("All 4 Slots Full")
+		else
+			InkTheme.SetButtonFill(soulActionBtn, COLORS.BuyGreen)
+			InkTheme.SetButtonBorder(soulActionBtn, COLORS.InkWhite)
+			setBtnText(string.format("Equip Soul (%d/%d)", #equippedList, SoulCatalog.MaxActiveSlots))
+		end
+	end
+
+	soulActionBtn.Activated:Connect(function()
+		local unlockedMap, equippedList = getSoulState()
+		if LocalPlayer:GetAttribute("InCombat") == true then
+			return
+		end
+		if unlockedMap[selectedSoulId] ~= true then
+			return
+		end
+		SfxController.PlayUI("Click")
+		if table.find(equippedList, selectedSoulId) then
+			soulAction:FireServer("Unequip", selectedSoulId)
+		elseif #equippedList < SoulCatalog.MaxActiveSlots then
+			soulAction:FireServer("Equip", selectedSoulId)
+		end
+	end)
+
+	LocalPlayer:GetAttributeChangedSignal("InCombat"):Connect(function()
+		if isOpen and activeTab == "Soul" then
+			renderSoulTab()
+		end
+	end)
+
 	-- ================================================================ 8. Tab Switching & Wiring
 	local function renderActiveTab()
 		for id, pg in pages do
@@ -1501,6 +2169,8 @@ function PilgrammedBookController.Start(onCloseOthers: (() -> ())?)
 		if activeTab == "Bestiary" then
 			renderBestiaryGrid()
 			renderBestiaryDetails()
+		elseif activeTab == "Soul" then
+			renderSoulTab()
 		elseif activeTab == "Quests" then
 			renderQuestsTab()
 		elseif activeTab == "Achievements" then

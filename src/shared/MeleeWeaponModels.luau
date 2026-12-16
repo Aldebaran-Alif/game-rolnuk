@@ -315,8 +315,76 @@ local function buildHandwraps(container: Instance, baseCFrame: CFrame?): BuiltMe
 	return { handle = handle, blade = blade, trail = trail }
 end
 
+local function buildOldGreatsword(container: Instance, baseCFrame: CFrame?): BuiltMeleeModel
+	local gripCol = Color3.fromRGB(58, 38, 28)
+	local wrapCol = Color3.fromRGB(122, 84, 56)
+	local ironDark = Color3.fromRGB(64, 62, 66)
+	local steelWorn = Color3.fromRGB(124, 126, 134)
+	local steelEdge = Color3.fromRGB(178, 180, 188)
+	local rustPatch = Color3.fromRGB(124, 72, 46)
+
+	local handle = makePart("Handle", Vector3.new(0.28, 0.28, 1.48), gripCol, Enum.Material.Leather)
+	if baseCFrame then
+		handle.CFrame = baseCFrame
+	end
+	handle.Parent = container
+
+	local wrap = makePart("GSWrap", Vector3.new(0.31, 0.31, 0.56), wrapCol, Enum.Material.Fabric)
+	wrap.Parent = container
+	weldTo(handle, wrap, CFrame.new(0, 0, -0.10))
+
+	local pommel = makePart("GSPommel", Vector3.new(0.46, 0.46, 0.36), ironDark, Enum.Material.CorrodedMetal)
+	pommel.Parent = container
+	weldTo(handle, pommel, CFrame.new(0, 0, 0.82))
+
+	local guard = makePart("GSGuard", Vector3.new(1.88, 0.40, 0.36), ironDark, Enum.Material.CorrodedMetal)
+	guard.Parent = container
+	weldTo(handle, guard, CFrame.new(0, 0, -0.82))
+
+	local guardBolt = makePart("GSGuardBolt", Vector3.new(0.56, 0.46, 0.42), rustPatch, Enum.Material.CorrodedMetal)
+	guardBolt.Parent = container
+	weldTo(guard, guardBolt, CFrame.identity)
+
+	-- Massive weathered Heavy Greatsword blade (~4.8 studs past crossguard)
+	local blade = makePart("SwordBlade", Vector3.new(0.22, 0.88, 4.48), steelWorn, Enum.Material.CorrodedMetal)
+	blade.Parent = container
+	weldTo(handle, blade, CFrame.new(0, 0, -3.18))
+
+	local fuller = makePart("GSFuller", Vector3.new(0.26, 0.28, 3.86), ironDark, Enum.Material.CorrodedMetal)
+	fuller.Parent = container
+	weldTo(blade, fuller, CFrame.new(0, 0, 0.20))
+
+	local rustBand = makePart("GSRust", Vector3.new(0.24, 0.82, 1.05), rustPatch, Enum.Material.CorrodedMetal)
+	rustBand.Parent = container
+	weldTo(blade, rustBand, CFrame.new(0, 0.02, 0.96))
+
+	local edge = makePart("GSEdge", Vector3.new(0.14, 0.96, 4.30), steelEdge, Enum.Material.Metal)
+	edge.Parent = container
+	weldTo(blade, edge, CFrame.new(0, 0, -0.02))
+
+	local tipA = makePart("GSTipA", Vector3.new(0.18, 0.56, 0.72), steelWorn, Enum.Material.CorrodedMetal)
+	tipA.Parent = container
+	weldTo(blade, tipA, CFrame.new(0, 0, -2.52))
+
+	local tipB = makePart("GSTipB", Vector3.new(0.14, 0.28, 0.42), steelEdge, Enum.Material.Metal)
+	tipB.Parent = container
+	weldTo(blade, tipB, CFrame.new(0, 0, -2.98))
+
+	local trail = attachTrail(
+		blade,
+		2.08,
+		-3.15,
+		Color3.fromRGB(255, 228, 178),
+		Color3.fromRGB(184, 126, 74),
+		0.22
+	)
+	return { handle = handle, blade = blade, trail = trail }
+end
+
 function MeleeWeaponModels.BuildInto(weaponId: string, container: Instance, baseCFrame: CFrame?): BuiltMeleeModel
-	if weaponId == "WoodenDagger" then
+	if weaponId == "OldGreatsword" then
+		return buildOldGreatsword(container, baseCFrame)
+	elseif weaponId == "WoodenDagger" then
 		return buildWoodenDagger(container, baseCFrame)
 	elseif weaponId == "CopperSword" then
 		return buildCopperSword(container, baseCFrame)

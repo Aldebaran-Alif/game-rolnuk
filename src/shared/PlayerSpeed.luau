@@ -42,6 +42,21 @@ function PlayerSpeed.Compute(
 	adminMult = math.clamp(adminMult, 1, 5)
 	local base = math.max(8, (MovementConfig.WalkSpeed + bonusWalk) * adminMult)
 
+	-- Heavyweight Boss Soul trade-off: heavier movement ONLY while holding a weapon or in-combat!
+	local heavyActive = (player ~= nil and player:GetAttribute("SoulHeavyweightActive") == true)
+		or (character ~= nil and character:GetAttribute("SoulHeavyweightActive") == true)
+	if heavyActive then
+		local armed = (character ~= nil and ((character:GetAttribute("EquippedWeaponId") :: string?) or "") ~= "")
+		local inCombat = (player ~= nil and player:GetAttribute("InCombat") == true)
+			or (character ~= nil and character:GetAttribute("InCombat") == true)
+		if armed or inCombat then
+			local mult = getNumberAttr(character, player, "SoulHeavyWalkMult")
+			if mult > 0.1 and mult < 1.0 then
+				base = math.max(8, base * mult)
+			end
+		end
+	end
+
 	-- Determine active combat / movement state cleanly
 	local blocking: boolean
 	if overrides and overrides.blocking ~= nil then

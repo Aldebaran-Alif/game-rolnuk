@@ -42,6 +42,7 @@ PilgrammedInkTheme.COLORS = table.freeze({
 	DangerRed = Color3.fromRGB(154, 52, 58),
 	TabQuest = Color3.fromRGB(108, 112, 66),
 	TabBestiary = Color3.fromRGB(114, 68, 76),
+	TabSoul = Color3.fromRGB(148, 64, 88),
 	TabAchieve = Color3.fromRGB(74, 116, 78),
 	TabGuild = Color3.fromRGB(102, 68, 118),
 	TabStatus = Color3.fromRGB(72, 74, 120),

@@ -85,7 +85,8 @@ function DamageService.ApplyDamage(
 	isHeavy: boolean?,
 	critKind: string?,
 	allowHitstun: boolean?,
-	unparryable: boolean?
+	unparryable: boolean?,
+	blockable: boolean?
 ): DamageOutcome
 	-- Validate finite positive damage
 	if typeof(amount) ~= "number" or amount ~= amount or amount <= 0 or amount >= math.huge then
@@ -105,10 +106,16 @@ function DamageService.ApplyDamage(
 	end
 	local heavy = (isHeavy == true)
 	local isUnparryable = (unparryable == true)
+	local isBlockable = (blockable == true)
 	local canHitstun = (allowHitstun ~= false)
 	local now = workspace:GetServerTimeNow()
 	local kbDir = computeFlatKnockbackDir(root, sourceModel, knockbackDir)
 	local kbPower = if knockbackPower and knockbackPower > 0 then knockbackPower else 0
+	if targetPlayer and kbPower > 0 then
+		-- Heavyweight Soul & knockback resistance cleanly dampens incoming knockback on players!
+		local kbRes = math.clamp(getNumberAttr(targetModel, targetPlayer, "SoulKnockbackResist"), 0, 0.90)
+		kbPower *= (1 - kbRes)
+	end
 
 	-- 1. Check Roll / Side Dash / Dive server-authoritative i-frames
 	local invulnUntil = getNumberAttr(targetModel, targetPlayer, MovementConfig.AttrInvulnerableUntil)
@@ -167,7 +174,9 @@ function DamageService.ApplyDamage(
 	local isBlocking = targetModel:GetAttribute(CombatConfig.AttrBlocking) == true
 		or (targetPlayer ~= nil and targetPlayer:GetAttribute(CombatConfig.AttrBlocking) == true)
 	if isBlocking then
-		if heavy or isUnparryable then
+		-- Blockable Unparryable attacks (e.g. Sans-style Earthspike/Pillar Barrage) pierce Parry,
+		-- but CAN be cleanly held with Block (F) for reduced damage instead of Guard Breaking!
+		if (heavy or isUnparryable) and not isBlockable then
 			local guardBreakUntil = now + CombatConfig.GuardBreakLockDuration
 			targetModel:SetAttribute(CombatConfig.AttrBlocking, false)
 			targetModel:SetAttribute(CombatConfig.AttrGuardBrokenUntil, guardBreakUntil)

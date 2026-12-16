@@ -5,6 +5,7 @@
 
 export type WeaponId =
 	"OldSword"
+	| "OldGreatsword"
 	| "OldPickaxe"
 	| "IronSword"
 	| "Handwraps"
@@ -49,6 +50,7 @@ WeaponCatalog.OrderedIds = {
 	"Handwraps",
 	"WoodenDagger",
 	"CopperSword",
+	"OldGreatsword",
 } :: { WeaponId }
 
 WeaponCatalog.Defs = {
@@ -73,6 +75,29 @@ WeaponCatalog.Defs = {
 		dropWeight = 36,
 		dropChance = 0.28,
 		thiefWalkSpeed = 14.5,
+		hitstunOnLight = false,
+	},
+	OldGreatsword = {
+		id = "OldGreatsword",
+		displayName = "Old Greatsword",
+		shortLabel = "Old GS",
+		kind = "Melee",
+		classLabel = "Heavy Greatsword",
+		scaling = "Strength",
+		element = "Metal",
+		elementColor = Color3.fromRGB(162, 152, 140),
+		rarity = "Boss Drop",
+		rarityTier = 3,
+		rarityColor = Color3.fromRGB(238, 178, 86),
+		lore = "Wrenched loose when the Bandit King fled his den. Massive iron slabs bolted into a brutal heavy greatsword.",
+		description = "Colossal rusted greatsword (Heavy class). +85% damage, extended reach, crushing knockback, slower deliberate swings.",
+		damageMult = 1.85,
+		speedMult = 0.74,
+		reachMult = 1.32,
+		knockbackMult = 1.65,
+		dropWeight = 0,
+		dropChance = 0,
+		thiefWalkSpeed = 12.5,
 		hitstunOnLight = false,
 	},
 	WoodenDagger = {

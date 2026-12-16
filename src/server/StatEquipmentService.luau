@@ -155,6 +155,13 @@ function StatEquipmentService.Recalculate(player: Player, healFull: boolean?)
 	local equipDelta = EquipmentCatalog.AccumulateStats(slot.equipped)
 	local skillDelta = SkillCatalog.AccumulateStats(slot.skills)
 	local stats = StatFormula.Compute(slot.level, equipDelta, skillDelta)
+	-- Fold active Boss Soul modifiers (e.g. Heavyweight: +DEF, +DR, -Attack Speed) cleanly into FinalStats!
+	local soulDef = (player:GetAttribute("SoulFlatDef") :: number?) or 0
+	local soulDr = (player:GetAttribute("SoulDR") :: number?) or 0
+	local soulSwing = (player:GetAttribute("SoulSwingSpeedDelta") :: number?) or 0
+	stats.flatDefense += soulDef
+	stats.damageReduction = math.clamp(stats.damageReduction + soulDr, 0, 0.85)
+	stats.swingSpeedBonus = math.clamp(stats.swingSpeedBonus + soulSwing, -0.45, 0.85)
 	cachedStats[player] = stats
 
 	local totalSP = StatFormula.MaxSkillPoints(slot.level)

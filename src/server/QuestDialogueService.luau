@@ -23,6 +23,7 @@ local DamageService = require(script.Parent:WaitForChild("DamageService"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 local WorldTravelService = require(script.Parent:WaitForChild("WorldTravelService"))
+local BanditMineBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BanditMineBuilder"))
 
 local dialogueAction = Net.GetOrCreateDialogueActionEvent()
 local questSync = Net.GetOrCreateQuestSyncEvent()
@@ -883,13 +884,17 @@ local function buildCaptainBramDialogue(slot: PlayerDataService.SaveSlotData, to
 					choices = choices,
 				}
 			end
+			local turnInText = if qid == "patch_den_ceiling"
+				then "He bolted our stolen Iron Relic straight onto his own arm AND smashed his way out through the roof?! At least you patched the ceiling before the whole shaft caved in. Take this bounty — and keep that Old Greatsword & Boss Soul sharp!"
+				elseif qid == "stolen_iron_relic" then "So the Bandit King really forged the stolen Iron Relic into his right arm... At least you drove him off! Here's your pay."
+				else string.format(
+					"Well fought! Those %d Thieves won't trouble Havenbrook anytime soon. Here is your reward!",
+					def.requiredAmount
+				)
 			return {
 				sessionToken = token,
 				speaker = spk,
-				text = string.format(
-					"Well fought! Those %d Thieves won't trouble Havenbrook anytime soon. Here is your reward!",
-					def.requiredAmount
-				),
+				text = turnInText,
 				choices = {
 					{ id = "turnin:" .. qid, label = string.format("Claim Reward (+%dG, +%d EXP)", def.goldReward, def.expReward) },
 					{ id = "close", label = "Later" },
@@ -902,15 +907,19 @@ local function buildCaptainBramDialogue(slot: PlayerDataService.SaveSlotData, to
 		local entry = slot.quests.active[qid]
 		local def = QuestDefs.Get(qid)
 		if entry and def and entry.state == "Active" then
-			return {
-				sessionToken = token,
-				speaker = spk,
-				text = string.format(
+			local activeText = if qid == "stolen_iron_relic"
+				then "Head northeast across The Prairie into the Bandit Mine and follow the torchlight down to Bandit King's Den. Bring back our stolen Iron Relic — watch out for whoever's leading them!"
+				elseif qid == "patch_den_ceiling" then "That Bandit King left a gaping breach in the den's roof! Interact with the repair timber bundle right beneath the ceiling hole inside Bandit King's Den to patch it up, then report back to me."
+				else string.format(
 					"Cross the east bridge into Bandit Meadows and defeat %d Thieves (%d/%d done). Tip: store extra Gold with Teller at the Bank!",
 					def.requiredAmount,
 					entry.progress,
 					def.requiredAmount
-				),
+				)
+			return {
+				sessionToken = token,
+				speaker = spk,
+				text = activeText,
 				choices = {
 					{ id = "close", label = "On my way!" },
 				},
@@ -920,15 +929,27 @@ local function buildCaptainBramDialogue(slot: PlayerDataService.SaveSlotData, to
 
 	local avail = chooseAvailableQuest(slot, nowUnix)
 	if avail then
-		local promptText = if avail.id == "bandit_trouble"
-			then "Traveler! Bandits have camped east across Havenbrook Bridge. Defeat 5 Thieves and I'll let you pick your first real weapon — Magic Branch, Iron Sword, or Handwraps!"
-			else "More Thieves wandered back into Bandit Meadows. Ready for another 5-Thief bounty while we scout out that mysterious cave?"
+		local promptText: string
+		local acceptLabel: string
+		if avail.id == "bandit_trouble" then
+			promptText = "Traveler! Bandits have camped east across Havenbrook Bridge. Defeat 5 Thieves and I'll let you pick your first real weapon — Magic Branch, Iron Sword, or Handwraps!"
+			acceptLabel = string.format("Accept: %s (%d Thieves -> %dG)", avail.title, avail.requiredAmount, avail.goldReward)
+		elseif avail.id == "stolen_iron_relic" then
+			promptText = "One more urgent job, traveler. Bandits raided the village vault and dragged an ancient Iron Relic deep into the mines northeast of The Prairie. Head into Bandit King's Den and recover it!"
+			acceptLabel = string.format("Accept: %s (+%dG, +%d EXP)", avail.title, avail.goldReward, avail.expReward)
+		elseif avail.id == "patch_den_ceiling" then
+			promptText = "The Bandit King smashed a massive hole through the cavern ceiling when he fled! Head back into Bandit King's Den, patch the ceiling breach so the mine doesn't collapse, and report back to me."
+			acceptLabel = string.format("Accept: %s (+%dG, +%d EXP)", avail.title, avail.goldReward, avail.expReward)
+		else
+			promptText = "More Thieves wandered back into Bandit Meadows. Ready for another 5-Thief bounty while we track where the Bandit King ran off to?"
+			acceptLabel = string.format("Accept: %s (%d Thieves -> %dG)", avail.title, avail.requiredAmount, avail.goldReward)
+		end
 		return {
 			sessionToken = token,
 			speaker = spk,
 			text = promptText,
 			choices = {
-				{ id = "accept:" .. avail.id, label = string.format("Accept: %s (%d Thieves -> %dG)", avail.title, avail.requiredAmount, avail.goldReward) },
+				{ id = "accept:" .. avail.id, label = acceptLabel },
 				{ id = "close", label = "Not right now" },
 			},
 		}
@@ -1040,6 +1061,54 @@ function QuestDialogueService.RegisterDialogueNpc(npcId: string, rootPart: BaseP
 	end)
 end
 
+-- Called server-side by BanditKingBossService when Boss hits 0% HP and escapes up through the ceiling hole!
+function QuestDialogueService.OnBossDefeated(player: Player, bossId: string)
+	if bossId ~= "BanditKing" then
+		return
+	end
+	if not PlayerDataService.CanMutate(player) then
+		return
+	end
+	local slot = PlayerDataService.GetActiveSlot(player)
+	if not slot then
+		return
+	end
+
+	-- 1. Complete "The Stolen Iron Relic" if active (or mark completed so the ceiling-patch follow-up unlocks seamlessly!)
+	local relicEntry = slot.quests.active["stolen_iron_relic"]
+	if relicEntry then
+		slot.quests.active["stolen_iron_relic"] = nil
+		slot.quests.completed["stolen_iron_relic"] = (slot.quests.completed["stolen_iron_relic"] or 0) + 1
+		QuestDialogueService.NotifyQuestBanner(
+			player,
+			"Completed",
+			"The Stolen Iron Relic",
+			"The Bandit King fled with the Iron Relic!"
+		)
+	else
+		slot.quests.completed["stolen_iron_relic"] = math.max(1, slot.quests.completed["stolen_iron_relic"] or 0)
+	end
+
+	-- 2. Immediately transition into follow-up quest "Patch the Den Ceiling" (queued cleanly via NotifyQuestBanner!)
+	local patchDone = (slot.quests.completed["patch_den_ceiling"] or 0) > 0
+	if not patchDone and not slot.quests.active["patch_den_ceiling"] then
+		slot.quests.active["patch_den_ceiling"] = {
+			state = "Active",
+			progress = 0,
+		}
+		QuestDialogueService.NotifyQuestBanner(
+			player,
+			"Started",
+			"Patch the Den Ceiling",
+			"Patch the smashed ceiling hole & report to Captain Bram"
+		)
+	end
+
+	PlayerDataService.MarkDirty(player)
+	PlayerDataService.PushProfileState(player)
+	pushQuestSnapshot(player, slot)
+end
+
 local started = false
 
 function QuestDialogueService.Start()
@@ -1063,6 +1132,50 @@ function QuestDialogueService.Start()
 			openDialogue(player, WorldZones.QuestNpc.id)
 		end
 	end)
+
+	-- Bind server-authoritative Ceiling Patch Station in Bandit King's Den (follow-up quest `patch_den_ceiling`)!
+	local ceilingPrompt = BanditMineBuilder.GetCeilingRepairPrompt()
+	if ceilingPrompt then
+		ceilingPrompt.Triggered:Connect(function(player: Player)
+			local anchor = BanditMineBuilder.GetCeilingRepairAnchor()
+			local char = player.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if not (anchor and hrp and hrp:IsA("BasePart")) then
+				return
+			end
+			if (hrp.Position - anchor.Position).Magnitude > 24 then
+				return
+			end
+
+			BanditMineBuilder.SetCeilingPatched(true)
+
+			-- Advance `patch_den_ceiling` for triggering player & any nearby party member inside the arena!
+			for _, p in Players:GetPlayers() do
+				local pChar = p.Character
+				local pHrp = if pChar then pChar:FindFirstChild("HumanoidRootPart") else nil
+				if pHrp and pHrp:IsA("BasePart") and (pHrp.Position - anchor.Position).Magnitude <= 46 then
+					if PlayerDataService.CanMutate(p) then
+						local pSlot = PlayerDataService.GetActiveSlot(p)
+						local qEntry = if pSlot then pSlot.quests.active["patch_den_ceiling"] else nil
+						if pSlot and qEntry and qEntry.state == "Active" then
+							qEntry.progress = 1
+							qEntry.state = "ReadyToTurnIn"
+							PlayerDataService.MarkDirty(p)
+							PlayerDataService.PushProfileState(p)
+							pushQuestSnapshot(p, pSlot)
+							QuestDialogueService.NotifyQuestBanner(
+								p,
+								"Updated",
+								"Patch the Den Ceiling",
+								"Ceiling patched! Report back to Captain Bram",
+								true
+							)
+						end
+					end
+				end
+			end
+		end)
+	end
 
 	PlayerDataService.RegisterSlotActivated(function(player: Player, slot: PlayerDataService.SaveSlotData)
 		pushQuestSnapshot(player, slot)
@@ -1318,7 +1431,7 @@ function QuestDialogueService.Start()
 					sessionToken = nextTok,
 					speaker = WorldZones.QuestNpc.displayName .. " — " .. WorldZones.QuestNpc.roleTitle,
 					text = string.format(
-						"Fine choice! Take good care of that %s. Keep honing your skills — once the path to that mysterious cave opens up, I'll need you to head inside and face whatever is lurking in the dark.",
+						"Fine choice! Take good care of that %s. Speak with me again right away — bandits stole our village's ancient Iron Relic and dragged it deep into Bandit King's Den!",
 						chosenWeaponName
 					),
 					choices = {

@@ -169,6 +169,8 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 				sw.nameLbl.TextColor3 = Color3.fromRGB(255, 138, 146)
 			elseif wid == "CopperSword" then
 				sw.nameLbl.TextColor3 = Color3.fromRGB(255, 192, 122)
+			elseif wid == "OldGreatsword" then
+				sw.nameLbl.TextColor3 = Color3.fromRGB(246, 206, 114)
 			else
 				sw.nameLbl.TextColor3 = Color3.fromRGB(244, 242, 236)
 			end
@@ -268,7 +270,7 @@ function PilgrammedHotbarHud.Start(onToggleSlot: (slotIndex: number) -> ()): Hot
 		nameLbl.ZIndex = 6
 		nameLbl.Parent = btn
 		local nameSizeLimit = Instance.new("UITextSizeConstraint")
-		nameSizeLimit.MinTextSize = 11
+		nameSizeLimit.MinTextSize = 8
 		nameSizeLimit.MaxTextSize = 15
 		nameSizeLimit.Parent = nameLbl
 		local nameStroke = Instance.new("UIStroke")

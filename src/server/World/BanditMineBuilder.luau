@@ -146,6 +146,11 @@ local arenaGateParts: { { part: BasePart, closedCF: CFrame, openCF: CFrame } } =
 local ceilingCapParts: { BasePart } = {}
 local ceilingBreachVisuals: { BasePart } = {}
 local ceilingBreachLights: { PointLight } = {}
+local ceilingPatchVisuals: { BasePart } = {}
+local ceilingRepairVisuals: { BasePart } = {}
+local ceilingRepairLight: PointLight? = nil
+local ceilingRepairAnchor: BasePart? = nil
+local ceilingRepairPrompt: ProximityPrompt? = nil
 
 function BanditMineBuilder.SetArenaGateSealed(sealed: boolean)
 	for _, entry in arenaGateParts do
@@ -179,6 +184,48 @@ function BanditMineBuilder.SetCeilingBreached(breached: boolean)
 			l.Enabled = breached
 		end
 	end
+	if breached then
+		for _, p in ceilingPatchVisuals do
+			if p.Parent then
+				p.Transparency = 1
+			end
+		end
+	end
+end
+
+function BanditMineBuilder.SetCeilingRepairPromptEnabled(enabled: boolean)
+	for _, p in ceilingRepairVisuals do
+		if p.Parent then
+			p.Transparency = if enabled then 0 else 1
+			p.CanCollide = false
+		end
+	end
+	if ceilingRepairLight and ceilingRepairLight.Parent then
+		ceilingRepairLight.Enabled = enabled
+	end
+	if ceilingRepairPrompt and ceilingRepairPrompt.Parent then
+		ceilingRepairPrompt.Enabled = enabled
+	end
+end
+
+function BanditMineBuilder.SetCeilingPatched(patched: boolean)
+	if patched then
+		BanditMineBuilder.SetCeilingBreached(false)
+		BanditMineBuilder.SetCeilingRepairPromptEnabled(false)
+	end
+	for _, p in ceilingPatchVisuals do
+		if p.Parent then
+			p.Transparency = if patched then 0 else 1
+		end
+	end
+end
+
+function BanditMineBuilder.GetCeilingRepairPrompt(): ProximityPrompt?
+	return ceilingRepairPrompt
+end
+
+function BanditMineBuilder.GetCeilingRepairAnchor(): BasePart?
+	return ceilingRepairAnchor
 end
 
 local function makePart(
@@ -1200,6 +1247,104 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	shaftPl.Enabled = false
 	shaftPl.Parent = shaftLightPart
 	table.insert(ceilingBreachLights, shaftPl)
+
+	-- Sturdy criss-crossed timber & iron ceiling patch slats (revealed once player completes Patch Ceiling step!)
+	local patchFolder = Instance.new("Folder")
+	patchFolder.Name = "BossArenaCeilingPatch"
+	patchFolder.Parent = mineModel
+	for pIdx = 1, 5 do
+		local pz = breachHoleZ - 9.0 + (pIdx - 1) * 4.5
+		local plank = makePart(
+			patchFolder,
+			"CeilingPatchBeamX_" .. tostring(pIdx),
+			Vector3.new(23.5, 1.0, 2.2),
+			CFrame.new(breachHoleX, -17.1, pz),
+			if pIdx % 2 == 0 then TIMBER_PLANK else TIMBER_MID,
+			Enum.Material.WoodPlanks,
+			false
+		)
+		plank.Transparency = 1
+		table.insert(ceilingPatchVisuals, plank)
+	end
+	for bIdx = -1, 1, 2 do
+		local brace = makePart(
+			patchFolder,
+			"CeilingPatchBrace_" .. tostring(bIdx),
+			Vector3.new(2.0, 1.1, 23.0),
+			CFrame.new(breachHoleX + bIdx * 5.8, -17.6, breachHoleZ),
+			IRON_DARK,
+			Enum.Material.Metal,
+			false
+		)
+		brace.Transparency = 1
+		table.insert(ceilingPatchVisuals, brace)
+	end
+
+	-- Interactive Ceiling Repair Bundle & ProximityPrompt right below the breach hole (enabled after Boss escapes!)
+	local repairFolder = Instance.new("Folder")
+	repairFolder.Name = "CeilingRepairStation"
+	repairFolder.Parent = mineModel
+	local repPos = Vector3.new(breachHoleX, -41.2, breachHoleZ)
+	local repAnchor = makePart(
+		repairFolder,
+		"CeilingRepairAnchor",
+		Vector3.new(3.8, 1.4, 3.0),
+		CFrame.new(repPos) * CFrame.Angles(0, math.rad(14), 0),
+		TIMBER_PLANK,
+		Enum.Material.WoodPlanks,
+		false
+	)
+	repAnchor.Transparency = 1
+	repAnchor.CanQuery = false
+	ceilingRepairAnchor = repAnchor
+	table.insert(ceilingRepairVisuals, repAnchor)
+
+	local repPlank2 = makePart(
+		repairFolder,
+		"CeilingRepairPlanks",
+		Vector3.new(4.4, 0.7, 1.6),
+		CFrame.new(repPos + Vector3.new(0.2, 0.9, -0.2)) * CFrame.Angles(0, math.rad(-18), math.rad(8)),
+		TIMBER_MID,
+		Enum.Material.Wood,
+		false
+	)
+	repPlank2.Transparency = 1
+	repPlank2.CanQuery = false
+	table.insert(ceilingRepairVisuals, repPlank2)
+
+	local repIron = makePart(
+		repairFolder,
+		"CeilingRepairIronStraps",
+		Vector3.new(1.5, 0.8, 1.5),
+		CFrame.new(repPos + Vector3.new(-1.3, 0.7, 0.5)),
+		IRON_DARK,
+		Enum.Material.Metal,
+		false
+	)
+	repIron.Transparency = 1
+	repIron.CanQuery = false
+	table.insert(ceilingRepairVisuals, repIron)
+
+	local repLight = Instance.new("PointLight")
+	repLight.Color = Color3.fromRGB(255, 224, 138)
+	repLight.Brightness = 1.9
+	repLight.Range = 22
+	repLight.Shadows = false
+	repLight.Enabled = false
+	repLight.Parent = repAnchor
+	ceilingRepairLight = repLight
+
+	local repPrompt = Instance.new("ProximityPrompt")
+	repPrompt.Name = "PatchCeilingPrompt"
+	repPrompt.ActionText = "Patch Ceiling Hole"
+	repPrompt.ObjectText = "Smashed Den Ceiling"
+	repPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	repPrompt.HoldDuration = 1.0
+	repPrompt.MaxActivationDistance = 18
+	repPrompt.RequiresLineOfSight = false
+	repPrompt.Enabled = false
+	repPrompt.Parent = repAnchor
+	ceilingRepairPrompt = repPrompt
 
 	-- Iron-Arm Arena Gate Barrier across South Archway (X = 346..378, Z = -566.5, Y = -42..-24)!
 	-- Slams shut when Boss channels his Iron Right Arm; opens cleanly on Boss defeat or arena reset!

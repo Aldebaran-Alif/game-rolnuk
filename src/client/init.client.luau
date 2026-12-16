@@ -919,6 +919,20 @@ setSprint = function(enabled: boolean)
 	movementEvent:FireServer("Sprint", enabled)
 end
 
+local function getEffectiveDashSpeed(): number
+	local baseSpd = MovementConfig.DashSpeed
+	if LocalPlayer:GetAttribute("SoulHeavyweightActive") == true then
+		local equipped = LocalPlayer:GetAttribute("EquippedWeaponId")
+		local armed = typeof(equipped) == "string" and equipped ~= ""
+		local inCombat = LocalPlayer:GetAttribute("InCombat") == true
+		if armed or inCombat then
+			local mult = (LocalPlayer:GetAttribute("SoulHeavyRollMult") :: number?) or 0.78
+			return baseSpd * math.clamp(mult, 0.55, 1.0)
+		end
+	end
+	return baseSpd
+end
+
 local function performGroundRoll(hum: Humanoid, root: BasePart)
 	local now = os.clock()
 	local rx, fz = getRawInputAxes()
@@ -962,7 +976,7 @@ local function performGroundRoll(hum: Humanoid, root: BasePart)
 	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
 	lv.PrimaryTangentAxis = Vector3.xAxis
 	lv.SecondaryTangentAxis = Vector3.zAxis
-	lv.PlaneVelocity = Vector2.new(moveDir.X, moveDir.Z) * MovementConfig.DashSpeed
+	lv.PlaneVelocity = Vector2.new(moveDir.X, moveDir.Z) * getEffectiveDashSpeed()
 	lv.ForceLimitsEnabled = true
 	lv.ForceLimitMode = Enum.ForceLimitMode.Magnitude
 	lv.MaxForce = root.AssemblyMass * 2000
@@ -1300,7 +1314,7 @@ RunService.PreSimulation:Connect(function(dt: number)
 				local u = (prog - 0.65) / 0.35
 				speedFactor = 1 - 0.62 * u * u
 			end
-			activeDashLV.PlaneVelocity = Vector2.new(moveDir.X, moveDir.Z) * (MovementConfig.DashSpeed * speedFactor)
+			activeDashLV.PlaneVelocity = Vector2.new(moveDir.X, moveDir.Z) * (getEffectiveDashSpeed() * speedFactor)
 		end
 		return
 	end

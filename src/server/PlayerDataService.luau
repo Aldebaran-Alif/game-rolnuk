@@ -58,6 +58,10 @@ export type SaveSlotData = {
 		accessories: { [string]: string },
 	},
 	skills: { [string]: number },
+	souls: {
+		unlocked: { [string]: boolean },
+		equipped: { string },
+	},
 	tutorialState: "Pending" | "Active" | "Done",
 	tutorialStep: number,
 	quests: {
@@ -179,6 +183,10 @@ local function newEmptySlot(nowUnix: number): SaveSlotData
 			accessories = {},
 		},
 		skills = {},
+		souls = {
+			unlocked = {},
+			equipped = {},
+		},
 		tutorialState = "Pending",
 		tutorialStep = 0,
 		quests = {
@@ -262,6 +270,25 @@ local function reconcileSlot(raw: any): SaveSlotData
 	end
 	if type(s.skills) ~= "table" then
 		s.skills = {}
+	end
+	if type(s.souls) ~= "table" then
+		s.souls = { unlocked = {}, equipped = {} }
+	end
+	if type(s.souls.unlocked) ~= "table" then
+		s.souls.unlocked = {}
+	end
+	if type(s.souls.equipped) ~= "table" then
+		s.souls.equipped = {}
+	else
+		local cleanEq: { string } = {}
+		local seenSoul: { [string]: boolean } = {}
+		for _, sid in s.souls.equipped do
+			if type(sid) == "string" and s.souls.unlocked[sid] == true and not seenSoul[sid] and #cleanEq < 4 then
+				seenSoul[sid] = true
+				table.insert(cleanEq, sid)
+			end
+		end
+		s.souls.equipped = cleanEq
 	end
 	if s.tutorialState ~= "Pending" and s.tutorialState ~= "Active" and s.tutorialState ~= "Done" then
 		s.tutorialState = "Pending"

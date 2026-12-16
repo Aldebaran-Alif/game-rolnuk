@@ -26,6 +26,7 @@ local NAMES = {
 	AppearanceAction = "AppearanceAction",
 	AdminAction = "AdminAction",
 	BossEvent = "BossEvent",
+	SoulAction = "SoulAction",
 }
 
 local Net = {}
@@ -125,5 +126,8 @@ function Net.WaitForAdminActionEvent(): RemoteEvent return waitForEvent(NAMES.Ad
 
 function Net.GetOrCreateBossEvent(): RemoteEvent return getOrCreateEvent(NAMES.BossEvent) end
 function Net.WaitForBossEvent(): RemoteEvent return waitForEvent(NAMES.BossEvent) end
+
+function Net.GetOrCreateSoulActionEvent(): RemoteEvent return getOrCreateEvent(NAMES.SoulAction) end
+function Net.WaitForSoulActionEvent(): RemoteEvent return waitForEvent(NAMES.SoulAction) end
 
 return Net

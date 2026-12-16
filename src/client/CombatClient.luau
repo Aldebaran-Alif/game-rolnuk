@@ -97,7 +97,7 @@ local function getEffectiveMeleeSpeed(weaponId: string): number
 	local spec = WeaponCatalog.Get(weaponId)
 	local base = if spec then spec.speedMult else 1
 	local bonus = (LocalPlayer:GetAttribute("StatSwingBonus") :: number?) or 0
-	return math.clamp(base * (1 + bonus), 0.7, 2.2)
+	return math.clamp(base * (1 + bonus), 0.55, 2.2)
 end
 
 local function setCharSwordTrail(char: Model, enabled: boolean)

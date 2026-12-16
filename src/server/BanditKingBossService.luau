@@ -21,12 +21,17 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
 local Net = require(Shared:WaitForChild("Net"))
 
+local CombatService = require(script.Parent:WaitForChild("CombatService"))
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
-local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
+local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
+local QuestDialogueService = require(script.Parent:WaitForChild("QuestDialogueService"))
+local SoulService = require(script.Parent:WaitForChild("SoulService"))
 local BanditMineBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BanditMineBuilder"))
 
 local bossEvent = Net.GetOrCreateBossEvent()
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
+local rewardNotify = Net.GetOrCreateRewardNotifyEvent()
 
 local BanditKingBossService = {}
 
@@ -41,12 +46,15 @@ local BOSS_BASE_HP = 520
 local BOSS_DEFENSE = 6
 local BOSS_POISE_MAX = 180
 local BOSS_POISE_DECAY_DELAY = 5.5
-local BOSS_BASIC_PARRY_POISE = 38
+local BOSS_BASIC_PARRY_POISE = 36
 local BOSS_STAGGER_DURATION = 2.8
-local BOSS_PARRY_RECOIL_DURATION = 1.05
+local BOSS_PARRY_RECOIL_DURATION = 1.15
 local BOSS_WALK_SPEED = 16.5
-local BOSS_GOLD_REWARD = 150
-local BOSS_RESPAWN_COOLDOWN = 40.0
+local BOSS_GOLD_REWARD = 200
+local BOSS_EXP_REWARD = 180
+local BOSS_WEAPON_DROP = "OldGreatsword"
+local BOSS_SOUL_DROP = "Heavyweight"
+local BOSS_RESPAWN_COOLDOWN = 45.0
 
 -- User-specified Roblox Asset IDs
 local SHIRT_ASSET_ID = 2466010610 -- MUSCLES Classic Shirt
@@ -79,90 +87,136 @@ type BossAttackSpec = {
 	lungeSpeed: number,
 	heavy: boolean,
 	unparryable: boolean,
+	blockable: boolean,
 	cooldown: number,
 }
 
+-- Early Boss Moveset (NO Phase 2):
+--   1. 3-Hit Greatsword Combo (Right -> Left -> Right), each swing with forward dash lunge (Parryable)
+--   2. Iron-Grip Overhead Cleave (4-pt Yellow Flash -> Parry = Full Stagger!)
+--   3. Sans-Style Earthspike / Iron Pillar / Rock Barrage (Floor / Wall / Ceiling flickering red warning -> Unparryable YET Blockable!)
+--   4. Close-Range Iron Ground Slam (Red Eye Flare Unparryable, NOT blockable, ZERO ground ring!)
 local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
-	GreatswordSlash1 = {
-		id = "GreatswordSlash1",
-		range = 13.0,
-		reach = 12.2,
-		halfAngleDeg = 92,
-		heightTol = 7.5,
-		windup = 0.44,
-		hitTime = 0.56,
-		duration = 1.02,
-		damage = 22,
-		knockback = 24,
-		lungeSpeed = 16,
-		heavy = false,
-		unparryable = false,
-		cooldown = 0,
-	},
-	GreatswordSlash2 = {
-		id = "GreatswordSlash2",
-		range = 13.0,
-		reach = 12.4,
-		halfAngleDeg = 98,
+	GreatswordCombo1 = {
+		id = "GreatswordCombo1",
+		range = 14.5,
+		reach = 12.6,
+		halfAngleDeg = 94,
 		heightTol = 7.5,
 		windup = 0.42,
 		hitTime = 0.54,
-		duration = 1.05,
-		damage = 25,
-		knockback = 26,
-		lungeSpeed = 18,
+		duration = 0.92,
+		damage = 19,
+		knockback = 22,
+		lungeSpeed = 24,
 		heavy = false,
 		unparryable = false,
+		blockable = true,
 		cooldown = 0,
 	},
-	HeavyOverheadCleave = {
-		id = "HeavyOverheadCleave",
-		range = 14.0,
-		reach = 13.5,
+	GreatswordCombo2 = {
+		id = "GreatswordCombo2",
+		range = 14.5,
+		reach = 12.8,
+		halfAngleDeg = 98,
+		heightTol = 7.5,
+		windup = 0.38,
+		hitTime = 0.50,
+		duration = 0.90,
+		damage = 21,
+		knockback = 24,
+		lungeSpeed = 26,
+		heavy = false,
+		unparryable = false,
+		blockable = true,
+		cooldown = 0,
+	},
+	GreatswordCombo3 = {
+		id = "GreatswordCombo3",
+		range = 15.0,
+		reach = 13.4,
+		halfAngleDeg = 104,
+		heightTol = 7.8,
+		windup = 0.44,
+		hitTime = 0.57,
+		duration = 1.06,
+		damage = 25,
+		knockback = 28,
+		lungeSpeed = 28,
+		heavy = false,
+		unparryable = false,
+		blockable = true,
+		cooldown = 0,
+	},
+	IronGripOverhead = {
+		id = "IronGripOverhead",
+		range = 15.0,
+		reach = 13.8,
 		halfAngleDeg = 82,
-		heightTol = 8.0,
-		windup = 0.72, -- crisp 4-pt Yellow Heavy Star + Yellow Body Highlight (Parry -> Full Stagger!)
-		hitTime = 0.86,
-		duration = 1.50,
-		damage = 34,
+		heightTol = 8.2,
+		windup = 0.74, -- 4-pt Yellow Flash + Yellow Highlight (Parry -> Full Stagger!)
+		hitTime = 0.88,
+		duration = 1.48,
+		damage = 32,
 		knockback = 34,
 		lungeSpeed = 20,
 		heavy = true,
 		unparryable = false,
-		cooldown = 4.2,
+		blockable = true,
+		cooldown = 4.6,
 	},
-	IronArmEarthshatter = {
-		id = "IronArmEarthshatter",
-		range = 14.5,
-		reach = 14.0, -- 360-deg iron-arm seismic slam!
+	SansBarrage = {
+		id = "SansBarrage",
+		range = 48.0,
+		reach = 30.0,
 		halfAngleDeg = 180,
-		heightTol = 8.5,
-		windup = 0.78, -- UNPARRYABLE Red Eye Flare + Red Highlight + SFX 115950712237348 (pierces Parry!)
-		hitTime = 0.94,
-		duration = 1.62,
-		damage = 38,
-		knockback = 38,
-		lungeSpeed = 12,
+		heightTol = 26.0,
+		windup = 0.74, -- Red Eye Flare + SFX 115950712237348 + Flickering Red Warning on Floor / Wall / Ceiling!
+		hitTime = 0.86,
+		duration = 1.52,
+		damage = 28,
+		knockback = 24,
+		lungeSpeed = 0,
 		heavy = true,
 		unparryable = true,
-		cooldown = 6.5,
+		blockable = true, -- Unparryable YET Blockable (hold F to guard damage cleanly, or Roll out!)
+		cooldown = 6.2,
+	},
+	IronGroundSlam = {
+		id = "IronGroundSlam",
+		range = 14.0,
+		reach = 14.5, -- Close-range 360-deg seismic iron-arm slam (ZERO ground ring!)
+		halfAngleDeg = 180,
+		heightTol = 8.5,
+		windup = 0.78, -- UNPARRYABLE Red Eye Flare + Red Highlight + SFX 115950712237348 (must Roll!)
+		hitTime = 0.94,
+		duration = 1.56,
+		damage = 36,
+		knockback = 38,
+		lungeSpeed = 10,
+		heavy = true,
+		unparryable = true,
+		blockable = false,
+		cooldown = 7.0,
 	},
 }
 
 type BossPattern = {
 	id: string,
 	steps: { string },
+	maxDist: number,
+	minDist: number,
 	weight: number,
 	usesHeavy: boolean,
 	usesUnparryable: boolean,
 }
 
 local BOSS_PATTERNS: { BossPattern } = {
-	{ id = "TwinCleave", steps = { "GreatswordSlash1", "GreatswordSlash2" }, weight = 36, usesHeavy = false, usesUnparryable = false },
-	{ id = "SlashIntoHeavy", steps = { "GreatswordSlash1", "HeavyOverheadCleave" }, weight = 28, usesHeavy = true, usesUnparryable = false },
-	{ id = "HeavySlam", steps = { "HeavyOverheadCleave" }, weight = 18, usesHeavy = true, usesUnparryable = false },
-	{ id = "IronEarthshatter", steps = { "IronArmEarthshatter" }, weight = 24, usesHeavy = true, usesUnparryable = true },
-	{ id = "RelentlessIron", steps = { "GreatswordSlash1", "GreatswordSlash2", "IronArmEarthshatter" }, weight = 14, usesHeavy = true, usesUnparryable = true },
+	{ id = "GreatswordTriCombo", steps = { "GreatswordCombo1", "GreatswordCombo2", "GreatswordCombo3" }, minDist = 0, maxDist = 15.5, weight = 36, usesHeavy = false, usesUnparryable = false },
+	{ id = "SlashIntoOverhead", steps = { "GreatswordCombo1", "IronGripOverhead" }, minDist = 0, maxDist = 15.5, weight = 24, usesHeavy = true, usesUnparryable = false },
+	{ id = "OverheadCleave", steps = { "IronGripOverhead" }, minDist = 0, maxDist = 15.5, weight = 16, usesHeavy = true, usesUnparryable = false },
+	{ id = "CloseIronSlam", steps = { "IronGroundSlam" }, minDist = 0, maxDist = 14.0, weight = 20, usesHeavy = true, usesUnparryable = true },
+	{ id = "SansIronBarrage", steps = { "SansBarrage" }, minDist = 4.0, maxDist = 48.0, weight = 32, usesHeavy = true, usesUnparryable = true },
 }
 
 -- Cached Roblox catalog templates loaded once cleanly via InsertService
@@ -171,6 +225,7 @@ local cachedPantsTemplate: string? = nil
 local cachedHoodAcc: Accessory? = nil
 local cachedIronArmAcc: Accessory? = nil
 local assetsLoaded = false
+local onBossAssetsLoaded: (() -> ())? = nil
 
 local function preloadBossCatalogAssets()
 	if assetsLoaded then
@@ -211,6 +266,10 @@ local function preloadBossCatalogAssets()
 				cachedIronArmAcc = acc
 			end
 			aModel:Destroy()
+		end
+
+		if onBossAssetsLoaded then
+			onBossAssetsLoaded()
 		end
 	end)
 end
@@ -565,6 +624,7 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 	hum.AutoRotate = false
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	hum.BreakJointsOnDeath = false
+	hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 	hum.Parent = model
 
 	-- Attach Classic Executioner Hood (129339509856993) cleanly scaled to 1.35x!
@@ -633,11 +693,30 @@ end
 -- ============================================================================
 -- ENCOUNTER & COMBAT STATE MACHINE
 -- ============================================================================
-type EncounterPhase = "Dormant" | "CutsceneLookup" | "CutscenePlunge" | "CutsceneLand" | "CutsceneGateSeal" | "Combat" | "Defeated"
+type EncounterPhase =
+	"Dormant"
+	| "CutsceneLookup"
+	| "CutscenePlunge"
+	| "CutsceneLand"
+	| "CutsceneGateSeal"
+	| "Combat"
+	| "Escaping"
+	| "Defeated"
+
+type BarrageSurface = "Floor" | "Wall" | "Ceiling"
+type PendingBarrage = {
+	id: number,
+	surface: BarrageSurface,
+	zoneCF: CFrame,
+	zoneSize: Vector3,
+	kbDir: Vector3,
+}
 
 local phase: EncounterPhase = "Dormant"
 local phaseStartedAt = 0
 local defeatedAt = 0
+local escapeLeaped = false
+local escapeStartPos = Vector3.zero
 local bossModel: Model? = nil
 local bossHum: Humanoid? = nil
 local bossRoot: BasePart? = nil
@@ -647,9 +726,13 @@ local lastPoiseHitAt = 0
 
 -- Combat sub-state
 type CombatSubState = "Chase" | "Attack" | "Dash" | "ParryRecoil" | "Staggered" | "Recover"
+type BossDashKind = "SideDashL" | "SideDashR" | "FrontRoll" | "BackRoll"
 local combatState: CombatSubState = "Chase"
 local subStateUntil = 0
 local activeAtk: BossAttackSpec? = nil
+local pendingBarrage: PendingBarrage? = nil
+local nextBarrageId = 0
+local lastBarrageSurfaceIdx = 0
 local attackQueue: { string } = {}
 local atkStartedAt = 0
 local atkHitDone = false
@@ -659,6 +742,9 @@ local heavyCdUntil = 0
 local unparryCdUntil = 0
 local dashCdUntil = 0
 local dashDir = Vector3.new(0, 0, 1)
+local dashFaceDir = Vector3.new(0, 0, 1)
+local dashSpeed = 42
+local activeDashKind: BossDashKind = "FrontRoll"
 local activeTarget: Player? = nil
 local participants: { [Player]: boolean } = {}
 local rng = Random.new()
@@ -772,16 +858,159 @@ local function resetArenaToDormant(broadcastReset: boolean)
 	bossHum = nil
 	bossRoot = nil
 	activeAtk = nil
+	pendingBarrage = nil
 	activeTarget = nil
+	escapeLeaped = false
 	table.clear(attackQueue)
 	table.clear(participants)
 	phase = "Dormant"
 	combatState = "Chase"
 	BanditMineBuilder.SetArenaGateSealed(false)
+	BanditMineBuilder.SetCeilingRepairPromptEnabled(false)
+	BanditMineBuilder.SetCeilingPatched(false)
 	BanditMineBuilder.SetCeilingBreached(false)
 	if broadcastReset then
 		bossEvent:FireAllClients("FightReset", { bossId = BOSS_ID })
 	end
+end
+
+-- Wall-safe mobility validation so SideDash / FrontRoll / BackRoll NEVER clip walls or leave arena!
+local function canBossDashDirection(root: BasePart, dir: Vector3, dist: number): boolean
+	local arena = getArena()
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	if flat.Magnitude < 1e-4 then
+		return false
+	end
+	local u = flat.Unit
+	local endPos = root.Position + u * dist
+	local dx = endPos.X - arena.center.X
+	local dz = endPos.Z - arena.center.Z
+	if (dx * dx + dz * dz) > ((arena.radius - 6.0) ^ 2) then
+		return false
+	end
+	if endPos.Z > (arena.gateZ - 5.5) then
+		return false
+	end
+	-- Keep clear of the raised Throne dais on the far North rim
+	if endPos.Z < (arena.center.Z - 38.0) and math.abs(endPos.X - arena.center.X) < 18.0 then
+		return false
+	end
+	local exclude: { Instance } = {}
+	if bossModel then
+		table.insert(exclude, bossModel)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = exclude
+	local hit = workspace:Raycast(root.Position + Vector3.new(0, 1.0, 0), u * dist, rp)
+	return hit == nil
+end
+
+local function tryStartBossMobility(kind: BossDashKind, moveVec: Vector3, faceVec: Vector3, now: number): boolean
+	local root = bossRoot
+	local hum = bossHum
+	if not (root and hum and bossModel) then
+		return false
+	end
+	local isRoll = (kind == "FrontRoll" or kind == "BackRoll")
+	local checkDist = if isRoll then 14.5 else 12.5
+	if not canBossDashDirection(root, moveVec, checkDist) then
+		return false
+	end
+	local uMove = Vector3.new(moveVec.X, 0, moveVec.Z).Unit
+	local uFace = Vector3.new(faceVec.X, 0, faceVec.Z)
+	dashDir = uMove
+	dashFaceDir = if uFace.Magnitude > 1e-4 then uFace.Unit else uMove
+	dashSpeed = if isRoll then 42 else 44
+	activeDashKind = kind
+	dashCdUntil = now + rng:NextNumber(3.6, 5.2)
+	combatState = "Dash"
+	subStateUntil = now + (if isRoll then 0.38 else 0.30)
+	hum:MoveTo(root.Position)
+	setBossEnemyState("Dash")
+	setBossAnim(kind, 1.0)
+	bossEvent:FireAllClients("BossDash", {
+		bossModel = bossModel,
+		pos = root.Position,
+		dir = uMove,
+		kind = kind,
+	})
+	return true
+end
+
+-- Build Undertale Sans-style flickering red warning lane (Floor / Side Wall / Ceiling) targeting player!
+local function buildSansBarrageZone(bossPos: Vector3, targetPos: Vector3): PendingBarrage
+	local arena = getArena()
+	nextBarrageId += 1
+	local surfaces: { BarrageSurface } = { "Floor", "Wall", "Ceiling" }
+	lastBarrageSurfaceIdx = (lastBarrageSurfaceIdx % #surfaces) + 1
+	local surface = surfaces[lastBarrageSurfaceIdx]
+
+	-- Clamp target XZ inside safe arena floor
+	local toTarget = Vector3.new(targetPos.X - arena.center.X, 0, targetPos.Z - arena.center.Z)
+	local clampedPos = targetPos
+	if toTarget.Magnitude > arena.radius - 10 then
+		local c = arena.center + toTarget.Unit * (arena.radius - 10)
+		clampedPos = Vector3.new(c.X, arena.center.Y, c.Z)
+	end
+
+	if surface == "Floor" then
+		local aim = Vector3.new(clampedPos.X - bossPos.X, 0, clampedPos.Z - bossPos.Z)
+		local dir = if aim.Magnitude > 0.5 then aim.Unit else Vector3.new(0, 0, 1)
+		-- Place rectangular earthspike lane right across target's standing path!
+		local mid = Vector3.new(clampedPos.X, arena.center.Y + 5.0, clampedPos.Z)
+		local zoneCF = CFrame.lookAt(mid, mid + dir)
+		return {
+			id = nextBarrageId,
+			surface = "Floor",
+			zoneCF = zoneCF,
+			zoneSize = Vector3.new(11.5, 10.5, 26.0),
+			kbDir = Vector3.new(dir.X, 0.55, dir.Z).Unit,
+		}
+	elseif surface == "Wall" then
+		-- Nearest side perimeter wall relative to target -> horizontal iron-rock pillars shoot straight across!
+		local radial = Vector3.new(clampedPos.X - arena.center.X, 0, clampedPos.Z - arena.center.Z)
+		local wallOut = if radial.Magnitude > 2.0 then radial.Unit else Vector3.new(1, 0, 0)
+		-- Avoid shooting from the South Gate entrance archway; angle toward East or West walls!
+		if wallOut.Z > 0.65 then
+			wallOut = Vector3.new(if wallOut.X >= 0 then 0.92 else -0.92, 0, 0.35).Unit
+		end
+		local shootDir = -wallOut
+		local wallEdge = Vector3.new(arena.center.X + wallOut.X * (arena.radius - 2.0), arena.center.Y + 4.8, arena.center.Z + wallOut.Z * (arena.radius - 2.0))
+		local length = 36.0
+		local mid = wallEdge + shootDir * (length * 0.5)
+		local zoneCF = CFrame.lookAt(mid, mid + shootDir)
+		return {
+			id = nextBarrageId,
+			surface = "Wall",
+			zoneCF = zoneCF,
+			zoneSize = Vector3.new(12.0, 10.0, length),
+			kbDir = shootDir,
+		}
+	else
+		-- Ceiling drop barrage: iron-rock stalactite pillars plunge straight down onto target's zone!
+		local colHeight = math.max(18.0, arena.ceilingY - arena.center.Y)
+		local mid = Vector3.new(clampedPos.X, arena.center.Y + colHeight * 0.5, clampedPos.Z)
+		return {
+			id = nextBarrageId,
+			surface = "Ceiling",
+			zoneCF = CFrame.new(mid),
+			zoneSize = Vector3.new(14.0, colHeight, 14.0),
+			kbDir = Vector3.new(0, -1, 0),
+		}
+	end
+end
+
+local function isPointInZone(zoneCF: CFrame, zoneSize: Vector3, worldPos: Vector3): boolean
+	local loc = zoneCF:PointToObjectSpace(worldPos)
+	return math.abs(loc.X) <= (zoneSize.X * 0.5 + 1.4)
+		and math.abs(loc.Y) <= (zoneSize.Y * 0.5 + 1.8)
+		and math.abs(loc.Z) <= (zoneSize.Z * 0.5 + 1.4)
 end
 
 local function beginBossCutscene(initialPlayers: { Player }, now: number)
@@ -849,6 +1078,21 @@ local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: n
 	bossModel:SetAttribute("EnemyTelegraphWindup", spec.windup)
 	bossModel:SetAttribute("EnemyTelegraphT", workspace:GetServerTimeNow())
 	setBossAnim(spec.id, 1.0)
+
+	if spec.id == "SansBarrage" then
+		local tPos = if targetRoot then targetRoot.Position else (root.Position + atkDir * 12)
+		local bar = buildSansBarrageZone(root.Position, tPos)
+		pendingBarrage = bar
+		bossEvent:FireAllClients("BarrageTelegraph", {
+			id = bar.id,
+			surface = bar.surface,
+			zoneCF = bar.zoneCF,
+			zoneSize = bar.zoneSize,
+			telegraphDur = spec.hitTime,
+		})
+	else
+		pendingBarrage = nil
+	end
 	return true
 end
 
@@ -909,24 +1153,61 @@ local function onBossParried(targetModel: Model, _duration: number, fromPos: Vec
 	combatFeedback:FireAllClients("ParryRecoil", bossModel, nil, math.floor(BOSS_PARRY_RECOIL_DURATION * 10 + 0.5))
 end
 
-local function handleBossDefeated()
-	if phase == "Defeated" or phase == "Dormant" then
+local function finishBossEscapeAndReward()
+	if phase ~= "Escaping" then
 		return
 	end
+	local arena = getArena()
+	if bossModel and bossModel.Parent then
+		bossModel:Destroy()
+	end
+	bossModel = nil
+	bossHum = nil
+	bossRoot = nil
+	activeAtk = nil
+	pendingBarrage = nil
+	table.clear(attackQueue)
 	phase = "Defeated"
 	defeatedAt = os.clock()
-	activeAtk = nil
-	table.clear(attackQueue)
-	clearBossTelegraph()
-	setBossEnemyState("Dead")
-	setBossAnim("Dead", 1.0)
-	-- Immediately open the Iron/Stone Gate upon Boss defeat!
-	BanditMineBuilder.SetArenaGateSealed(false)
 
-	-- Reward every participant with Gold
+	-- Shatter / open the Stone-Iron Arena Gate & activate the Ceiling Repair Station!
+	BanditMineBuilder.SetArenaGateSealed(false)
+	BanditMineBuilder.SetCeilingRepairPromptEnabled(true)
+
+	-- Collect every participant + anyone alive inside the arena
+	for _, p in collectAlivePlayersInArena() do
+		participants[p] = true
+	end
+
+	-- Immediately grant Gold, EXP, Old Greatsword, Heavyweight Boss Soul, Bestiary & Quest progress!
 	for p in participants do
 		if p.Parent then
-			EconomyService.AddGold(p, BOSS_GOLD_REWARD)
+			ProgressionService.GrantReward(p, BOSS_GOLD_REWARD, BOSS_EXP_REWARD, "The Bandit King Driven Off")
+
+			local gotWeapon = CombatService.GrantWeapon(p, BOSS_WEAPON_DROP)
+			if gotWeapon then
+				rewardNotify:FireClient(p, "WeaponDrop", {
+					weaponId = BOSS_WEAPON_DROP,
+					weaponName = "Old Greatsword",
+					rarity = "Boss Drop",
+				})
+			end
+
+			SoulService.UnlockSoul(p, BOSS_SOUL_DROP)
+
+			local slot = PlayerDataService.GetActiveSlot(p)
+			if slot then
+				slot.kills += 1
+				if type(slot.bestiary) ~= "table" then
+					slot.bestiary = {}
+				end
+				slot.bestiary[BOSS_ID] = (slot.bestiary[BOSS_ID] or 0) + 1
+				p:SetAttribute("Bestiary_" .. BOSS_ID, slot.bestiary[BOSS_ID])
+				PlayerDataService.MarkDirty(p)
+				PlayerDataService.PushProfileState(p)
+			end
+
+			QuestDialogueService.OnBossDefeated(p, BOSS_ID)
 		end
 	end
 
@@ -934,15 +1215,70 @@ local function handleBossDefeated()
 		bossId = BOSS_ID,
 		bossName = BOSS_NAME,
 		goldReward = BOSS_GOLD_REWARD,
-		gatePos = Vector3.new(getArena().center.X, getArena().center.Y, getArena().gateZ),
+		expReward = BOSS_EXP_REWARD,
+		weaponName = "Old Greatsword",
+		soulName = "Heavyweight",
+		gatePos = Vector3.new(arena.center.X, arena.center.Y, arena.gateZ),
 	})
 end
 
-local function onBossDamaged(targetModel: Model, _sourceModel: Model?, _amount: number, isHeavy: boolean?)
+local function beginBossEscape()
+	if phase ~= "Combat" then
+		return
+	end
+	local arena = getArena()
+	phase = "Escaping"
+	phaseStartedAt = os.clock()
+	escapeLeaped = false
+	activeAtk = nil
+	pendingBarrage = nil
+	table.clear(attackQueue)
+	clearBossTelegraph()
+
+	if bossModel and bossModel.Parent then
+		bossModel:SetAttribute("BossDefeatedHpZero", true)
+	end
+	if bossRoot and bossRoot.Parent then
+		bossRoot.Anchored = true
+		bossRoot.AssemblyLinearVelocity = Vector3.zero
+		escapeStartPos = bossRoot.Position
+		if activeTarget and activeTarget.Character then
+			local pHrp = activeTarget.Character:FindFirstChild("HumanoidRootPart")
+			if pHrp and pHrp:IsA("BasePart") then
+				faceFlat(bossRoot, pHrp.Position - bossRoot.Position)
+			end
+		end
+	end
+	setBossEnemyState("Escaping")
+	setBossAnim("EscapeKneel", 1.0)
+
+	bossEvent:FireAllClients("BossEscaping", {
+		bossId = BOSS_ID,
+		bossName = BOSS_NAME,
+		bossModel = bossModel,
+		dialogue = "Heh... keep the scrap. We're not done yet.",
+		landPos = escapeStartPos,
+		breachPos = Vector3.new(arena.center.X, arena.ceilingY, arena.center.Z),
+	})
+end
+
+local function onBossDamaged(targetModel: Model, sourceModel: Model?, _amount: number, isHeavy: boolean?)
 	if targetModel ~= bossModel or phase ~= "Combat" or not (bossModel and bossHum) then
 		return
 	end
 	local now = os.clock()
+	if sourceModel then
+		local attacker = Players:GetPlayerFromCharacter(sourceModel)
+		if attacker then
+			participants[attacker] = true
+		end
+	end
+
+	if bossHum.Health <= 0.5 then
+		beginBossEscape()
+		return
+	end
+
 	if combatState ~= "Staggered" then
 		local poiseDmg = if isHeavy then 20 else 7
 		bossPoise = math.max(0, bossPoise - poiseDmg)
@@ -950,18 +1286,29 @@ local function onBossDamaged(targetModel: Model, _sourceModel: Model?, _amount: 
 		bossModel:SetAttribute("EnemyPoise", bossPoise)
 		if bossPoise <= 0 then
 			enterBossStagger(BOSS_STAGGER_DURATION, nil, now)
+			return
 		end
 	end
 
-	if bossHum.Health <= 0 then
-		handleBossDefeated()
+	-- Reactive BackRoll evade when crowded closely during Chase or Recover (never during Stagger/Attack!)
+	if (combatState == "Chase" or combatState == "Recover") and now >= dashCdUntil and bossRoot and sourceModel then
+		local srcRoot = sourceModel:FindFirstChild("HumanoidRootPart")
+		if srcRoot and srcRoot:IsA("BasePart") then
+			local away = Vector3.new(bossRoot.Position.X - srcRoot.Position.X, 0, bossRoot.Position.Z - srcRoot.Position.Z)
+			if away.Magnitude <= 9.5 and away.Magnitude > 0.4 and rng:NextNumber() < 0.30 then
+				tryStartBossMobility("BackRoll", away.Unit, -away.Unit, now)
+			end
+		end
 	end
 end
 
-local function pickBossPattern(now: number): BossPattern
+local function pickBossPattern(now: number, flatDist: number): BossPattern
 	local pool: { BossPattern } = {}
 	local totalW = 0
 	for _, pat in BOSS_PATTERNS do
+		if flatDist < pat.minDist or flatDist > pat.maxDist then
+			continue
+		end
 		if pat.usesUnparryable and now < unparryCdUntil then
 			continue
 		end
@@ -993,7 +1340,8 @@ local function stepBossCombat(dt: number, now: number)
 		resetArenaToDormant(true)
 		return
 	end
-	if hum.Health <= 0 then
+	if hum.Health <= 0.5 then
+		beginBossEscape()
 		return
 	end
 
@@ -1041,6 +1389,9 @@ local function stepBossCombat(dt: number, now: number)
 
 	-- 1. Staggered / ParryRecoil / Recover timers
 	if combatState == "Staggered" or combatState == "ParryRecoil" or combatState == "Recover" then
+		if combatState == "Recover" and bestRoot then
+			faceFlat(root, bestRoot.Position - root.Position)
+		end
 		if now >= subStateUntil then
 			if combatState == "Staggered" then
 				bossPoise = BOSS_POISE_MAX
@@ -1053,20 +1404,23 @@ local function stepBossCombat(dt: number, now: number)
 		return
 	end
 
-	-- 2. Aggressive Dash gap-closer (makes cloak stream dramatically!)
+	-- 2. Boss Mobility: SideDashL, SideDashR, FrontRoll, BackRoll (with arena wall safety!)
 	if combatState == "Dash" then
-		if now >= subStateUntil then
+		if now >= subStateUntil or not canBossDashDirection(root, dashDir, 3.0) then
 			root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
 			combatState = "Chase"
 			setBossEnemyState("Chase")
-			if bestRoot and bestDist <= 15.0 then
-				startBossAttackStep("GreatswordSlash1", bestRoot, now)
+			if activeDashKind == "FrontRoll" and bestRoot and bestDist <= 15.5 then
+				table.clear(attackQueue)
+				table.insert(attackQueue, "GreatswordCombo2")
+				table.insert(attackQueue, "GreatswordCombo3")
+				startBossAttackStep("GreatswordCombo1", bestRoot, now)
 			else
 				setBossAnim("Idle", 1.0)
 			end
 		else
-			faceFlat(root, dashDir)
-			root.AssemblyLinearVelocity = Vector3.new(dashDir.X * 44, root.AssemblyLinearVelocity.Y, dashDir.Z * 44)
+			faceFlat(root, dashFaceDir)
+			root.AssemblyLinearVelocity = Vector3.new(dashDir.X * dashSpeed, root.AssemblyLinearVelocity.Y, dashDir.Z * dashSpeed)
 		end
 		return
 	end
@@ -1075,7 +1429,7 @@ local function stepBossCombat(dt: number, now: number)
 	if combatState == "Attack" and activeAtk then
 		local spec = activeAtk
 		local elapsed = now - atkStartedAt
-		if elapsed < spec.windup * 0.60 and bestRoot then
+		if elapsed < spec.windup * 0.62 and bestRoot then
 			local flat = Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z)
 			if flat.Magnitude > 1e-4 then
 				atkDir = flat.Unit
@@ -1085,7 +1439,7 @@ local function stepBossCombat(dt: number, now: number)
 
 		if not atkLungeDone and elapsed >= math.max(0, spec.windup - 0.04) then
 			atkLungeDone = true
-			if spec.lungeSpeed > 0 then
+			if spec.lungeSpeed > 0 and canBossDashDirection(root, atkDir, 6.0) then
 				root.AssemblyLinearVelocity = atkDir * spec.lungeSpeed + Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
 			end
 		end
@@ -1093,27 +1447,74 @@ local function stepBossCombat(dt: number, now: number)
 		if not atkHitDone and elapsed >= spec.hitTime then
 			atkHitDone = true
 			clearBossTelegraph()
-			if spec.id == "IronArmEarthshatter" then
-				combatFeedback:FireAllClients("GolemSlam", model, root.Position, math.floor(spec.reach * 10 + 0.5))
-			elseif spec.id == "HeavyOverheadCleave" then
-				combatFeedback:FireAllClients("GolemSwipe", model, root.Position + atkDir * 6.0, 1)
-			end
-			local originCF = CFrame.lookAt(root.Position, root.Position + atkDir)
-			for _, p in alivePlayers do
-				local char = p.Character
-				local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
-				if char and pHrp and pHrp:IsA("BasePart") then
-					if isTargetInCone(originCF, pHrp.Position, spec.reach, spec.halfAngleDeg, spec.heightTol) then
-						local kb = atkDir
-						if spec.halfAngleDeg >= 180 then
-							local rad = Vector3.new(pHrp.Position.X - root.Position.X, 0, pHrp.Position.Z - root.Position.Z)
-							if rad.Magnitude > 1e-4 then
-								kb = rad.Unit
+
+			if spec.id == "SansBarrage" and pendingBarrage then
+				local bar = pendingBarrage
+				pendingBarrage = nil
+				bossEvent:FireAllClients("BarrageStrike", {
+					id = bar.id,
+					surface = bar.surface,
+					zoneCF = bar.zoneCF,
+					zoneSize = bar.zoneSize,
+				})
+				for _, p in alivePlayers do
+					local char = p.Character
+					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+					if char and pHrp and pHrp:IsA("BasePart") then
+						if isPointInZone(bar.zoneCF, bar.zoneSize, pHrp.Position) then
+							-- UNPARRYABLE (pierces Parry) YET BLOCKABLE (holding F reduces damage cleanly!)
+							DamageService.ApplyDamage(
+								char,
+								spec.damage,
+								model,
+								bar.kbDir,
+								spec.knockback,
+								true,
+								nil,
+								nil,
+								true,
+								true
+							)
+							if combatState ~= "Attack" or phase ~= "Combat" then
+								return
 							end
 						end
-						DamageService.ApplyDamage(char, spec.damage, model, kb, spec.knockback, spec.heavy, nil, nil, spec.unparryable)
-						if combatState ~= "Attack" then
-							return
+					end
+				end
+			else
+				if spec.id == "IronGroundSlam" then
+					combatFeedback:FireAllClients("GolemSlam", model, root.Position, math.floor(spec.reach * 10 + 0.5))
+				elseif spec.id == "IronGripOverhead" then
+					combatFeedback:FireAllClients("GolemSwipe", model, root.Position + atkDir * 6.0, 1)
+				end
+				local originCF = CFrame.lookAt(root.Position, root.Position + atkDir)
+				for _, p in alivePlayers do
+					local char = p.Character
+					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+					if char and pHrp and pHrp:IsA("BasePart") then
+						if isTargetInCone(originCF, pHrp.Position, spec.reach, spec.halfAngleDeg, spec.heightTol) then
+							local kb = atkDir
+							if spec.halfAngleDeg >= 180 then
+								local rad = Vector3.new(pHrp.Position.X - root.Position.X, 0, pHrp.Position.Z - root.Position.Z)
+								if rad.Magnitude > 1e-4 then
+									kb = rad.Unit
+								end
+							end
+							DamageService.ApplyDamage(
+								char,
+								spec.damage,
+								model,
+								kb,
+								spec.knockback,
+								spec.heavy,
+								nil,
+								nil,
+								spec.unparryable,
+								spec.blockable
+							)
+							if combatState ~= "Attack" or phase ~= "Combat" then
+								return
+							end
 						end
 					end
 				end
@@ -1122,48 +1523,62 @@ local function stepBossCombat(dt: number, now: number)
 
 		if elapsed >= spec.duration then
 			local nextStep = if #attackQueue > 0 then table.remove(attackQueue, 1) else nil
-			if nextStep and bestRoot and bestDist <= 16.5 then
+			if nextStep and bestRoot and bestDist <= 18.5 then
 				startBossAttackStep(nextStep, bestRoot, now)
 				return
 			end
 			table.clear(attackQueue)
 			activeAtk = nil
+			pendingBarrage = nil
+			-- Generous Early-Boss recovery window (1.15 - 1.40s) so players can win cleanly via dodge & spacing!
 			combatState = "Recover"
-			subStateUntil = now + rng:NextNumber(0.45, 0.78)
+			subStateUntil = now + rng:NextNumber(1.15, 1.40)
 			setBossEnemyState("Recover")
 			setBossAnim("Idle", 1.0)
 		end
 		return
 	end
 
-	-- 4. Chase & Attack Selection
+	-- 4. Chase, Mobility & Pattern Selection
 	if bestRoot then
 		local toTarget = Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z)
 		local flatDist = toTarget.Magnitude
-		if flatDist <= 13.5 then
-			local pat = pickBossPattern(now)
+		local dirTo = if flatDist > 1e-4 then toTarget.Unit else Vector3.new(0, 0, 1)
+
+		if flatDist <= 15.0 then
+			local pat = pickBossPattern(now, flatDist)
 			table.clear(attackQueue)
 			for i = 2, #pat.steps do
 				table.insert(attackQueue, pat.steps[i])
 			end
 			startBossAttackStep(pat.steps[1], bestRoot, now)
 			return
-		elseif flatDist >= 20.0 and flatDist <= 42.0 and now >= dashCdUntil then
-			-- Aggressive gap-closer dash!
-			dashCdUntil = now + rng:NextNumber(4.5, 6.5)
-			dashDir = toTarget.Unit
-			combatState = "Dash"
-			subStateUntil = now + 0.36
-			setBossEnemyState("Dash")
-			setBossAnim("Dash", 1.0)
+		elseif flatDist > 15.0 and flatDist <= 46.0 and now >= unparryCdUntil and rng:NextNumber() < 0.045 then
+			-- Long/mid-range Sans-style Iron/Rock Barrage to pressure distant players!
+			table.clear(attackQueue)
+			startBossAttackStep("SansBarrage", bestRoot, now)
 			return
-		else
-			faceFlat(root, toTarget)
-			hum.WalkSpeed = BOSS_WALK_SPEED
-			hum:MoveTo(bestRoot.Position)
-			if model:GetAttribute("BossAnim") ~= "Run" then
-				setBossAnim("Run", 1.0)
+		elseif flatDist >= 17.5 and flatDist <= 42.0 and now >= dashCdUntil then
+			-- Forward Roll gap-closer!
+			if tryStartBossMobility("FrontRoll", dirTo, dirTo, now) then
+				return
 			end
+		elseif flatDist >= 10.5 and flatDist <= 20.0 and now >= dashCdUntil and rng:NextNumber() < 0.04 then
+			-- Tactical Side Dash (Left or Right) circling the player!
+			local rightVec = Vector3.new(-dirTo.Z, 0, dirTo.X)
+			local goRight = rng:NextNumber() < 0.5
+			local kind: BossDashKind = if goRight then "SideDashR" else "SideDashL"
+			local moveV = if goRight then rightVec else -rightVec
+			if tryStartBossMobility(kind, moveV, dirTo, now) then
+				return
+			end
+		end
+
+		faceFlat(root, toTarget)
+		hum.WalkSpeed = BOSS_WALK_SPEED
+		hum:MoveTo(bestRoot.Position)
+		if model:GetAttribute("BossAnim") ~= "Run" then
+			setBossAnim("Run", 1.0)
 		end
 	end
 end
@@ -1175,6 +1590,22 @@ function BanditKingBossService.Start()
 		return
 	end
 	started = true
+	onBossAssetsLoaded = function()
+		task.defer(function()
+			local previews = ReplicatedStorage:FindFirstChild("BestiaryPreviews")
+			if not previews then
+				local f = Instance.new("Folder")
+				f.Name = "BestiaryPreviews"
+				f.Parent = ReplicatedStorage
+				previews = f
+			end
+			if previews and not previews:FindFirstChild(BOSS_ID) then
+				local previewModel, _, _ = buildBanditKingModel(CFrame.identity, BOSS_BASE_HP)
+				previewModel.Name = BOSS_ID
+				previewModel.Parent = previews
+			end
+		end)
+	end
 	preloadBossCatalogAssets()
 
 	DamageService.RegisterStaggerHandler(onBossParried)
@@ -1208,8 +1639,8 @@ function BanditKingBossService.Start()
 				end
 			end
 		elseif phase == "CutsceneLookup" then
-			if now - phaseStartedAt >= 0.72 then
-				-- CEILING BREACH + SLOW-MO AERIAL PLUNGE!
+			if now - phaseStartedAt >= 0.68 then
+				-- V2 ULTRAKILL CEILING BREACH + BRIEF SLOW-MO AERIAL PLUNGE!
 				phase = "CutscenePlunge"
 				phaseStartedAt = now
 				BanditMineBuilder.SetCeilingBreached(true)
@@ -1222,29 +1653,31 @@ function BanditKingBossService.Start()
 				bossModel = m
 				bossHum = hum
 				bossRoot = hrp
-				hum.Died:Connect(handleBossDefeated)
+				hum:GetPropertyChangedSignal("Health"):Connect(function()
+					if phase == "Combat" and hum.Health <= 0.5 then
+						beginBossEscape()
+					end
+				end)
 
 				bossEvent:FireAllClients("CeilingBreach", {
 					bossId = BOSS_ID,
 					bossModel = m,
 					breachPos = Vector3.new(arena.center.X, arena.ceilingY, arena.center.Z),
 					landPos = arena.center,
-					slowMoDur = 0.85,
+					slowMoDur = 0.78,
 				})
 			end
 		elseif phase == "CutscenePlunge" then
-			local u = math.clamp((now - phaseStartedAt) / 0.85, 0, 1)
-			-- Slow-mo aerial hang curve (drops fast through breach -> slows dramatically mid-air -> snaps into landing!)
+			local u = math.clamp((now - phaseStartedAt) / 0.78, 0, 1)
+			-- V2 ULTRAKILL plunge timing: explosive smash through ceiling -> crisp slow-mo mid-air hang -> sudden 100% impact snap!
 			local slowCurve: number
-			if u < 0.25 then
-				slowCurve = (u / 0.25) * 0.34
-			elseif u < 0.82 then
-				-- Iconic V2 ULTRAKILL slow-mo mid-air glide!
-				slowCurve = 0.34 + ((u - 0.25) / 0.57) * 0.30
+			if u < 0.22 then
+				slowCurve = (u / 0.22) * 0.36
+			elseif u < 0.78 then
+				slowCurve = 0.36 + ((u - 0.22) / 0.56) * 0.24
 			else
-				-- Sudden snap back to 100% impact speed!
-				local snap = (u - 0.82) / 0.18
-				slowCurve = 0.64 + (snap * snap) * 0.36
+				local snap = (u - 0.78) / 0.22
+				slowCurve = 0.60 + (snap * snap) * 0.40
 			end
 			if bossRoot and bossRoot.Parent then
 				local startY = arena.ceilingY + 5.5
@@ -1267,7 +1700,7 @@ function BanditKingBossService.Start()
 			end
 
 			if u >= 1 then
-				-- IMPACT AT 100% SPEED!
+				-- INSTANT 100% SPEED IMPACT -> V2 Crouch -> Slow Stand -> Iron Arm Gesture + "Looking for this?"
 				phase = "CutsceneLand"
 				phaseStartedAt = now
 				setBossAnim("HeroLand", 1.0)
@@ -1279,7 +1712,7 @@ function BanditKingBossService.Start()
 				})
 			end
 		elseif phase == "CutsceneLand" then
-			if now - phaseStartedAt >= 1.15 then
+			if now - phaseStartedAt >= 1.65 then
 				-- Boss uses his Iron Right Arm to slam the Stone & Iron Arena Gate shut!
 				phase = "CutsceneGateSeal"
 				phaseStartedAt = now
@@ -1292,7 +1725,7 @@ function BanditKingBossService.Start()
 				})
 			end
 		elseif phase == "CutsceneGateSeal" then
-			if now - phaseStartedAt >= 0.85 then
+			if now - phaseStartedAt >= 0.78 then
 				-- Fight Begins! Unanchor Boss, take Server network ownership, enable Boss HUD & Music!
 				phase = "Combat"
 				phaseStartedAt = now
@@ -1318,15 +1751,34 @@ function BanditKingBossService.Start()
 			end
 		elseif phase == "Combat" then
 			stepBossCombat(dt, now)
+		elseif phase == "Escaping" then
+			local elapsed = now - phaseStartedAt
+			if elapsed >= 1.30 and not escapeLeaped then
+				escapeLeaped = true
+				setBossAnim("EscapeJump", 1.0)
+				if bossRoot and bossRoot.Parent then
+					escapeStartPos = bossRoot.Position
+				end
+				bossEvent:FireAllClients("BossEscapeLeap", {
+					bossModel = bossModel,
+					fromPos = escapeStartPos,
+					breachPos = Vector3.new(arena.center.X, arena.ceilingY, arena.center.Z),
+				})
+			end
+			if escapeLeaped and bossRoot and bossRoot.Parent then
+				local u = math.clamp((elapsed - 1.30) / 0.62, 0, 1)
+				local easeUp = u * u * (2.2 - 1.2 * u)
+				local goalPos = Vector3.new(arena.center.X, arena.ceilingY + 18.0, arena.center.Z)
+				local p = escapeStartPos:Lerp(goalPos, easeUp)
+				bossRoot.CFrame = CFrame.new(p) * (bossRoot.CFrame - bossRoot.CFrame.Position)
+			end
+			if elapsed >= 1.94 then
+				finishBossEscapeAndReward()
+			end
 		elseif phase == "Defeated" then
 			local elapsed = now - defeatedAt
-			if elapsed >= 4.0 and bossModel and bossModel.Parent then
-				bossModel:Destroy()
-				bossModel = nil
-				bossHum = nil
-				bossRoot = nil
-			end
-			if elapsed >= BOSS_RESPAWN_COOLDOWN or (elapsed >= 12.0 and #collectAlivePlayersInArena() == 0) then
+			-- Only reset arena once all players leave (so players have peaceful time to patch the ceiling hole!)
+			if elapsed >= BOSS_RESPAWN_COOLDOWN and #collectAlivePlayersInArena() == 0 then
 				resetArenaToDormant(false)
 			end
 		end

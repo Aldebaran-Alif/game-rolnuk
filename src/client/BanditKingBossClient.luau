@@ -81,6 +81,248 @@ type FallingBoulder = {
 }
 local fallingBoulders: { FallingBoulder } = {}
 
+-- Undertale Sans-style flickering red warning zones (Floor / Wall / Ceiling)
+type ActiveBarrageWarn = {
+	id: number,
+	part: Part,
+	box: SelectionBox,
+	startedAt: number,
+	duration: number,
+}
+local activeBarrageWarns: { ActiveBarrageWarn } = {}
+
+local function spawnPlungeAirStreak(topPos: Vector3, bottomPos: Vector3, durationSec: number)
+	local container = PilgrammedVfxAssets.GetContainer()
+	local mid = topPos:Lerp(bottomPos, 0.5)
+	local len = (topPos - bottomPos).Magnitude
+	local streak = Instance.new("Part")
+	streak.Name = "V2PlungeStreak"
+	streak.Anchored = true
+	streak.CanCollide = false
+	streak.CanQuery = false
+	streak.CanTouch = false
+	streak.CastShadow = false
+	streak.Material = Enum.Material.Neon
+	streak.Color = Color3.fromRGB(255, 224, 158)
+	streak.Transparency = 0.25
+	streak.Size = Vector3.new(0.75, math.max(4, len), 0.75)
+	streak.CFrame = CFrame.new(mid)
+	streak.Parent = container
+	TweenService:Create(streak, TweenInfo.new(durationSec, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Transparency = 1,
+		Size = Vector3.new(2.2, math.max(4, len), 2.2),
+	}):Play()
+	Debris:AddItem(streak, durationSec + 0.08)
+end
+
+local function clearBarrageWarnById(id: number)
+	local i = 1
+	while i <= #activeBarrageWarns do
+		local w = activeBarrageWarns[i]
+		if w.id == id then
+			if w.part.Parent then
+				w.part:Destroy()
+			end
+			table.remove(activeBarrageWarns, i)
+		else
+			i += 1
+		end
+	end
+end
+
+local function spawnBarrageTelegraph(id: number, surface: string, zoneCF: CFrame, zoneSize: Vector3, duration: number)
+	local container = PilgrammedVfxAssets.GetContainer()
+	local part = Instance.new("Part")
+	part.Name = "SansBarrageWarn_" .. tostring(id)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Color = Color3.fromRGB(255, 34, 38)
+	part.Transparency = 0.58
+
+	-- Position a crisp red highlight plate/prism cleanly on Floor, Side Wall, or Ceiling!
+	if surface == "Floor" then
+		part.Size = Vector3.new(zoneSize.X, 0.35, zoneSize.Z)
+		part.CFrame = zoneCF * CFrame.new(0, -zoneSize.Y * 0.5 + 0.25, 0)
+	elseif surface == "Wall" then
+		part.Size = Vector3.new(zoneSize.X, zoneSize.Y * 0.72, zoneSize.Z)
+		part.CFrame = zoneCF
+	else
+		-- Ceiling warning prism highlighting the exact drop column & ceiling impact slab
+		part.Size = Vector3.new(zoneSize.X, zoneSize.Y, zoneSize.Z)
+		part.CFrame = zoneCF
+	end
+	part.Parent = container
+
+	local sel = Instance.new("SelectionBox")
+	sel.Adornee = part
+	sel.Color3 = Color3.fromRGB(255, 52, 52)
+	sel.SurfaceColor3 = Color3.fromRGB(255, 24, 30)
+	sel.LineThickness = 0.14
+	sel.Transparency = 0.05
+	sel.SurfaceTransparency = 0.76
+	sel.Parent = part
+
+	table.insert(activeBarrageWarns, {
+		id = id,
+		part = part,
+		box = sel,
+		startedAt = os.clock(),
+		duration = math.max(0.25, duration),
+	})
+end
+
+local function stepBarrageWarns(now: number)
+	local i = 1
+	while i <= #activeBarrageWarns do
+		local w = activeBarrageWarns[i]
+		local elapsed = now - w.startedAt
+		if not w.part.Parent or elapsed >= w.duration + 0.12 then
+			if w.part.Parent then
+				w.part:Destroy()
+			end
+			table.remove(activeBarrageWarns, i)
+		else
+			-- Classic Undertale Sans sharp red-white warning flicker (~13 Hz)!
+			local flashOn = (math.floor(elapsed * 24) % 2) == 0
+			local urg = math.clamp(elapsed / w.duration, 0, 1)
+			w.part.Color = if flashOn then Color3.fromRGB(255, 42, 42) else Color3.fromRGB(255, 196, 172)
+			w.part.Transparency = if flashOn then (0.48 - 0.16 * urg) else 0.78
+			w.box.Color3 = if flashOn then Color3.fromRGB(255, 36, 40) else Color3.fromRGB(255, 224, 210)
+			w.box.SurfaceTransparency = if flashOn then 0.68 else 0.90
+			i += 1
+		end
+	end
+end
+
+local function spawnBarrageStrike(id: number, surface: string, zoneCF: CFrame, zoneSize: Vector3)
+	clearBarrageWarnById(id)
+	local container = PilgrammedVfxAssets.GetContainer()
+	local impactPos = zoneCF.Position
+	SfxController.Play("BossGateSeal", nil, { isLocal = true, volumeMult = 0.85, pitchMult = 1.18 })
+	PilgrammedVfxAssets.TriggerCameraShake(0.46, impactPos, 115)
+
+	if surface == "Floor" then
+		-- 8 jagged Iron & Stone Earthspikes erupting upward along the lane!
+		local count = 8
+		for idx = 1, count do
+			local u = ((idx - 0.5) / count) - 0.5
+			local ox = (if idx % 2 == 0 then 2.2 else -2.2) + (math.random() - 0.5) * 1.4
+			local oz = u * (zoneSize.Z - 2.6)
+			local spikeH = 9.5 + (idx % 3) * 2.4
+			local spikeW = 2.6 + (idx % 2) * 0.8
+			local isIron = (idx % 2 == 0)
+
+			local sp = Instance.new("Part")
+			sp.Name = "EarthspikePillar_" .. tostring(idx)
+			sp.Anchored = true
+			sp.CanCollide = false
+			sp.CanQuery = false
+			sp.CanTouch = false
+			sp.CastShadow = false
+			sp.Size = Vector3.new(spikeW, spikeH, spikeW)
+			sp.Color = if isIron then Color3.fromRGB(64, 68, 76) else Color3.fromRGB(88, 78, 68)
+			sp.Material = if isIron then Enum.Material.Metal else Enum.Material.Rock
+			local baseY = -zoneSize.Y * 0.5
+			local tilt = CFrame.Angles(math.rad((math.random() - 0.5) * 14), math.rad(idx * 35), math.rad((math.random() - 0.5) * 14))
+			local startCF = zoneCF * CFrame.new(ox, baseY - spikeH * 0.5, oz) * tilt
+			local peakCF = zoneCF * CFrame.new(ox, baseY + spikeH * 0.44, oz) * tilt
+			sp.CFrame = startCF
+			sp.Parent = container
+
+			TweenService:Create(sp, TweenInfo.new(0.11, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = peakCF }):Play()
+			task.delay(0.55, function()
+				if sp.Parent then
+					TweenService:Create(sp, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						CFrame = startCF,
+						Transparency = 1,
+					}):Play()
+				end
+			end)
+			Debris:AddItem(sp, 0.90)
+		end
+		PilgrammedVFX.PlayRockSlamImpact(zoneCF * Vector3.new(0, -zoneSize.Y * 0.5, 0), 11.0)
+	elseif surface == "Wall" then
+		-- 6 heavy Iron & Rock Wall Pillars blasting horizontally across the arena lane!
+		local count = 6
+		for idx = 1, count do
+			local row = math.floor((idx - 1) / 3) -- 0 or 1
+			local col = (idx - 1) % 3 - 1 -- -1, 0, 1
+			local ox = col * 3.4 + (math.random() - 0.5) * 0.8
+			local oy = (if row == 0 then -2.0 else 2.0) + (math.random() - 0.5) * 0.7
+			local len = zoneSize.Z * (0.88 + (idx % 2) * 0.14)
+			local isIron = (idx % 2 == 1)
+
+			local sp = Instance.new("Part")
+			sp.Name = "WallIronPillar_" .. tostring(idx)
+			sp.Anchored = true
+			sp.CanCollide = false
+			sp.CanQuery = false
+			sp.CanTouch = false
+			sp.CastShadow = false
+			sp.Size = Vector3.new(2.2, 2.2, len)
+			sp.Color = if isIron then Color3.fromRGB(68, 72, 82) else Color3.fromRGB(86, 76, 68)
+			sp.Material = if isIron then Enum.Material.Metal else Enum.Material.Rock
+			-- Shoot forward along -Z of zoneCF (zoneCF looks along shootDir!)
+			local startCF = zoneCF * CFrame.new(ox, oy, zoneSize.Z * 0.65)
+			local peakCF = zoneCF * CFrame.new(ox, oy, 0)
+			sp.CFrame = startCF
+			sp.Parent = container
+
+			TweenService:Create(sp, TweenInfo.new(0.12, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), { CFrame = peakCF }):Play()
+			task.delay(0.54, function()
+				if sp.Parent then
+					TweenService:Create(sp, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						CFrame = startCF,
+						Transparency = 1,
+					}):Play()
+				end
+			end)
+			Debris:AddItem(sp, 0.90)
+		end
+	else
+		-- Ceiling Stalactite Iron-Rock Barrage plunging straight down from above!
+		local count = 7
+		for idx = 1, count do
+			local ang = (idx / count) * math.pi * 2
+			local rad = if idx == 1 then 0 else (3.6 + (idx % 2) * 2.2)
+			local ox = math.cos(ang) * rad
+			local oz = math.sin(ang) * rad
+			local h = 11.5 + (idx % 3) * 2.5
+			local isIron = (idx % 2 == 0)
+
+			local sp = Instance.new("Part")
+			sp.Name = "CeilingRockSpike_" .. tostring(idx)
+			sp.Anchored = true
+			sp.CanCollide = false
+			sp.CanQuery = false
+			sp.CanTouch = false
+			sp.CastShadow = false
+			sp.Size = Vector3.new(2.6, h, 2.6)
+			sp.Color = if isIron then Color3.fromRGB(64, 68, 76) else Color3.fromRGB(84, 74, 66)
+			sp.Material = if isIron then Enum.Material.Metal else Enum.Material.Rock
+			local startCF = zoneCF * CFrame.new(ox, zoneSize.Y * 0.5 + 3.0, oz) * CFrame.Angles(0, ang, 0)
+			local peakCF = zoneCF * CFrame.new(ox, -zoneSize.Y * 0.5 + h * 0.44, oz) * CFrame.Angles(0, ang, 0)
+			sp.CFrame = startCF
+			sp.Parent = container
+
+			TweenService:Create(sp, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = peakCF }):Play()
+			task.delay(0.60, function()
+				if sp.Parent then
+					TweenService:Create(sp, TweenInfo.new(0.28), { Transparency = 1 }):Play()
+				end
+			end)
+			Debris:AddItem(sp, 0.95)
+		end
+		task.delay(0.12, function()
+			PilgrammedVFX.PlayRockSlamImpact(zoneCF * Vector3.new(0, -zoneSize.Y * 0.5, 0), 12.5)
+		end)
+	end
+end
+
 -- ============================================================================
 -- PILGRAMMED INK THEME BOSS HUD (Top-Center HP + Poise Bar & Above-Vitals Dialogue)
 -- ============================================================================
@@ -286,7 +528,7 @@ local function buildBossHud()
 	vWrap.Name = "BossVictoryBanner"
 	vWrap.AnchorPoint = Vector2.new(0.5, 0.5)
 	vWrap.Position = UDim2.new(0.5, 0, 0.30, 0)
-	vWrap.Size = UDim2.fromOffset(480, 56)
+	vWrap.Size = UDim2.fromOffset(640, 68)
 	vWrap.BackgroundTransparency = 1
 	vWrap.Visible = false
 	vWrap.Parent = sg
@@ -297,7 +539,8 @@ local function buildBossHud()
 	vLbl.Size = UDim2.fromScale(1, 1)
 	vLbl.BackgroundTransparency = 1
 	vLbl.FontFace = InkTheme.FONT_TITLE
-	vLbl.TextSize = 30
+	vLbl.TextSize = 26
+	vLbl.TextWrapped = true
 	vLbl.TextColor3 = Color3.fromRGB(255, 226, 128)
 	vLbl.Text = ""
 	vLbl.ZIndex = 9
@@ -588,16 +831,31 @@ local function stepBossRigAndCloak(dt: number, now: number)
 		lHipTf = CFrame.Angles(math.rad(-22), 0, math.rad(-8))
 		actionSwayX = 0.95 -- Cloak whips dramatically upward behind him while falling!
 	elseif anim == "HeroLand" then
-		-- 3-point superhero crater kneel -> rises menacingly to full height!
-		local rise = math.clamp((elapsed - 0.35) / 0.65, 0, 1)
-		local k = 1 - (rise * rise * (3 - 2 * rise))
-		rootTf = CFrame.new(0, 0, -1.65 * k) * CFrame.Angles(math.rad(-38 * k), math.rad(-18 * k), 0)
-		neckTf = CFrame.Angles(math.rad(34 * k), math.rad(14 * k), 0)
-		rShTf = CFrame.Angles(math.rad(-18 * k + 28 * (1 - k)), math.rad(-16), math.rad(14))
-		lShTf = CFrame.Angles(math.rad(68 * k - 12 * (1 - k)), math.rad(14 * k), math.rad(-20 * k))
-		rHipTf = CFrame.Angles(math.rad(72 * k), 0, math.rad(12 * k))
-		lHipTf = CFrame.Angles(math.rad(-42 * k), 0, math.rad(-12 * k))
-		actionSwayX = 0.55 * k
+		-- Exact V2 ULTRAKILL landing sequence:
+		--   0.00..0.40s: Deep 3-point crater kneel
+		--   0.40..1.00s: Smooth slow rise to towering height facing player
+		--   1.00..1.65s: Confident bolted Iron Right Arm raise/gesture ("Looking for this?")
+		if elapsed < 1.00 then
+			local rise = math.clamp((elapsed - 0.40) / 0.60, 0, 1)
+			local k = 1 - (rise * rise * (3 - 2 * rise))
+			rootTf = CFrame.new(0, 0, -1.75 * k) * CFrame.Angles(math.rad(-40 * k), math.rad(-18 * k), 0)
+			neckTf = CFrame.Angles(math.rad(36 * k), math.rad(14 * k), 0)
+			rShTf = CFrame.Angles(math.rad(-18 * k - 12 * (1 - k)), math.rad(-16), math.rad(14))
+			lShTf = CFrame.Angles(math.rad(70 * k - 8 * (1 - k)), math.rad(14 * k), math.rad(-20 * k))
+			rHipTf = CFrame.Angles(math.rad(74 * k), 0, math.rad(12 * k))
+			lHipTf = CFrame.Angles(math.rad(-44 * k), 0, math.rad(-12 * k))
+			actionSwayX = 0.60 * k
+		else
+			local g = math.clamp((elapsed - 1.00) / 0.32, 0, 1)
+			local easeG = 1 - (1 - g) * (1 - g)
+			rootTf = CFrame.Angles(math.rad(4 * easeG), math.rad(-14 * easeG), 0)
+			neckTf = CFrame.Angles(math.rad(-4 * easeG), math.rad(14 * easeG), 0)
+			-- Raises bolted Iron Right Arm forward showing off the stolen Iron Relic!
+			rShTf = CFrame.Angles(math.rad(-12 + 96 * easeG), math.rad(-14 + 10 * easeG), math.rad(14 + 12 * easeG))
+			lShTf = CFrame.Angles(math.rad(-8 + 14 * easeG), math.rad(8), math.rad(-14))
+			gripTf = CFrame.Angles(math.rad(-20 * easeG), 0, 0)
+			actionSwayX = 0.16 * easeG
+		end
 	elseif anim == "GateSealSlam" then
 		-- Raises bolted Iron Right Arm high -> slams seismic shockwave to seal the Arena Gate!
 		local u = math.clamp(elapsed / 0.72, 0, 1)
@@ -622,51 +880,93 @@ local function stepBossRigAndCloak(dt: number, now: number)
 		rHipTf = CFrame.Angles(math.rad(-sw * 38), 0, 0)
 		lHipTf = CFrame.Angles(math.rad(sw * 38), 0, 0)
 		actionSwayX = 0.36
-	elseif anim == "Dash" then
-		rootTf = CFrame.Angles(math.rad(-28), math.rad(16), 0)
-		rShTf = CFrame.Angles(math.rad(-68), math.rad(-24), math.rad(22))
-		lShTf = CFrame.Angles(math.rad(40), 0, math.rad(-22))
-		rHipTf = CFrame.Angles(math.rad(34), 0, 0)
-		lHipTf = CFrame.Angles(math.rad(-42), 0, 0)
-		actionSwayX = 0.85
-	elseif anim == "GreatswordSlash1" then
-		local u = math.clamp(elapsed / 1.02, 0, 1)
-		if u < 0.42 then
-			local w = u / 0.42
-			rootTf = CFrame.Angles(math.rad(8 * w), math.rad(-36 * w), 0)
-			rShTf = CFrame.Angles(math.rad(-95 * w), math.rad(-44 * w), math.rad(35 * w))
-			lShTf = CFrame.Angles(math.rad(24 * w), math.rad(22 * w), math.rad(-18 * w))
-		elseif u < 0.62 then
-			local s = (u - 0.42) / 0.20
-			rootTf = CFrame.Angles(math.rad(8 - 22 * s), math.rad(-36 + 84 * s), 0)
-			rShTf = CFrame.Angles(math.rad(-95 + 165 * s), math.rad(-44 + 88 * s), math.rad(35 - 50 * s))
-			lShTf = CFrame.Angles(math.rad(24 - 44 * s), 0, math.rad(-18))
-			actionSwayZ = 0.58 * s
-			actionSwayX = 0.32 * s
+	elseif anim == "FrontRoll" then
+		local u = math.clamp(elapsed / 0.38, 0, 1)
+		local tuck = math.sin(u * math.pi)
+		rootTf = CFrame.new(0, 0, -1.25 * tuck) * CFrame.Angles(math.rad(-360 * u), 0, 0)
+		rShTf = CFrame.Angles(math.rad(55 * tuck), 0, math.rad(18 * tuck))
+		lShTf = CFrame.Angles(math.rad(55 * tuck), 0, math.rad(-18 * tuck))
+		rHipTf = CFrame.Angles(math.rad(68 * tuck), 0, 0)
+		lHipTf = CFrame.Angles(math.rad(68 * tuck), 0, 0)
+		actionSwayX = 1.05
+	elseif anim == "BackRoll" then
+		local u = math.clamp(elapsed / 0.38, 0, 1)
+		local tuck = math.sin(u * math.pi)
+		rootTf = CFrame.new(0, 0, -1.15 * tuck) * CFrame.Angles(math.rad(360 * u), 0, 0)
+		rShTf = CFrame.Angles(math.rad(45 * tuck), 0, math.rad(18 * tuck))
+		lShTf = CFrame.Angles(math.rad(45 * tuck), 0, math.rad(-18 * tuck))
+		rHipTf = CFrame.Angles(math.rad(60 * tuck), 0, 0)
+		lHipTf = CFrame.Angles(math.rad(60 * tuck), 0, 0)
+		actionSwayX = 0.95
+	elseif anim == "SideDashL" or anim == "SideDashR" or anim == "Dash" then
+		local dirSign = if anim == "SideDashL" then -1 elseif anim == "SideDashR" then 1 else 0
+		rootTf = CFrame.new(0, 0, -0.35) * CFrame.Angles(math.rad(-20), math.rad(dirSign * -18), math.rad(dirSign * -22))
+		rShTf = CFrame.Angles(math.rad(-58), math.rad(-20), math.rad(24))
+		lShTf = CFrame.Angles(math.rad(36), 0, math.rad(-26))
+		rHipTf = CFrame.Angles(math.rad(30), 0, math.rad(dirSign * 14))
+		lHipTf = CFrame.Angles(math.rad(-32), 0, math.rad(dirSign * 14))
+		actionSwayX = 0.72
+		actionSwayZ = -dirSign * 0.62
+	elseif anim == "GreatswordCombo1" or anim == "GreatswordSlash1" then
+		-- Right -> Left horizontal lunge cleave
+		local u = math.clamp(elapsed / 0.92, 0, 1)
+		if u < 0.44 then
+			local w = u / 0.44
+			rootTf = CFrame.Angles(math.rad(8 * w), math.rad(-40 * w), 0)
+			rShTf = CFrame.Angles(math.rad(-98 * w), math.rad(-48 * w), math.rad(36 * w))
+			lShTf = CFrame.Angles(math.rad(26 * w), math.rad(24 * w), math.rad(-18 * w))
+		elseif u < 0.64 then
+			local s = (u - 0.44) / 0.20
+			rootTf = CFrame.Angles(math.rad(8 - 24 * s), math.rad(-40 + 92 * s), 0)
+			rShTf = CFrame.Angles(math.rad(-98 + 174 * s), math.rad(-48 + 94 * s), math.rad(36 - 52 * s))
+			lShTf = CFrame.Angles(math.rad(26 - 46 * s), 0, math.rad(-18))
+			actionSwayZ = 0.62 * s
+			actionSwayX = 0.36 * s
 		else
-			local r = (u - 0.62) / 0.38
-			rootTf = CFrame.Angles(math.rad(-14 * (1 - r)), math.rad(48 * (1 - r)), 0)
-			rShTf = CFrame.Angles(math.rad(70 * (1 - r)), math.rad(44 * (1 - r)), math.rad(-15 * (1 - r)))
+			local r = (u - 0.64) / 0.36
+			rootTf = CFrame.Angles(math.rad(-16 * (1 - r)), math.rad(52 * (1 - r)), 0)
+			rShTf = CFrame.Angles(math.rad(76 * (1 - r)), math.rad(46 * (1 - r)), math.rad(-16 * (1 - r)))
 		end
-	elseif anim == "GreatswordSlash2" then
-		local u = math.clamp(elapsed / 1.05, 0, 1)
+	elseif anim == "GreatswordCombo2" or anim == "GreatswordSlash2" then
+		-- Left -> Right sweeping counter-cleave
+		local u = math.clamp(elapsed / 0.90, 0, 1)
 		if u < 0.40 then
 			local w = u / 0.40
-			rootTf = CFrame.Angles(math.rad(6 * w), math.rad(42 * w), 0)
-			rShTf = CFrame.Angles(math.rad(65 * w), math.rad(48 * w), math.rad(-22 * w))
+			rootTf = CFrame.Angles(math.rad(6 * w), math.rad(46 * w), 0)
+			rShTf = CFrame.Angles(math.rad(70 * w), math.rad(52 * w), math.rad(-22 * w))
 		elseif u < 0.60 then
 			local s = (u - 0.40) / 0.20
-			rootTf = CFrame.Angles(math.rad(6 - 20 * s), math.rad(42 - 90 * s), 0)
-			rShTf = CFrame.Angles(math.rad(65 - 155 * s), math.rad(48 - 92 * s), math.rad(-22 + 54 * s))
-			actionSwayZ = -0.58 * s
-			actionSwayX = 0.34 * s
+			rootTf = CFrame.Angles(math.rad(6 - 22 * s), math.rad(46 - 98 * s), 0)
+			rShTf = CFrame.Angles(math.rad(70 - 166 * s), math.rad(52 - 98 * s), math.rad(-22 + 56 * s))
+			actionSwayZ = -0.62 * s
+			actionSwayX = 0.38 * s
 		else
 			local r = (u - 0.60) / 0.40
-			rootTf = CFrame.Angles(math.rad(-14 * (1 - r)), math.rad(-48 * (1 - r)), 0)
-			rShTf = CFrame.Angles(math.rad(-90 * (1 - r)), math.rad(-44 * (1 - r)), math.rad(32 * (1 - r)))
+			rootTf = CFrame.Angles(math.rad(-16 * (1 - r)), math.rad(-52 * (1 - r)), 0)
+			rShTf = CFrame.Angles(math.rad(-96 * (1 - r)), math.rad(-46 * (1 - r)), math.rad(34 * (1 - r)))
 		end
-	elseif anim == "HeavyOverheadCleave" then
-		local u = math.clamp(elapsed / 1.50, 0, 1)
+	elseif anim == "GreatswordCombo3" then
+		-- Heavy 3rd-Hit Finisher: Right -> Left spinning wide lunge sweep!
+		local u = math.clamp(elapsed / 1.06, 0, 1)
+		if u < 0.42 then
+			local w = u / 0.42
+			rootTf = CFrame.Angles(math.rad(12 * w), math.rad(-54 * w), 0)
+			rShTf = CFrame.Angles(math.rad(-124 * w), math.rad(-52 * w), math.rad(44 * w))
+			lShTf = CFrame.Angles(math.rad(34 * w), math.rad(28 * w), math.rad(-24 * w))
+		elseif u < 0.62 then
+			local s = (u - 0.42) / 0.20
+			rootTf = CFrame.Angles(math.rad(12 - 34 * s), math.rad(-54 + 124 * s), 0)
+			rShTf = CFrame.Angles(math.rad(-124 + 210 * s), math.rad(-52 + 108 * s), math.rad(44 - 66 * s))
+			lShTf = CFrame.Angles(math.rad(34 - 58 * s), 0, math.rad(-24))
+			actionSwayZ = 0.78 * s
+			actionSwayX = 0.56 * s
+		else
+			local r = (u - 0.62) / 0.38
+			rootTf = CFrame.Angles(math.rad(-22 * (1 - r)), math.rad(70 * (1 - r)), 0)
+			rShTf = CFrame.Angles(math.rad(86 * (1 - r)), math.rad(56 * (1 - r)), math.rad(-22 * (1 - r)))
+		end
+	elseif anim == "IronGripOverhead" or anim == "HeavyOverheadCleave" then
+		local u = math.clamp(elapsed / 1.48, 0, 1)
 		if u < 0.48 then
 			local w = u / 0.48
 			rootTf = CFrame.Angles(math.rad(22 * w), math.rad(-14 * w), 0)
@@ -684,9 +984,29 @@ local function stepBossRigAndCloak(dt: number, now: number)
 			rShTf = CFrame.Angles(math.rad(86 * (1 - r)), 0, 0)
 			lShTf = CFrame.Angles(math.rad(65 * (1 - r)), 0, 0)
 		end
-	elseif anim == "IronArmEarthshatter" then
-		-- UNPARRYABLE Iron Right Arm Seismic Slam!
-		local u = math.clamp(elapsed / 1.62, 0, 1)
+	elseif anim == "SansBarrage" then
+		-- Channels Iron Relic Arm skyward -> snaps iron fist downward to erupt Earthspikes / Wall Pillars / Ceiling Rocks!
+		local u = math.clamp(elapsed / 1.52, 0, 1)
+		if u < 0.52 then
+			local w = u / 0.52
+			rootTf = CFrame.Angles(math.rad(16 * w), math.rad(-24 * w), 0)
+			rShTf = CFrame.Angles(math.rad(-164 * w), math.rad(-10 * w), math.rad(26 * w))
+			lShTf = CFrame.Angles(math.rad(-26 * w), math.rad(12 * w), math.rad(-28 * w))
+			actionSwayX = 0.35 * w
+		elseif u < 0.64 then
+			local s = (u - 0.52) / 0.12
+			rootTf = CFrame.Angles(math.rad(16 - 42 * s), math.rad(-24 + 46 * s), 0)
+			rShTf = CFrame.Angles(math.rad(-164 + 250 * s), math.rad(14 * s), math.rad(8))
+			lShTf = CFrame.Angles(math.rad(-26 + 44 * s), 0, math.rad(-22))
+			actionSwayX = 0.72 * s
+		else
+			local r = (u - 0.64) / 0.36
+			rootTf = CFrame.Angles(math.rad(-26 * (1 - r)), math.rad(22 * (1 - r)), 0)
+			rShTf = CFrame.Angles(math.rad(86 * (1 - r)), math.rad(14 * (1 - r)), 0)
+		end
+	elseif anim == "IronGroundSlam" or anim == "IronArmEarthshatter" then
+		-- Close-range UNPARRYABLE Iron Right Arm Seismic Slam (ZERO ground ring!)
+		local u = math.clamp(elapsed / 1.56, 0, 1)
 		if u < 0.50 then
 			local w = u / 0.50
 			rootTf = CFrame.new(0, 0, 0.25 * w) * CFrame.Angles(math.rad(26 * w), math.rad(-26 * w), 0)
@@ -707,6 +1027,24 @@ local function stepBossRigAndCloak(dt: number, now: number)
 			rHipTf = CFrame.Angles(math.rad(48 * (1 - r)), 0, 0)
 			lHipTf = CFrame.Angles(math.rad(-34 * (1 - r)), 0, 0)
 		end
+	elseif anim == "EscapeKneel" then
+		-- 0% HP Escape Beat: drops onto one knee, glares up at player, tenses legs to leap back up through the hole!
+		local k = math.clamp(elapsed / 0.30, 0, 1)
+		rootTf = CFrame.new(0, 0, -1.45 * k) * CFrame.Angles(math.rad(-28 * k), math.rad(-16 * k), 0)
+		neckTf = CFrame.Angles(math.rad(28 * k), math.rad(16 * k), 0)
+		rShTf = CFrame.Angles(math.rad(22 * k), math.rad(-24 * k), math.rad(18 * k))
+		lShTf = CFrame.Angles(math.rad(56 * k), math.rad(18 * k), math.rad(-20 * k))
+		rHipTf = CFrame.Angles(math.rad(64 * k), 0, math.rad(10 * k))
+		lHipTf = CFrame.Angles(math.rad(-38 * k), 0, math.rad(-10 * k))
+	elseif anim == "EscapeJump" then
+		-- V2-style explosive vertical rocket leap straight back up through the breached ceiling!
+		rootTf = CFrame.Angles(math.rad(16), math.rad(8), 0)
+		neckTf = CFrame.Angles(math.rad(-24), 0, 0)
+		rShTf = CFrame.Angles(math.rad(-148), math.rad(-10), math.rad(18))
+		lShTf = CFrame.Angles(math.rad(-132), math.rad(10), math.rad(-18))
+		rHipTf = CFrame.Angles(math.rad(-28), 0, math.rad(6))
+		lHipTf = CFrame.Angles(math.rad(44), 0, math.rad(-6))
+		actionSwayX = 0.05 -- Cloak streams straight down behind him as he rockets skyward!
 	elseif anim == "ParryRecoil" then
 		local u = math.clamp(elapsed / 0.95, 0, 1)
 		local k = math.sin(u * math.pi)
@@ -842,34 +1180,36 @@ local function stepCutsceneCamera(dt: number, now: number)
 	cam.CameraType = Enum.CameraType.Scriptable
 
 	if cutsceneStage == "Lookup" then
-		-- Camera smoothly tilts UPWARD toward the trembling cavern ceiling!
-		local t = math.clamp(elapsed / 0.65, 0, 1)
-		local ease = if reduced then 1 else (1 - (1 - t) ^ 3)
-		local standPos = cutsceneCenter + Vector3.new(0, 7.0, 26.0)
-		local lookTarget = Vector3.new(cutsceneCenter.X, cutsceneCeilingY + 1.0, cutsceneCenter.Z)
+		-- V2 Video 00:00-00:03: Wide hall framing looking straight ahead -> smooth tilt UP to ceiling crack!
+		local t = math.clamp(elapsed / 0.62, 0, 1)
+		local ease = if reduced then 1 else (t * t * (3 - 2 * t))
+		local standPos = cutsceneCenter + Vector3.new(0, 6.2, 30.0)
+		local forwardTarget = cutsceneCenter + Vector3.new(0, 5.5, -16.0)
+		local ceilTarget = Vector3.new(cutsceneCenter.X, cutsceneCeilingY + 1.5, cutsceneCenter.Z)
+		local lookTarget = forwardTarget:Lerp(ceilTarget, ease)
 		local goalCF = CFrame.lookAt(standPos, lookTarget)
-		cam.CFrame = cutsceneCamFrom:Lerp(goalCF, ease)
+		cam.CFrame = cutsceneCamFrom:Lerp(goalCF, math.clamp(elapsed / 0.25, 0, 1))
 		cam.FieldOfView = origFov - 4 * ease
 	elseif cutsceneStage == "Plunge" then
-		-- Dramatic slow-mo tracking shot as the Bandit King smashes through the ceiling & falls in slow-mo!
+		-- V2 Video 00:04-00:05: Tight slow-mo tracking shot as Boss smashes through ceiling & hangs mid-air!
 		local bossPos = if activeBoss and activeBoss.root.Parent
 			then activeBoss.root.Position
 			else Vector3.new(cutsceneCenter.X, cutsceneCeilingY - 8, cutsceneCenter.Z)
-		local camPos = cutsceneCenter + Vector3.new(10.5, 6.2, 24.0)
-		local goalCF = CFrame.lookAt(camPos, bossPos + Vector3.new(0, 1.2, 0))
-		cam.CFrame = cam.CFrame:Lerp(goalCF, math.min(1, dt * 11))
-		-- Tight dramatic slow-mo FOV zoom!
-		local targetFov = if reduced then origFov else 58
-		cam.FieldOfView = cam.FieldOfView + (targetFov - cam.FieldOfView) * math.min(1, dt * 8)
+		local camPos = cutsceneCenter + Vector3.new(9.0, 5.2, 23.5)
+		local goalCF = CFrame.lookAt(camPos, bossPos + Vector3.new(0, 0.8, 0))
+		cam.CFrame = cam.CFrame:Lerp(goalCF, math.min(1, dt * 13))
+		local targetFov = if reduced then origFov else 56
+		cam.FieldOfView = cam.FieldOfView + (targetFov - cam.FieldOfView) * math.min(1, dt * 9)
 	elseif cutsceneStage == "Land" then
-		-- Instant 100% speed snap -> dramatic low hero angle as Boss rises & says "Looking for this?"
+		-- V2 Video 00:05-00:09: Instant 100% speed crater crouch -> slow stand -> dramatic low-angle Iron Arm gesture ("Looking for this?")
 		local bossPos = if activeBoss and activeBoss.root.Parent
 			then activeBoss.root.Position
 			else (cutsceneCenter + Vector3.new(0, 4.0, 0))
-		local camPos = cutsceneCenter + Vector3.new(6.8, 3.6, 17.5)
-		local goalCF = CFrame.lookAt(camPos, bossPos + Vector3.new(0, 1.4, 0))
-		cam.CFrame = cam.CFrame:Lerp(goalCF, math.min(1, dt * 9))
-		local targetFov = if reduced then origFov else 72
+		local pushIn = math.clamp((elapsed - 0.55) / 0.80, 0, 1)
+		local camPos = cutsceneCenter + Vector3.new(6.2 - 1.8 * pushIn, 3.2 + 0.8 * pushIn, 18.0 - 4.2 * pushIn)
+		local goalCF = CFrame.lookAt(camPos, bossPos + Vector3.new(0, 1.5, 0))
+		cam.CFrame = cam.CFrame:Lerp(goalCF, math.min(1, dt * 10))
+		local targetFov = if reduced then origFov else (72 - 8 * pushIn)
 		cam.FieldOfView = cam.FieldOfView + (targetFov - cam.FieldOfView) * math.min(1, dt * 10)
 	elseif cutsceneStage == "GateSeal" then
 		-- Brief dramatic angle framing Boss's Iron Right Arm + the slamming Stone/Iron Arena Gate!
@@ -987,16 +1327,18 @@ function BanditKingBossClient.Start()
 			local breachPos = if typeof(data.breachPos) == "Vector3"
 				then data.breachPos
 				else Vector3.new(cutsceneCenter.X, cutsceneCeilingY, cutsceneCenter.Z)
+			local landPos = if typeof(data.landPos) == "Vector3" then data.landPos else cutsceneCenter
 
 			if isLocalPlayerNearArena() then
 				cutsceneStage = "Plunge"
 				cutsceneStageAt = now
-				-- Iconic V2 ULTRAKILL slow-mo while plunging through shattered ceiling debris!
-				cutsceneSlowMo = 0.24
-				spawnCeilingBreachDebris(breachPos, 16)
+				-- Iconic V2 ULTRAKILL slow-mo while plunging through shattered ceiling debris + bright plunge air-streak!
+				cutsceneSlowMo = 0.22
+				spawnCeilingBreachDebris(breachPos, 20)
+				spawnPlungeAirStreak(breachPos + Vector3.new(0, 4, 0), landPos + Vector3.new(0, 2, 0), 0.72)
 				PilgrammedVFX.PlayRockAmbushWarn(breachPos, true)
-				SfxController.Play("LivingRockCrack", nil, { isLocal = true, volumeMult = 1.30, pitchMult = 0.65 })
-				PilgrammedVfxAssets.TriggerCameraShake(0.45, breachPos, 120)
+				SfxController.Play("LivingRockCrack", nil, { isLocal = true, volumeMult = 1.32, pitchMult = 0.62 })
+				PilgrammedVfxAssets.TriggerCameraShake(0.48, breachPos, 120)
 			end
 		elseif kind == "BossLand" then
 			if typeof(data.bossModel) == "Instance" and data.bossModel:IsA("Model") then
@@ -1009,15 +1351,61 @@ function BanditKingBossClient.Start()
 			if isLocalPlayerNearArena() then
 				cutsceneStage = "Land"
 				cutsceneStageAt = now
-				PilgrammedVFX.PlayRockSlamImpact(landPos, 18.0)
+				PilgrammedVFX.PlayRockSlamImpact(landPos, 19.0)
 				SfxController.Play("BossCeilingCrash", nil, { isLocal = true })
-				PilgrammedVfxAssets.TriggerCameraShake(0.88, landPos, 140)
+				PilgrammedVfxAssets.TriggerCameraShake(0.92, landPos, 140)
 
-				-- Crisp small PilgrammedInkTheme dialogue right above HP & Mana bars: "Looking for this?"
+				-- Show "Looking for this?" right as Boss finishes slow rise & raises his Iron Right Arm (~0.92s after land)!
 				local line = if typeof(data.dialogue) == "string" then data.dialogue else "Looking for this?"
-				task.delay(0.32, function()
-					showBossDialogueLine(line, 2.35)
+				task.delay(0.88, function()
+					showBossDialogueLine(line, 2.30)
 				end)
+			end
+		elseif kind == "BossDash" then
+			local m = data.bossModel
+			local dir = if typeof(data.dir) == "Vector3" then data.dir else Vector3.new(0, 0, 1)
+			if typeof(m) == "Instance" and m:IsA("Model") then
+				local r = m:FindFirstChild("HumanoidRootPart")
+				if r and r:IsA("BasePart") then
+					PilgrammedVFX.PlayRollDash(m, r, dir, false)
+					SfxController.Play("DashWhoosh", r, { volumeMult = 0.82, pitchMult = 0.85 })
+				end
+			end
+		elseif kind == "BarrageTelegraph" then
+			if isLocalPlayerNearArena() then
+				local id = tonumber(data.id) or 0
+				local surf = tostring(data.surface or "Floor")
+				local zCF = if typeof(data.zoneCF) == "CFrame" then data.zoneCF else CFrame.new(cutsceneCenter)
+				local zSz = if typeof(data.zoneSize) == "Vector3" then data.zoneSize else Vector3.new(10, 10, 20)
+				local dur = tonumber(data.telegraphDur) or 0.74
+				spawnBarrageTelegraph(id, surf, zCF, zSz, dur)
+			end
+		elseif kind == "BarrageStrike" then
+			if isLocalPlayerNearArena() then
+				local id = tonumber(data.id) or 0
+				local surf = tostring(data.surface or "Floor")
+				local zCF = if typeof(data.zoneCF) == "CFrame" then data.zoneCF else CFrame.new(cutsceneCenter)
+				local zSz = if typeof(data.zoneSize) == "Vector3" then data.zoneSize else Vector3.new(10, 10, 20)
+				spawnBarrageStrike(id, surf, zCF, zSz)
+			end
+		elseif kind == "BossEscaping" then
+			bossFightActive = false
+			hideBossHud()
+			ZoneAudioController.SetBossMusicOverride(nil, 1.80)
+			if isLocalPlayerNearArena() then
+				local line = if typeof(data.dialogue) == "string" then data.dialogue else "Heh... keep the scrap. We're not done yet."
+				showBossDialogueLine(line, 2.60)
+				SfxController.Play("StaggerBreak", nil, { isLocal = true, volumeMult = 0.85, pitchMult = 0.88 })
+			end
+		elseif kind == "BossEscapeLeap" then
+			if isLocalPlayerNearArena() then
+				local fromPos = if typeof(data.fromPos) == "Vector3" then data.fromPos else cutsceneCenter
+				local breachPos = if typeof(data.breachPos) == "Vector3" then data.breachPos else Vector3.new(cutsceneCenter.X, cutsceneCeilingY, cutsceneCenter.Z)
+				PilgrammedVFX.PlayRockSlamImpact(fromPos, 15.0)
+				spawnPlungeAirStreak(breachPos + Vector3.new(0, 6, 0), fromPos, 0.58)
+				spawnCeilingBreachDebris(breachPos, 10)
+				SfxController.Play("BossCeilingCrash", nil, { isLocal = true, pitchMult = 1.15, volumeMult = 0.90 })
+				PilgrammedVfxAssets.TriggerCameraShake(0.70, fromPos, 130)
 			end
 		elseif kind == "GateSeal" then
 			local gatePos = if typeof(data.gatePos) == "Vector3"
@@ -1054,9 +1442,11 @@ function BanditKingBossClient.Start()
 			ZoneAudioController.SetBossMusicOverride(nil, 1.60)
 			if isLocalPlayerNearArena() then
 				local bName = tostring(data.bossName or "The Bandit King")
-				local gold = tonumber(data.goldReward) or 150
-				SfxController.Play("BossGateSeal", nil, { isLocal = true, pitchMult = 0.85, volumeMult = 0.72 })
-				showVictoryBanner(string.format("%s Defeated  (+%dG)", bName, gold))
+				local gold = tonumber(data.goldReward) or 200
+				local gatePos = if typeof(data.gatePos) == "Vector3" then data.gatePos else Vector3.new(cutsceneCenter.X, cutsceneCenter.Y, cutsceneGateZ)
+				PilgrammedVFX.PlayRockSlamImpact(gatePos, 14.0)
+				SfxController.Play("BossGateSeal", nil, { isLocal = true, pitchMult = 0.85, volumeMult = 0.80 })
+				showVictoryBanner(string.format("%s Driven Off! (+%dG, Old Greatsword, Heavyweight Soul)", bName, gold))
 			end
 		elseif kind == "FightReset" then
 			releaseCutsceneCamera()
@@ -1066,11 +1456,12 @@ function BanditKingBossClient.Start()
 		end
 	end)
 
-	-- Unified 60 FPS RenderStepped loop: Cloak physics + Boss procedural poses + Cutscene camera + Falling boulders + Boss HUD!
+	-- Unified 60 FPS RenderStepped loop: Cloak physics + Boss procedural poses + Cutscene camera + Falling boulders + Sans Barrage warns + Boss HUD!
 	RunService.RenderStepped:Connect(function(dt: number)
 		local now = os.clock()
 		stepBossRigAndCloak(dt, now)
 		stepFallingBoulders(dt)
+		stepBarrageWarns(now)
 		stepCutsceneCamera(dt, now)
 		stepBossHudBars(dt)
 	end)

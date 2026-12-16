@@ -780,6 +780,7 @@ local function bindToolEvents(player: Player, character: Model, hum: Humanoid, s
 		state.attackToken += 1
 		player:SetAttribute(CombatConfig.AttrEquippedWeapon, weaponId)
 		character:SetAttribute(CombatConfig.AttrEquippedWeapon, weaponId)
+		recomputeWalkSpeed(player, character, hum)
 	end)
 	tool.Unequipped:Connect(function()
 		state.attackToken += 1
@@ -1284,7 +1285,7 @@ function CombatService.Start()
 				return
 			end
 			local airDef = CombatConfig.Aerial
-			local spd = weaponSpec.speedMult
+			local spd = math.clamp(weaponSpec.speedMult * (1 + pStats.swingSpeedBonus), 0.55, 2.0)
 			if state.aerialUsedInAir then
 				return
 			end
@@ -1335,7 +1336,7 @@ function CombatService.Start()
 				return
 			end
 			local heavyDef = CombatConfig.HeavySpin
-			local spd = weaponSpec.speedMult
+			local spd = math.clamp(weaponSpec.speedMult * (1 + pStats.swingSpeedBonus), 0.55, 2.0)
 			if now < state.heavyCooldownUntil - CombatConfig.ServerPacingTolerance then
 				return
 			end
