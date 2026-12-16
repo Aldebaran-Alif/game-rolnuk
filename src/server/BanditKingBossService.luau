@@ -62,16 +62,18 @@ local SHIRT_TEMPLATE_FALLBACK = "http://www.roblox.com/asset/?id=2466010584"
 local PANTS_ASSET_ID = 5109838395 -- Thief Classic Pants
 local HOOD_ACCESSORY_ID = 129339509856993 -- classic executioner hood
 local IRON_ARM_ACCESSORY_ID = 116825315775313 -- A Rogue's Prosthetic Arm (mounted on Right Arm!)
+local BOSS_FACE_TEXTURE = "rbxassetid://14030506" -- Classic fierce Roblox furrowed-brow scowl ("I Hate Noobs", verified via InsertService 14030577)
 
 -- Colors matching classic executioner hood (charcoal-obsidian) & Old Greatsword
-local SKIN_COLOR = Color3.fromRGB(164, 154, 146) -- weathered pale-scavenger tone (zero cavern bloom blowout!)
+local SKIN_COLOR = Color3.fromRGB(194, 182, 170) -- clear weathered pale-scavenger tone so fierce face reads crisply!
 local CLOAK_MAIN = Color3.fromRGB(26, 26, 30)
 local CLOAK_DARK = Color3.fromRGB(18, 18, 22)
 local CLOAK_TRIM = Color3.fromRGB(38, 38, 44)
-local SWORD_STEEL = Color3.fromRGB(112, 115, 120)
-local SWORD_RUST = Color3.fromRGB(96, 66, 46)
-local SWORD_IRON = Color3.fromRGB(48, 50, 56)
-local SWORD_LEATHER = Color3.fromRGB(66, 44, 30)
+local SWORD_STEEL = Color3.fromRGB(132, 136, 144)
+local SWORD_EDGE = Color3.fromRGB(196, 200, 210)
+local SWORD_RUST = Color3.fromRGB(118, 72, 46)
+local SWORD_IRON = Color3.fromRGB(52, 54, 62)
+local SWORD_LEATHER = Color3.fromRGB(68, 44, 30)
 
 type BossAttackSpec = {
 	id: string,
@@ -342,27 +344,26 @@ local function cloneImportedMeshAsset(assetName: string): BasePart?
 end
 
 -- Build Articulated Back-Only Executioner Cloak (open completely in front so MUSCLES + Iron Arm shine!)
--- Uses imported Blender MeshParts from ReplicatedStorage.BossAssets if present, otherwise builds matching
--- charcoal-obsidian sculpted back mantle + 3 Motor6D hinged panels with signature sawtooth jagged hem!
+-- Flush edge-to-edge Motor6D pivots (`CloakJoint1..3`) with ZERO floating gap & ZERO torso/leg clipping!
 local function attachExecutionerCloak(model: Model, torso: BasePart, s: number)
 	local cloakFolder = Instance.new("Folder")
 	cloakFolder.Name = "BossCloak"
 	cloakFolder.Parent = model
 
-	-- 1. Rear-shoulder cape mantle (rests strictly behind chest & over rear shoulder edges!)
-	local mantle = makePart("CloakMantle", Vector3.new(3.15 * s, 0.42 * s, 0.82 * s), CLOAK_MAIN, Enum.Material.Fabric, false)
+	-- 1. Flush upper-back mantle sitting cleanly on Torso's rear shoulders (Z = +0.50*s is exact Torso back plane!)
+	local mantle = makePart("CloakMantle", Vector3.new(2.70 * s, 0.36 * s, 0.56 * s), CLOAK_MAIN, Enum.Material.Fabric, false)
 	mantle.Parent = cloakFolder
-	weldPart(torso, mantle, CFrame.new(0, 0.92 * s, 0.46 * s) * CFrame.Angles(math.rad(10), 0, 0))
+	weldPart(torso, mantle, CFrame.new(0, 0.88 * s, 0.44 * s) * CFrame.Angles(math.rad(-6), 0, 0))
 
-	local mantleBack = makePart("CloakCollarRim", Vector3.new(2.25 * s, 0.56 * s, 0.36 * s), CLOAK_TRIM, Enum.Material.Fabric, false)
+	local mantleBack = makePart("CloakCollarRim", Vector3.new(2.10 * s, 0.48 * s, 0.30 * s), CLOAK_TRIM, Enum.Material.Fabric, false)
 	mantleBack.Parent = cloakFolder
-	weldPart(torso, mantleBack, CFrame.new(0, 1.06 * s, 0.68 * s) * CFrame.Angles(math.rad(-14), 0, 0))
+	weldPart(torso, mantleBack, CFrame.new(0, 1.02 * s, 0.54 * s) * CFrame.Angles(math.rad(-10), 0, 0))
 
-	-- Rear-only shoulder wraps (stop well behind front chest plane so chest & Iron Arm stay 100% open!)
+	-- Compact rear-only shoulder caps (stop strictly behind Z = +0.16*s so front chest & Iron Arm stay 100% open!)
 	for _, side in { -1, 1 } do
 		local sh = makePart(
 			if side < 0 then "CloakShoulderL" else "CloakShoulderR",
-			Vector3.new(0.86 * s, 0.55 * s, 0.72 * s),
+			Vector3.new(0.76 * s, 0.46 * s, 0.58 * s),
 			CLOAK_DARK,
 			Enum.Material.Fabric,
 			false
@@ -371,181 +372,193 @@ local function attachExecutionerCloak(model: Model, torso: BasePart, s: number)
 		weldPart(
 			torso,
 			sh,
-			CFrame.new(side * 1.38 * s, 0.76 * s, 0.44 * s) * CFrame.Angles(math.rad(12), math.rad(side * -14), math.rad(side * -18))
+			CFrame.new(side * 1.24 * s, 0.78 * s, 0.42 * s) * CFrame.Angles(math.rad(-4), math.rad(side * -12), math.rad(side * -16))
 		)
 	end
 
-	-- 2. Three Articulated Back-Drape Tiers connected by Motor6Ds (`CloakJoint1..3`) for live client-side physics!
+	-- 2. Three Articulated Back-Drape Tiers connected edge-to-edge by Motor6Ds (`CloakJoint1..3`):
+	--    Negative X rest pitch tilts bottom (-Y) cleanly BACKWARD (+Z) away from torso & legs!
 	local tierSpecs = {
-		{ name = "CloakSeg1", mesh = "BossCloak_Seg1_Upper", w = 2.68 * s, h = 1.48 * s, d = 0.16 * s, col = CLOAK_MAIN },
-		{ name = "CloakSeg2", mesh = "BossCloak_Seg2_Mid",   w = 3.04 * s, h = 1.56 * s, d = 0.15 * s, col = CLOAK_MAIN },
-		{ name = "CloakSeg3", mesh = "BossCloak_Seg3_Hem",   w = 3.42 * s, h = 1.36 * s, d = 0.14 * s, col = CLOAK_DARK },
+		{ name = "CloakSeg1", w = 2.52 * s, h = 1.42 * s, d = 0.14 * s, col = CLOAK_MAIN, restDeg = -7 },
+		{ name = "CloakSeg2", w = 2.86 * s, h = 1.48 * s, d = 0.13 * s, col = CLOAK_MAIN, restDeg = -4 },
+		{ name = "CloakSeg3", w = 3.20 * s, h = 1.26 * s, d = 0.12 * s, col = CLOAK_DARK, restDeg = -3 },
 	}
 
 	local prevPart: BasePart = torso
 	for idx, spec in tierSpecs do
-		local segPart = cloneImportedMeshAsset(spec.mesh)
-		if segPart then
-			segPart.Name = spec.name
-			segPart.Anchored = false
-			segPart.CanCollide = false
-			segPart.CanQuery = false
-			segPart.CanTouch = false
-			segPart.Massless = true
-			segPart.Parent = cloakFolder
-		else
-			segPart = makePart(spec.name, Vector3.new(spec.w, spec.h, spec.d), spec.col, Enum.Material.Fabric, false)
-			segPart.Massless = true
-			segPart.CanQuery = false
-			segPart.Parent = cloakFolder
-
-			-- Sculpted vertical charcoal fabric fold ribs (subtle depth matching classic executioner hood!)
-			for fIdx, fx in { -0.34, 0, 0.34 } do
-				local fold = makePart(
-					spec.name .. "_Fold" .. tostring(fIdx),
-					Vector3.new(spec.w * 0.16, spec.h * 0.96, spec.d * 0.75),
-					if fIdx == 2 then CLOAK_TRIM else CLOAK_DARK,
-					Enum.Material.Fabric,
-					false
-				)
-				fold.Parent = cloakFolder
-				weldPart(segPart, fold, CFrame.new(fx * spec.w, 0, spec.d * 0.38))
-			end
-
-			-- Signature sawtooth / jagged executioner hem on the bottom tier (matching hood 129339509856993!)
-			if idx == 3 then
-				local teethCount = 5
-				local stepW = spec.w / teethCount
-				for tIdx = 1, teethCount do
-					local tx = -spec.w * 0.5 + stepW * (tIdx - 0.5)
-					local tipH = (if tIdx == 1 or tIdx == teethCount then 0.82 else 0.66) * s
-					local tooth = Instance.new("WedgePart")
-					tooth.Name = "CloakTooth_" .. tostring(tIdx)
-					tooth.Size = Vector3.new(spec.d, tipH, stepW * 0.92)
-					tooth.Color = if tIdx % 2 == 0 then CLOAK_MAIN else CLOAK_DARK
-					tooth.Material = Enum.Material.Fabric
-					tooth.TopSurface = Enum.SurfaceType.Smooth
-					tooth.BottomSurface = Enum.SurfaceType.Smooth
-					tooth.Parent = cloakFolder
-					weldPart(
-						segPart,
-						tooth,
-						CFrame.new(tx, -spec.h * 0.5 - tipH * 0.44, 0) * CFrame.Angles(0, math.rad(90), math.rad(180))
-					)
-				end
-			end
-		end
-
+		-- Compute exact edge-to-edge Motor6D C0/C1 & world CFrame BEFORE welding folds/teeth onto segPart!
 		local c0: CFrame
-		local c1 = CFrame.new(0, spec.h * 0.46, 0)
+		local c1: CFrame
 		if idx == 1 then
-			-- Mount cleanly to the upper-back of Torso (+Z is behind Torso in Roblox R6!)
-			c0 = CFrame.new(0, 0.84 * s, 0.62 * s) * CFrame.Angles(math.rad(10), 0, 0)
+			c0 = CFrame.new(0, 0.86 * s, 0.52 * s) * CFrame.Angles(math.rad(spec.restDeg), 0, 0)
+			c1 = CFrame.new(0, spec.h * 0.50, -spec.d * 0.50)
 		else
 			local prevH = tierSpecs[idx - 1].h
-			c0 = CFrame.new(0, -prevH * 0.44, 0.02 * s) * CFrame.Angles(math.rad(5), 0, 0)
+			c0 = CFrame.new(0, -prevH * 0.49, 0) * CFrame.Angles(math.rad(spec.restDeg), 0, 0)
+			c1 = CFrame.new(0, spec.h * 0.49, 0)
 		end
+
+		local segPart = makePart(spec.name, Vector3.new(spec.w, spec.h, spec.d), spec.col, Enum.Material.Fabric, false)
+		segPart.CFrame = prevPart.CFrame * c0 * c1:Inverse()
+		segPart.Massless = true
+		segPart.CanQuery = false
+		segPart.Parent = cloakFolder
+
+		-- Subtle vertical fabric fold ribs on the outer (+Z) face of the cloak
+		for fIdx, fx in { -0.34, 0, 0.34 } do
+			local fold = makePart(
+				spec.name .. "_Fold" .. tostring(fIdx),
+				Vector3.new(spec.w * 0.15, spec.h * 0.94, spec.d * 0.70),
+				if fIdx == 2 then CLOAK_TRIM else CLOAK_DARK,
+				Enum.Material.Fabric,
+				false
+			)
+			fold.Parent = cloakFolder
+			weldPart(segPart, fold, CFrame.new(fx * spec.w, 0, spec.d * 0.42))
+		end
+
+		-- Signature sawtooth / jagged executioner hem on the bottom tier (matching hood 129339509856993!)
+		if idx == 3 then
+			local teethCount = 5
+			local stepW = spec.w / teethCount
+			for tIdx = 1, teethCount do
+				local tx = -spec.w * 0.5 + stepW * (tIdx - 0.5)
+				local tipH = (if tIdx == 1 or tIdx == teethCount then 0.76 else 0.60) * s
+				local tooth = Instance.new("WedgePart")
+				tooth.Name = "CloakTooth_" .. tostring(tIdx)
+				tooth.Size = Vector3.new(spec.d, tipH, stepW * 0.92)
+				tooth.Color = if tIdx % 2 == 0 then CLOAK_MAIN else CLOAK_DARK
+				tooth.Material = Enum.Material.Fabric
+				tooth.TopSurface = Enum.SurfaceType.Smooth
+				tooth.BottomSurface = Enum.SurfaceType.Smooth
+				tooth.Parent = cloakFolder
+				weldPart(
+					segPart,
+					tooth,
+					CFrame.new(tx, -spec.h * 0.5 - tipH * 0.46, 0) * CFrame.Angles(0, math.rad(90), math.rad(180))
+				)
+			end
+		end
+
 		makeMotor("CloakJoint" .. tostring(idx), prevPart, segPart, c0, c1)
 		prevPart = segPart
 	end
 end
 
--- Build Rugged Weathered Old Greatsword (~8.2 studs long) mounted in Boss's Iron Right Hand!
+-- Build Proportional 1.35x Rugged Old Greatsword mounted strictly AFTER Iron Right Arm (116825315775313)!
+-- Uses canonical R6 "Handle" Motor6D (Part0 = Right Arm, Part1 = Handle, -Z forward) so KeyframePlayer
+-- & R6BossClips animate every swing cleanly with glowing SwordTrail ribbon!
 local function attachOldGreatsword(model: Model, rightArm: BasePart, s: number): BasePart
-	local imported = cloneImportedMeshAsset("BossOldGreatsword")
-	if imported then
-		imported.Name = "SwordBlade"
-		imported.Anchored = false
-		imported.CanCollide = false
-		imported.CanQuery = false
-		imported.CanTouch = false
-		imported.Massless = true
-		imported.Parent = model
-		local tip = Instance.new("Attachment")
-		tip.Name = "BladeTip"
-		tip.Position = Vector3.new(0, 0, -5.8)
-		tip.Parent = imported
-		makeMotor(
-			"RightGrip",
-			rightArm,
-			imported,
-			CFrame.new(0, -1.05 * s, -0.25 * s) * CFrame.Angles(math.rad(-90), 0, 0),
-			CFrame.new(0, 0, 0)
-		)
-		return imported
-	end
-
 	local swordFolder = Instance.new("Folder")
 	swordFolder.Name = "OldGreatsword"
 	swordFolder.Parent = model
 
-	-- Leather-wrapped long two-handed grip (handle root)
-	local grip = makePart("SwordGrip", Vector3.new(0.28 * s, 0.28 * s, 1.55 * s), SWORD_LEATHER, Enum.Material.Fabric, false)
-	grip.Massless = true
-	grip.CanQuery = false
-	grip.Parent = swordFolder
+	-- Leather-wrapped long two-handed grip (named "Handle" so KeyframePlayer automatically drives wrist pose!)
+	-- CRITICAL: Position Handle at exact Right Arm grip world CFrame BEFORE creating any WeldConstraints
+	-- so Roblox NEVER locks child blade/guard welds 700+ studs away at world origin!
+	local gripC0 = CFrame.new(0, -1.0 * s, -0.08 * s)
+	local handle = makePart("Handle", Vector3.new(0.28 * s, 0.28 * s, 1.56 * s), SWORD_LEATHER, Enum.Material.Leather, false)
+	handle.CFrame = rightArm.CFrame * gripC0
+	handle.Massless = true
+	handle.CanQuery = false
+	handle.Parent = swordFolder
+
+	local wrap = makePart("SwordWrap", Vector3.new(0.32 * s, 0.32 * s, 0.60 * s), Color3.fromRGB(118, 82, 54), Enum.Material.Fabric, false)
+	wrap.Parent = swordFolder
+	weldPart(handle, wrap, CFrame.new(0, 0, -0.08 * s))
 
 	-- Heavy forged octagonal iron pommel
-	local pommel = makePart("SwordPommel", Vector3.new(0.54 * s, 0.50 * s, 0.54 * s), SWORD_IRON, Enum.Material.Metal, false)
+	local pommel = makePart("SwordPommel", Vector3.new(0.52 * s, 0.50 * s, 0.44 * s), SWORD_IRON, Enum.Material.Metal, false)
 	pommel.Parent = swordFolder
-	weldPart(grip, pommel, CFrame.new(0, 0, 0.92 * s) * CFrame.Angles(0, 0, math.rad(45)))
+	weldPart(handle, pommel, CFrame.new(0, 0, 0.88 * s) * CFrame.Angles(0, 0, math.rad(45)))
 
-	-- Chunky weathered dark-iron crossguard
-	local guard = makePart("SwordGuard", Vector3.new(2.05 * s, 0.38 * s, 0.44 * s), SWORD_IRON, Enum.Material.Metal, false)
+	-- Chunky weathered dark-iron crossguard (oriented vertically in Y-plane matching R6 sword grip!)
+	local guard = makePart("SwordGuard", Vector3.new(0.42 * s, 2.02 * s, 0.42 * s), SWORD_IRON, Enum.Material.Metal, false)
 	guard.Parent = swordFolder
-	weldPart(grip, guard, CFrame.new(0, 0, -0.86 * s))
+	weldPart(handle, guard, CFrame.new(0, 0, -0.84 * s))
 
-	for _, side in { -1, 1 } do
-		local endCap = makePart("GuardEnd", Vector3.new(0.32 * s, 0.44 * s, 0.48 * s), Color3.fromRGB(64, 66, 74), Enum.Material.Metal, false)
-		endCap.Parent = swordFolder
-		weldPart(guard, endCap, CFrame.new(side * 1.04 * s, 0, 0.04 * s) * CFrame.Angles(0, math.rad(side * -12), 0))
-	end
+	local guardBolt = makePart("GuardBolt", Vector3.new(0.48 * s, 0.58 * s, 0.48 * s), SWORD_RUST, Enum.Material.CorrodedMetal, false)
+	guardBolt.Parent = swordFolder
+	weldPart(guard, guardBolt, CFrame.identity)
 
-	-- Broad corroded steel greatsword main blade (points forward along -Z!)
-	local blade = makePart("SwordBlade", Vector3.new(0.86 * s, 0.16 * s, 4.35 * s), SWORD_STEEL, Enum.Material.CorrodedMetal, false)
-	blade.Reflectance = 0.12
-	blade.Parent = model -- directly under model so BladeTip / PlayBladeGlint finds "SwordBlade"!
-	weldPart(grip, blade, CFrame.new(0, 0, -3.22 * s))
+	-- Massive broad corroded steel greatsword main blade (wide in Y, thin in X, extending forward along -Z!)
+	-- Matches exact orientation of MeleeWeaponModels.OldGreatsword scaled 1.35x (~6.2 studs blade past guard!)
+	local blade = makePart("SwordBlade", Vector3.new(0.20 * s, 0.90 * s, 4.55 * s), SWORD_STEEL, Enum.Material.CorrodedMetal, false)
+	blade.Reflectance = 0.14
+	blade.Parent = model -- directly under model so PlayBladeGlint / SwordTrail lookup finds "SwordBlade" cleanly!
+	weldPart(handle, blade, CFrame.new(0, 0, -3.26 * s))
 
-	-- Dark recessed central fuller spine & oxidized rust accent plates
-	local fuller = makePart("BladeFuller", Vector3.new(0.26 * s, 0.19 * s, 3.45 * s), SWORD_IRON, Enum.Material.Metal, false)
+	-- Gleaming steel outer cutting edge so blade silhouette pops crisply inside dark caverns!
+	local edge = makePart("BladeEdge", Vector3.new(0.13 * s, 0.98 * s, 4.38 * s), SWORD_EDGE, Enum.Material.Metal, false)
+	edge.Reflectance = 0.18
+	edge.Parent = swordFolder
+	weldPart(blade, edge, CFrame.new(0, 0, -0.02 * s))
+
+	-- Dark recessed central fuller spine & oxidized rust accent band
+	local fuller = makePart("BladeFuller", Vector3.new(0.24 * s, 0.28 * s, 3.85 * s), SWORD_IRON, Enum.Material.Metal, false)
 	fuller.Parent = swordFolder
-	weldPart(blade, fuller, CFrame.new(0, 0, 0.30 * s))
+	weldPart(blade, fuller, CFrame.new(0, 0, 0.22 * s))
 
-	local rustPatch = makePart("BladeRustPatch", Vector3.new(0.72 * s, 0.175 * s, 1.35 * s), SWORD_RUST, Enum.Material.CorrodedMetal, false)
+	local rustPatch = makePart("BladeRustPatch", Vector3.new(0.22 * s, 0.84 * s, 1.15 * s), SWORD_RUST, Enum.Material.CorrodedMetal, false)
 	rustPatch.Parent = swordFolder
-	weldPart(blade, rustPatch, CFrame.new(0.05 * s, 0, 0.95 * s))
+	weldPart(blade, rustPatch, CFrame.new(0, 0.02 * s, 1.00 * s))
 
-	-- Sharp twin-bevel greatsword point
-	local tipLen = 1.25 * s
-	for _, side in { -1, 1 } do
-		local tipW = Instance.new("WedgePart")
-		tipW.Name = "BladeTipWedge"
-		tipW.Size = Vector3.new(0.16 * s, 0.43 * s, tipLen)
-		tipW.Color = SWORD_STEEL
-		tipW.Material = Enum.Material.CorrodedMetal
-		tipW.TopSurface = Enum.SurfaceType.Smooth
-		tipW.BottomSurface = Enum.SurfaceType.Smooth
-		tipW.Parent = swordFolder
-		weldPart(
-			blade,
-			tipW,
-			CFrame.new(side * 0.215 * s, 0, -2.175 * s - tipLen * 0.5) * CFrame.Angles(0, 0, math.rad(if side < 0 then 90 else -90))
-		)
-	end
+	-- Sharp tapered greatsword tip extending forward along -Z
+	local tipA = makePart("BladeTipA", Vector3.new(0.17 * s, 0.58 * s, 0.78 * s), SWORD_STEEL, Enum.Material.CorrodedMetal, false)
+	tipA.Parent = swordFolder
+	weldPart(blade, tipA, CFrame.new(0, 0, -2.58 * s))
+
+	local tipB = makePart("BladeTipB", Vector3.new(0.13 * s, 0.30 * s, 0.48 * s), SWORD_EDGE, Enum.Material.Metal, false)
+	tipB.Parent = swordFolder
+	weldPart(blade, tipB, CFrame.new(0, 0, -3.08 * s))
+
+	-- Glowing steel-amber SwordTrail driven by KeyframePlayer TrailOn / TrailOff markers!
+	local baseAtt = Instance.new("Attachment")
+	baseAtt.Name = "BladeBase"
+	baseAtt.Position = Vector3.new(0, 0, 2.05 * s)
+	baseAtt.Parent = blade
 
 	local tipAtt = Instance.new("Attachment")
 	tipAtt.Name = "BladeTip"
-	tipAtt.Position = Vector3.new(0, 0, -2.65 * s)
+	tipAtt.Position = Vector3.new(0, 0, -3.25 * s)
 	tipAtt.Parent = blade
 
+	local trail = Instance.new("Trail")
+	trail.Name = "SwordTrail"
+	trail.Attachment0 = baseAtt
+	trail.Attachment1 = tipAtt
+	trail.Enabled = false
+	trail.FaceCamera = false
+	trail.Lifetime = 0.22
+	trail.MinLength = 0.04
+	trail.MaxLength = 0
+	trail.LightEmission = 0.45
+	trail.LightInfluence = 0.20
+	trail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 226, 174)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(192, 126, 70)),
+	})
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.10),
+		NumberSequenceKeypoint.new(0.55, 0.45),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.96),
+		NumberSequenceKeypoint.new(0.7, 0.80),
+		NumberSequenceKeypoint.new(1, 0.14),
+	})
+	trail.Parent = blade
+
+	-- Canonical R6 Handle Motor6D at bottom of Iron Right Fist (identical to MeleeWeaponModels!)
 	makeMotor(
-		"RightGrip",
+		"Handle",
 		rightArm,
-		grip,
-		CFrame.new(0, -1.08 * s, -0.22 * s),
-		CFrame.new(0, 0, 0.15 * s)
+		handle,
+		gripC0,
+		CFrame.identity
 	)
+	assert((blade.Position - handle.Position).Magnitude < 10 * s, "BanditKing OldGreatsword blade detached from Handle!")
 	return blade
 end
 
@@ -598,7 +611,7 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 	makeMotor("Right Hip", torso, rightLeg, CFrame.new(1 * s, -1 * s, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(0.5 * s, 1 * s, 0) * CFrame.Angles(0, math.rad(90), 0))
 
 	local bc = Instance.new("BodyColors")
-	bc.HeadColor3 = Color3.fromRGB(22, 22, 26) -- shadowed face beneath executioner hood
+	bc.HeadColor3 = SKIN_COLOR -- clear scavenger skin so fierce classic Face Decal is 100% readable!
 	bc.TorsoColor3 = SKIN_COLOR
 	bc.LeftArmColor3 = SKIN_COLOR
 	bc.RightArmColor3 = Color3.fromRGB(60, 62, 68)
@@ -627,7 +640,19 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 	hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 	hum.Parent = model
 
-	-- Attach Classic Executioner Hood (129339509856993) cleanly scaled to 1.35x!
+	-- Attach Fierce Classic Roblox Face ("Serious Scar Face" rbxassetid://22877631) onto Head!
+	for _, oldDecal in head:GetChildren() do
+		if oldDecal:IsA("Decal") then
+			oldDecal:Destroy()
+		end
+	end
+	local faceDecal = Instance.new("Decal")
+	faceDecal.Name = "face"
+	faceDecal.Face = Enum.NormalId.Front
+	faceDecal.Texture = BOSS_FACE_TEXTURE
+	faceDecal.Parent = head
+
+	-- Attach Classic Executioner Hood (129339509856993) shifted cleanly behind brow plane so fierce face is 100% visible!
 	if cachedHoodAcc then
 		local hood = cachedHoodAcc:Clone()
 		local h = hood:FindFirstChild("Handle")
@@ -636,12 +661,11 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 				if sc:IsA("BaseScript") then sc:Destroy() end
 			end
 			h.Size = h.Size * s
-			local att = h:FindFirstChildOfClass("Attachment")
-			local attPos = if att then att.Position * s else Vector3.zero
 			h.Parent = model
 			h.Name = "ExecutionerHood"
-			-- Rotate 180 deg around Y so the executioner hood eye openings face forward (-Z) & pointed tail trails back (+Z)!
-			weldPart(head, h, CFrame.new(0, 0.58 * s, 0) * CFrame.Angles(0, math.pi, 0) * CFrame.new(-attPos))
+			-- Shifted slightly up (+0.10*s) & back (+0.26*s) with gentle backward cowl tilt (-8 deg) so
+			-- the hood frames his brow/sides/neck snugly while leaving his fierce scowl Face completely uncovered!
+			weldPart(head, h, CFrame.new(0, 0.10 * s, 0.26 * s) * CFrame.Angles(math.rad(-8), math.pi, 0))
 		end
 		hood:Destroy()
 	end
@@ -664,7 +688,7 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 		armAcc:Destroy()
 	end
 
-	-- Attach Articulated Back-Only Executioner Cloak & Rugged Old Greatsword
+	-- Attach Articulated Back-Only Cloak & Old Greatsword STRICTLY LAST (after Hood & Iron Arm!)
 	attachExecutionerCloak(model, torso, s)
 	attachOldGreatsword(model, rightArm, s)
 
@@ -745,9 +769,26 @@ local dashDir = Vector3.new(0, 0, 1)
 local dashFaceDir = Vector3.new(0, 0, 1)
 local dashSpeed = 42
 local activeDashKind: BossDashKind = "FrontRoll"
+local activeDashLV: LinearVelocity? = nil
+local activeDashAtt: Attachment? = nil
 local activeTarget: Player? = nil
 local participants: { [Player]: boolean } = {}
 local rng = Random.new()
+
+local function clearBossDashMover()
+	if activeDashLV then
+		if activeDashLV.Parent then
+			activeDashLV:Destroy()
+		end
+		activeDashLV = nil
+	end
+	if activeDashAtt then
+		if activeDashAtt.Parent then
+			activeDashAtt:Destroy()
+		end
+		activeDashAtt = nil
+	end
+end
 
 local function getArena()
 	return BanditMineBuilder.GetArenaSpec()
@@ -851,6 +892,7 @@ local function getOrCreateEnemiesFolder(): Folder
 end
 
 local function resetArenaToDormant(broadcastReset: boolean)
+	clearBossDashMover()
 	if bossModel and bossModel.Parent then
 		bossModel:Destroy()
 	end
@@ -918,20 +960,43 @@ local function tryStartBossMobility(kind: BossDashKind, moveVec: Vector3, faceVe
 		return false
 	end
 	local isRoll = (kind == "FrontRoll" or kind == "BackRoll")
-	local checkDist = if isRoll then 14.5 else 12.5
+	local checkDist = if isRoll then 14.5 else 12.0
 	if not canBossDashDirection(root, moveVec, checkDist) then
 		return false
 	end
+	clearBossDashMover()
 	local uMove = Vector3.new(moveVec.X, 0, moveVec.Z).Unit
 	local uFace = Vector3.new(faceVec.X, 0, faceVec.Z)
 	dashDir = uMove
 	dashFaceDir = if uFace.Magnitude > 1e-4 then uFace.Unit else uMove
-	dashSpeed = if isRoll then 42 else 44
+	dashSpeed = if isRoll then 44 else 46
 	activeDashKind = kind
-	dashCdUntil = now + rng:NextNumber(3.6, 5.2)
+	dashCdUntil = now + rng:NextNumber(3.0, 4.4)
 	combatState = "Dash"
-	subStateUntil = now + (if isRoll then 0.38 else 0.30)
+	subStateUntil = now + (if isRoll then 0.38 else 0.32)
 	hum:MoveTo(root.Position)
+	faceFlat(root, dashFaceDir)
+
+	-- Plane-mode LinearVelocity mover (identical to player Roll/SideDash — zero Humanoid friction drag!)
+	local att = Instance.new("Attachment")
+	att.Name = "BossDashAttachment"
+	att.Parent = root
+	local lv = Instance.new("LinearVelocity")
+	lv.Name = "BossDashVelocity"
+	lv.Attachment0 = att
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	lv.PrimaryTangentAxis = Vector3.xAxis
+	lv.SecondaryTangentAxis = Vector3.zAxis
+	lv.PlaneVelocity = Vector2.new(uMove.X, uMove.Z) * dashSpeed
+	lv.ForceLimitsEnabled = true
+	lv.ForceLimitMode = Enum.ForceLimitMode.Magnitude
+	lv.MaxForce = math.max(8000, root.AssemblyMass * 2600)
+	lv.Parent = root
+	activeDashAtt = att
+	activeDashLV = lv
+
+	bossModel:SetAttribute("BossDashDir", uMove)
 	setBossEnemyState("Dash")
 	setBossAnim(kind, 1.0)
 	bossEvent:FireAllClients("BossDash", {
@@ -1100,6 +1165,7 @@ local function enterBossStagger(duration: number, fromPos: Vector3?, now: number
 	if phase ~= "Combat" or not (bossModel and bossRoot and bossHum) then
 		return
 	end
+	clearBossDashMover()
 	activeAtk = nil
 	table.clear(attackQueue)
 	clearBossTelegraph()
@@ -1142,6 +1208,7 @@ local function onBossParried(targetModel: Model, _duration: number, fromPos: Vec
 		return
 	end
 
+	clearBossDashMover()
 	activeAtk = nil
 	table.clear(attackQueue)
 	clearBossTelegraph()
@@ -1226,6 +1293,7 @@ local function beginBossEscape()
 	if phase ~= "Combat" then
 		return
 	end
+	clearBossDashMover()
 	local arena = getArena()
 	phase = "Escaping"
 	phaseStartedAt = os.clock()
@@ -1387,40 +1455,78 @@ local function stepBossCombat(dt: number, now: number)
 		model:SetAttribute("EnemyPoise", bossPoise)
 	end
 
-	-- 1. Staggered / ParryRecoil / Recover timers
+	-- 1. Staggered / ParryRecoil / Recover timers (with active post-recovery Boss Dash/Roll decision!)
 	if combatState == "Staggered" or combatState == "ParryRecoil" or combatState == "Recover" then
 		if combatState == "Recover" and bestRoot then
 			faceFlat(root, bestRoot.Position - root.Position)
 		end
 		if now >= subStateUntil then
+			local wasRecover = (combatState == "Recover")
 			if combatState == "Staggered" then
 				bossPoise = BOSS_POISE_MAX
 				model:SetAttribute("EnemyPoise", bossPoise)
 			end
 			combatState = "Chase"
 			setBossEnemyState("Chase")
+
+			-- Active tactical Boss Mobility (SideDashL / SideDashR / FrontRoll / BackRoll) right after recovery!
+			if wasRecover and bestRoot and now >= dashCdUntil then
+				local toT = Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z)
+				local d = toT.Magnitude
+				local dirTo = if d > 1e-4 then toT.Unit else Vector3.new(0, 0, 1)
+				local rightV = Vector3.new(-dirTo.Z, 0, dirTo.X)
+				if d <= 9.5 and rng:NextNumber() < 0.44 then
+					if tryStartBossMobility("BackRoll", -dirTo, dirTo, now) then
+						return
+					end
+				elseif d > 7.5 and d <= 18.5 and rng:NextNumber() < 0.50 then
+					local goR = rng:NextNumber() < 0.5
+					local sideKind: BossDashKind = if goR then "SideDashR" else "SideDashL"
+					local sideDir = if goR then rightV else -rightV
+					if tryStartBossMobility(sideKind, sideDir, dirTo, now) then
+						return
+					end
+				elseif d >= 15.5 and d <= 42.0 then
+					if tryStartBossMobility("FrontRoll", dirTo, dirTo, now) then
+						return
+					end
+				end
+			end
+
 			setBossAnim("Idle", 1.0)
 		end
 		return
 	end
 
-	-- 2. Boss Mobility: SideDashL, SideDashR, FrontRoll, BackRoll (with arena wall safety!)
+	-- 2. Boss Mobility: SideDashL, SideDashR, FrontRoll, BackRoll (server LinearVelocity + arena wall safety!)
 	if combatState == "Dash" then
 		if now >= subStateUntil or not canBossDashDirection(root, dashDir, 3.0) then
+			clearBossDashMover()
 			root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
 			combatState = "Chase"
 			setBossEnemyState("Chase")
-			if activeDashKind == "FrontRoll" and bestRoot and bestDist <= 15.5 then
+			if activeDashKind == "FrontRoll" and bestRoot and bestDist <= 16.0 then
 				table.clear(attackQueue)
 				table.insert(attackQueue, "GreatswordCombo2")
 				table.insert(attackQueue, "GreatswordCombo3")
 				startBossAttackStep("GreatswordCombo1", bestRoot, now)
+			elseif (activeDashKind == "SideDashL" or activeDashKind == "SideDashR") and bestRoot and bestDist <= 16.5 then
+				local pat = pickBossPattern(now, bestDist)
+				table.clear(attackQueue)
+				for i = 2, #pat.steps do
+					table.insert(attackQueue, pat.steps[i])
+				end
+				startBossAttackStep(pat.steps[1], bestRoot, now)
 			else
 				setBossAnim("Idle", 1.0)
 			end
 		else
 			faceFlat(root, dashFaceDir)
-			root.AssemblyLinearVelocity = Vector3.new(dashDir.X * dashSpeed, root.AssemblyLinearVelocity.Y, dashDir.Z * dashSpeed)
+			if activeDashLV and activeDashLV.Parent then
+				local rem = math.max(0, subStateUntil - now)
+				local easeOut = if rem < 0.10 then math.clamp(rem / 0.10, 0.35, 1.0) else 1.0
+				activeDashLV.PlaneVelocity = Vector2.new(dashDir.X, dashDir.Z) * (dashSpeed * easeOut)
+			end
 		end
 		return
 	end
@@ -1546,6 +1652,16 @@ local function stepBossCombat(dt: number, now: number)
 		local dirTo = if flatDist > 1e-4 then toTarget.Unit else Vector3.new(0, 0, 1)
 
 		if flatDist <= 15.0 then
+			-- Occasional tactical SideDash flank right before opening melee combo!
+			if flatDist >= 8.5 and now >= dashCdUntil and rng:NextNumber() < 0.28 then
+				local rightVec = Vector3.new(-dirTo.Z, 0, dirTo.X)
+				local goRight = rng:NextNumber() < 0.5
+				local kind: BossDashKind = if goRight then "SideDashR" else "SideDashL"
+				local moveV = if goRight then rightVec else -rightVec
+				if tryStartBossMobility(kind, moveV, dirTo, now) then
+					return
+				end
+			end
 			local pat = pickBossPattern(now, flatDist)
 			table.clear(attackQueue)
 			for i = 2, #pat.steps do
@@ -1558,18 +1674,9 @@ local function stepBossCombat(dt: number, now: number)
 			table.clear(attackQueue)
 			startBossAttackStep("SansBarrage", bestRoot, now)
 			return
-		elseif flatDist >= 17.5 and flatDist <= 42.0 and now >= dashCdUntil then
+		elseif flatDist >= 16.0 and flatDist <= 42.0 and now >= dashCdUntil then
 			-- Forward Roll gap-closer!
 			if tryStartBossMobility("FrontRoll", dirTo, dirTo, now) then
-				return
-			end
-		elseif flatDist >= 10.5 and flatDist <= 20.0 and now >= dashCdUntil and rng:NextNumber() < 0.04 then
-			-- Tactical Side Dash (Left or Right) circling the player!
-			local rightVec = Vector3.new(-dirTo.Z, 0, dirTo.X)
-			local goRight = rng:NextNumber() < 0.5
-			local kind: BossDashKind = if goRight then "SideDashR" else "SideDashL"
-			local moveV = if goRight then rightVec else -rightVec
-			if tryStartBossMobility(kind, moveV, dirTo, now) then
 				return
 			end
 		end

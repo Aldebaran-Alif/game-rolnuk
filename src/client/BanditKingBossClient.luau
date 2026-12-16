@@ -17,7 +17,9 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local KeyframePlayer = require(Shared:WaitForChild("KeyframePlayer"))
 local Net = require(Shared:WaitForChild("Net"))
+local R6BossClips = require(Shared:WaitForChild("R6BossClips"))
 local ZoneAudioConfig = require(Shared:WaitForChild("ZoneAudioConfig"))
 
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
@@ -31,7 +33,7 @@ local LocalPlayer = Players.LocalPlayer
 local BanditKingBossClient = {}
 
 -- ============================================================================
--- ACTIVE BOSS TRACKING, R6 RIG & PROCEDURAL CLOAK STATE
+-- ACTIVE BOSS TRACKING, R6 KEYFRAMEPLAYER RIG & PROCEDURAL CLOAK STATE
 -- ============================================================================
 type BossRigState = {
 	model: Model,
@@ -39,13 +41,10 @@ type BossRigState = {
 	root: BasePart,
 	head: BasePart,
 	torso: BasePart,
-	rootJoint: Motor6D?,
-	neck: Motor6D?,
-	leftSh: Motor6D?,
-	rightSh: Motor6D?,
-	leftHip: Motor6D?,
-	rightHip: Motor6D?,
-	rightGrip: Motor6D?,
+	tracks: { [string]: any },
+	activeTrack: any?,
+	activeAnimName: string,
+	lastDashVfxAt: number,
 	cloakJoints: { Motor6D },
 	cloakAnglesX: { number },
 	cloakAnglesZ: { number },
@@ -696,11 +695,14 @@ local function stepFallingBoulders(dt: number)
 end
 
 -- ============================================================================
--- PROCEDURAL 60 FPS R6 BOSS ANIMATION & CLOAK PHYSICS
+-- SMOOTH 60 FPS R6 KEYFRAMEPLAYER ANIMATION & CLAMPED CLOAK PHYSICS
 -- ============================================================================
-local function findMotor(parent: Instance, name: string): Motor6D?
-	local inst = parent:FindFirstChild(name)
-	return if inst and inst:IsA("Motor6D") then inst else nil
+local function setBossSwordTrail(model: Model, enabled: boolean)
+	local blade = model:FindFirstChild("SwordBlade")
+	local tr = if blade then blade:FindFirstChild("SwordTrail") else nil
+	if tr and tr:IsA("Trail") then
+		tr.Enabled = enabled
+	end
 end
 
 local function cleanupBossRig()
@@ -708,10 +710,60 @@ local function cleanupBossRig()
 	if not st then
 		return
 	end
+	for _, tr in st.tracks do
+		tr:Stop(0)
+	end
 	for _, c in st.conns do
 		c:Disconnect()
 	end
 	activeBoss = nil
+end
+
+local function applyBossAnim(st: BossRigState)
+	local m = st.model
+	local rawName = (m:GetAttribute("BossAnim") :: string?) or "Idle"
+	local tr = st.tracks[rawName] or st.tracks.Idle
+	if not tr then
+		return
+	end
+	local speed = (m:GetAttribute("BossAnimSpeed") :: number?) or 1.0
+	local looped = R6BossClips.Looped[rawName] == true
+	local t0 = (m:GetAttribute("BossAnimT") :: number?) or workspace:GetServerTimeNow()
+	local offset = math.max(0, workspace:GetServerTimeNow() - t0)
+
+	if st.activeTrack == tr and looped and tr.IsPlaying then
+		tr:AdjustSpeed(speed)
+		return
+	end
+	if st.activeTrack and st.activeTrack ~= tr then
+		st.activeTrack:Stop(if looped then 0.14 else 0.06)
+	elseif not looped and tr.IsPlaying then
+		tr:Stop(0)
+	end
+
+	tr.Looped = looped
+	tr:Play(if looped then 0.14 else 0.06, 1, speed)
+	if offset > 0.04 and tr.Length > 0 then
+		if looped then
+			tr.TimePosition = (offset * speed) % tr.Length
+		else
+			tr.TimePosition = math.min(offset * speed, math.max(0, tr.Length - 0.04))
+		end
+	end
+	st.activeTrack = tr
+	st.activeAnimName = rawName
+
+	-- Play clean low foot wind-wisp VFX + DashWhoosh SFX on every Boss Dash/Roll (deduplicated with BossDash remote!)
+	if rawName == "FrontRoll" or rawName == "BackRoll" or rawName == "SideDashL" or rawName == "SideDashR" then
+		local now = os.clock()
+		if now - st.lastDashVfxAt > 0.18 then
+			st.lastDashVfxAt = now
+			local dAttr = m:GetAttribute("BossDashDir")
+			local dir = if typeof(dAttr) == "Vector3" and dAttr.Magnitude > 0.1 then dAttr.Unit else st.root.CFrame.LookVector
+			PilgrammedVFX.PlayRollDash(m, st.root, dir, false)
+			SfxController.Play("DashWhoosh", st.root, { volumeMult = 0.85, pitchMult = 0.86 })
+		end
+	end
 end
 
 local function attachBossRig(model: Model)
@@ -724,9 +776,48 @@ local function attachBossRig(model: Model)
 	local root = model:WaitForChild("HumanoidRootPart", 5)
 	local head = model:WaitForChild("Head", 5)
 	local torso = model:WaitForChild("Torso", 5)
-	local rightArm = model:WaitForChild("Right Arm", 5)
 	if not (hum and hum:IsA("Humanoid") and root and root:IsA("BasePart") and head and head:IsA("BasePart") and torso and torso:IsA("BasePart")) then
 		return
+	end
+
+	-- Remove any stray Animator tracks on Boss Humanoid so ZERO default animations ever fight KeyframePlayer!
+	local strayAnim = hum:FindFirstChildOfClass("Animator")
+	if strayAnim then
+		for _, playing in strayAnim:GetPlayingAnimationTracks() do
+			playing:Stop(0)
+		end
+	end
+
+	-- Load all smooth R6 Boss KeyframeSequences scaled cleanly to BOSS_SCALE = 1.35!
+	KeyframePlayer.SetImportant(model, true)
+	KeyframePlayer.MarkDirty(model)
+	local tracks: { [string]: any } = {}
+	for _, clipName in R6BossClips.Names do
+		tracks[clipName] = KeyframePlayer.Load(model, R6BossClips.Get(clipName))
+	end
+
+	-- Drive Old Greatsword Trail ribbon cleanly from TrailOn / TrailOff KeyframeMarkers!
+	local activeTrailOwner: any? = nil
+	for _, swingName in { "GreatswordCombo1", "GreatswordCombo2", "GreatswordCombo3", "IronGripOverhead" } do
+		local tr = tracks[swingName]
+		if tr then
+			tr:GetMarkerReachedSignal("TrailOn"):Connect(function()
+				activeTrailOwner = tr
+				setBossSwordTrail(model, true)
+			end)
+			tr:GetMarkerReachedSignal("TrailOff"):Connect(function()
+				if activeTrailOwner == tr then
+					activeTrailOwner = nil
+					setBossSwordTrail(model, false)
+				end
+			end)
+			tr.Stopped:Connect(function()
+				if activeTrailOwner == tr then
+					activeTrailOwner = nil
+					setBossSwordTrail(model, false)
+				end
+			end)
+		end
 	end
 
 	-- Gather Cloak Motor6Ds (CloakJoint1 on Torso, CloakJoint2 on CloakSeg1, CloakJoint3 on CloakSeg2)
@@ -746,15 +837,12 @@ local function attachBossRig(model: Model)
 		root = root,
 		head = head,
 		torso = torso,
-		rootJoint = findMotor(root, "RootJoint"),
-		neck = findMotor(torso, "Neck"),
-		leftSh = findMotor(torso, "Left Shoulder"),
-		rightSh = findMotor(torso, "Right Shoulder"),
-		leftHip = findMotor(torso, "Left Hip"),
-		rightHip = findMotor(torso, "Right Hip"),
-		rightGrip = if rightArm then findMotor(rightArm, "RightGrip") else nil,
+		tracks = tracks,
+		activeTrack = nil,
+		activeAnimName = "Idle",
+		lastDashVfxAt = -math.huge,
 		cloakJoints = cloakJoints,
-		cloakAnglesX = { 0, 0, 0 },
+		cloakAnglesX = { 0.06, 0.04, 0.04 },
 		cloakAnglesZ = { 0, 0, 0 },
 		cloakVelX = { 0, 0, 0 },
 		cloakVelZ = { 0, 0, 0 },
@@ -762,6 +850,12 @@ local function attachBossRig(model: Model)
 		conns = {},
 	}
 	activeBoss = st
+
+	-- React immediately to BossAnimT changes (exact Enemy Animation State Protocol!)
+	table.insert(st.conns, model:GetAttributeChangedSignal("BossAnimT"):Connect(function()
+		applyBossAnim(st)
+	end))
+	applyBossAnim(st)
 
 	-- Listen to Boss telegraph attributes -> Red Eye Flare (Unparryable) / 4-Pt Yellow Heavy Flash!
 	table.insert(st.conns, model:GetAttributeChangedSignal("EnemyTelegraphT"):Connect(function()
@@ -801,343 +895,88 @@ local function attachBossRig(model: Model)
 	end))
 end
 
-local function stepBossRigAndCloak(dt: number, now: number)
+-- Per-tier tight cloak angle bounds (radians): ALWAYS positive outward behind back (+Z), NEVER clips into body!
+local CLOAK_MIN_X = { 0.04, 0.02, 0.02 }
+local CLOAK_MAX_X = { 0.42, 0.36, 0.34 }
+local CLOAK_MAX_Z = { 0.15, 0.19, 0.23 }
+
+local function stepBossCloak(dt: number, now: number)
 	local st = activeBoss
-	if not (st and st.model.Parent and st.root.Parent) then
+	if not (st and st.model.Parent and st.root.Parent and st.torso.Parent) then
 		return
 	end
 
-	local anim = (st.model:GetAttribute("BossAnim") :: string?) or "Idle"
-	local animT = (st.model:GetAttribute("BossAnimT") :: number?) or now
-	local elapsed = math.max(0, workspace:GetServerTimeNow() - animT)
-
-	local rootTf = CFrame.identity
-	local neckTf = CFrame.identity
-	local lShTf = CFrame.identity
-	local rShTf = CFrame.identity
-	local lHipTf = CFrame.identity
-	local rHipTf = CFrame.identity
-	local gripTf = CFrame.identity
-	local actionSwayX = 0
-	local actionSwayZ = 0
-
-	if anim == "CeilingPlunge" then
-		-- Iconic V2 ULTRAKILL aerial drop pose: leaning forward, right knee tucked, Greatsword cocked back!
-		rootTf = CFrame.new(0, 0, -0.35) * CFrame.Angles(math.rad(-26), math.rad(14), 0)
-		neckTf = CFrame.Angles(math.rad(22), math.rad(-10), 0)
-		rShTf = CFrame.Angles(math.rad(-135), math.rad(-22), math.rad(25))
-		lShTf = CFrame.Angles(math.rad(42), math.rad(18), math.rad(-32))
-		rHipTf = CFrame.Angles(math.rad(55), 0, math.rad(8))
-		lHipTf = CFrame.Angles(math.rad(-22), 0, math.rad(-8))
-		actionSwayX = 0.95 -- Cloak whips dramatically upward behind him while falling!
-	elseif anim == "HeroLand" then
-		-- Exact V2 ULTRAKILL landing sequence:
-		--   0.00..0.40s: Deep 3-point crater kneel
-		--   0.40..1.00s: Smooth slow rise to towering height facing player
-		--   1.00..1.65s: Confident bolted Iron Right Arm raise/gesture ("Looking for this?")
-		if elapsed < 1.00 then
-			local rise = math.clamp((elapsed - 0.40) / 0.60, 0, 1)
-			local k = 1 - (rise * rise * (3 - 2 * rise))
-			rootTf = CFrame.new(0, 0, -1.75 * k) * CFrame.Angles(math.rad(-40 * k), math.rad(-18 * k), 0)
-			neckTf = CFrame.Angles(math.rad(36 * k), math.rad(14 * k), 0)
-			rShTf = CFrame.Angles(math.rad(-18 * k - 12 * (1 - k)), math.rad(-16), math.rad(14))
-			lShTf = CFrame.Angles(math.rad(70 * k - 8 * (1 - k)), math.rad(14 * k), math.rad(-20 * k))
-			rHipTf = CFrame.Angles(math.rad(74 * k), 0, math.rad(12 * k))
-			lHipTf = CFrame.Angles(math.rad(-44 * k), 0, math.rad(-12 * k))
-			actionSwayX = 0.60 * k
-		else
-			local g = math.clamp((elapsed - 1.00) / 0.32, 0, 1)
-			local easeG = 1 - (1 - g) * (1 - g)
-			rootTf = CFrame.Angles(math.rad(4 * easeG), math.rad(-14 * easeG), 0)
-			neckTf = CFrame.Angles(math.rad(-4 * easeG), math.rad(14 * easeG), 0)
-			-- Raises bolted Iron Right Arm forward showing off the stolen Iron Relic!
-			rShTf = CFrame.Angles(math.rad(-12 + 96 * easeG), math.rad(-14 + 10 * easeG), math.rad(14 + 12 * easeG))
-			lShTf = CFrame.Angles(math.rad(-8 + 14 * easeG), math.rad(8), math.rad(-14))
-			gripTf = CFrame.Angles(math.rad(-20 * easeG), 0, 0)
-			actionSwayX = 0.16 * easeG
-		end
-	elseif anim == "GateSealSlam" then
-		-- Raises bolted Iron Right Arm high -> slams seismic shockwave to seal the Arena Gate!
-		local u = math.clamp(elapsed / 0.72, 0, 1)
-		if u < 0.42 then
-			local w = u / 0.42
-			rootTf = CFrame.Angles(math.rad(14 * w), math.rad(-22 * w), 0)
-			rShTf = CFrame.Angles(math.rad(-160 * w), math.rad(-12), math.rad(18))
-			lShTf = CFrame.Angles(math.rad(-20 * w), 0, math.rad(-18 * w))
-		else
-			local s = math.clamp((u - 0.42) / 0.25, 0, 1)
-			rootTf = CFrame.Angles(math.rad(14 - 46 * s), math.rad(-22 + 48 * s), 0)
-			rShTf = CFrame.Angles(math.rad(-160 + 235 * s), math.rad(15 * s), math.rad(10))
-			lShTf = CFrame.Angles(math.rad(-35 * s), 0, math.rad(-24))
-			actionSwayX = 0.48 * s
-		end
-	elseif anim == "Run" then
-		local ph = now * 7.2
-		local sw = math.sin(ph)
-		rootTf = CFrame.new(0, 0, math.abs(sw) * 0.14) * CFrame.Angles(math.rad(-12), math.rad(sw * 6), 0)
-		rShTf = CFrame.Angles(math.rad(-24 + sw * 14), math.rad(-12), math.rad(16))
-		lShTf = CFrame.Angles(math.rad(-sw * 34), 0, math.rad(-10))
-		rHipTf = CFrame.Angles(math.rad(-sw * 38), 0, 0)
-		lHipTf = CFrame.Angles(math.rad(sw * 38), 0, 0)
-		actionSwayX = 0.36
-	elseif anim == "FrontRoll" then
-		local u = math.clamp(elapsed / 0.38, 0, 1)
-		local tuck = math.sin(u * math.pi)
-		rootTf = CFrame.new(0, 0, -1.25 * tuck) * CFrame.Angles(math.rad(-360 * u), 0, 0)
-		rShTf = CFrame.Angles(math.rad(55 * tuck), 0, math.rad(18 * tuck))
-		lShTf = CFrame.Angles(math.rad(55 * tuck), 0, math.rad(-18 * tuck))
-		rHipTf = CFrame.Angles(math.rad(68 * tuck), 0, 0)
-		lHipTf = CFrame.Angles(math.rad(68 * tuck), 0, 0)
-		actionSwayX = 1.05
-	elseif anim == "BackRoll" then
-		local u = math.clamp(elapsed / 0.38, 0, 1)
-		local tuck = math.sin(u * math.pi)
-		rootTf = CFrame.new(0, 0, -1.15 * tuck) * CFrame.Angles(math.rad(360 * u), 0, 0)
-		rShTf = CFrame.Angles(math.rad(45 * tuck), 0, math.rad(18 * tuck))
-		lShTf = CFrame.Angles(math.rad(45 * tuck), 0, math.rad(-18 * tuck))
-		rHipTf = CFrame.Angles(math.rad(60 * tuck), 0, 0)
-		lHipTf = CFrame.Angles(math.rad(60 * tuck), 0, 0)
-		actionSwayX = 0.95
-	elseif anim == "SideDashL" or anim == "SideDashR" or anim == "Dash" then
-		local dirSign = if anim == "SideDashL" then -1 elseif anim == "SideDashR" then 1 else 0
-		rootTf = CFrame.new(0, 0, -0.35) * CFrame.Angles(math.rad(-20), math.rad(dirSign * -18), math.rad(dirSign * -22))
-		rShTf = CFrame.Angles(math.rad(-58), math.rad(-20), math.rad(24))
-		lShTf = CFrame.Angles(math.rad(36), 0, math.rad(-26))
-		rHipTf = CFrame.Angles(math.rad(30), 0, math.rad(dirSign * 14))
-		lHipTf = CFrame.Angles(math.rad(-32), 0, math.rad(dirSign * 14))
-		actionSwayX = 0.72
-		actionSwayZ = -dirSign * 0.62
-	elseif anim == "GreatswordCombo1" or anim == "GreatswordSlash1" then
-		-- Right -> Left horizontal lunge cleave
-		local u = math.clamp(elapsed / 0.92, 0, 1)
-		if u < 0.44 then
-			local w = u / 0.44
-			rootTf = CFrame.Angles(math.rad(8 * w), math.rad(-40 * w), 0)
-			rShTf = CFrame.Angles(math.rad(-98 * w), math.rad(-48 * w), math.rad(36 * w))
-			lShTf = CFrame.Angles(math.rad(26 * w), math.rad(24 * w), math.rad(-18 * w))
-		elseif u < 0.64 then
-			local s = (u - 0.44) / 0.20
-			rootTf = CFrame.Angles(math.rad(8 - 24 * s), math.rad(-40 + 92 * s), 0)
-			rShTf = CFrame.Angles(math.rad(-98 + 174 * s), math.rad(-48 + 94 * s), math.rad(36 - 52 * s))
-			lShTf = CFrame.Angles(math.rad(26 - 46 * s), 0, math.rad(-18))
-			actionSwayZ = 0.62 * s
-			actionSwayX = 0.36 * s
-		else
-			local r = (u - 0.64) / 0.36
-			rootTf = CFrame.Angles(math.rad(-16 * (1 - r)), math.rad(52 * (1 - r)), 0)
-			rShTf = CFrame.Angles(math.rad(76 * (1 - r)), math.rad(46 * (1 - r)), math.rad(-16 * (1 - r)))
-		end
-	elseif anim == "GreatswordCombo2" or anim == "GreatswordSlash2" then
-		-- Left -> Right sweeping counter-cleave
-		local u = math.clamp(elapsed / 0.90, 0, 1)
-		if u < 0.40 then
-			local w = u / 0.40
-			rootTf = CFrame.Angles(math.rad(6 * w), math.rad(46 * w), 0)
-			rShTf = CFrame.Angles(math.rad(70 * w), math.rad(52 * w), math.rad(-22 * w))
-		elseif u < 0.60 then
-			local s = (u - 0.40) / 0.20
-			rootTf = CFrame.Angles(math.rad(6 - 22 * s), math.rad(46 - 98 * s), 0)
-			rShTf = CFrame.Angles(math.rad(70 - 166 * s), math.rad(52 - 98 * s), math.rad(-22 + 56 * s))
-			actionSwayZ = -0.62 * s
-			actionSwayX = 0.38 * s
-		else
-			local r = (u - 0.60) / 0.40
-			rootTf = CFrame.Angles(math.rad(-16 * (1 - r)), math.rad(-52 * (1 - r)), 0)
-			rShTf = CFrame.Angles(math.rad(-96 * (1 - r)), math.rad(-46 * (1 - r)), math.rad(34 * (1 - r)))
-		end
-	elseif anim == "GreatswordCombo3" then
-		-- Heavy 3rd-Hit Finisher: Right -> Left spinning wide lunge sweep!
-		local u = math.clamp(elapsed / 1.06, 0, 1)
-		if u < 0.42 then
-			local w = u / 0.42
-			rootTf = CFrame.Angles(math.rad(12 * w), math.rad(-54 * w), 0)
-			rShTf = CFrame.Angles(math.rad(-124 * w), math.rad(-52 * w), math.rad(44 * w))
-			lShTf = CFrame.Angles(math.rad(34 * w), math.rad(28 * w), math.rad(-24 * w))
-		elseif u < 0.62 then
-			local s = (u - 0.42) / 0.20
-			rootTf = CFrame.Angles(math.rad(12 - 34 * s), math.rad(-54 + 124 * s), 0)
-			rShTf = CFrame.Angles(math.rad(-124 + 210 * s), math.rad(-52 + 108 * s), math.rad(44 - 66 * s))
-			lShTf = CFrame.Angles(math.rad(34 - 58 * s), 0, math.rad(-24))
-			actionSwayZ = 0.78 * s
-			actionSwayX = 0.56 * s
-		else
-			local r = (u - 0.62) / 0.38
-			rootTf = CFrame.Angles(math.rad(-22 * (1 - r)), math.rad(70 * (1 - r)), 0)
-			rShTf = CFrame.Angles(math.rad(86 * (1 - r)), math.rad(56 * (1 - r)), math.rad(-22 * (1 - r)))
-		end
-	elseif anim == "IronGripOverhead" or anim == "HeavyOverheadCleave" then
-		local u = math.clamp(elapsed / 1.48, 0, 1)
-		if u < 0.48 then
-			local w = u / 0.48
-			rootTf = CFrame.Angles(math.rad(22 * w), math.rad(-14 * w), 0)
-			rShTf = CFrame.Angles(math.rad(-172 * w), math.rad(-14 * w), math.rad(16 * w))
-			lShTf = CFrame.Angles(math.rad(-145 * w), math.rad(28 * w), math.rad(-22 * w))
-		elseif u < 0.64 then
-			local s = (u - 0.48) / 0.16
-			rootTf = CFrame.Angles(math.rad(22 - 58 * s), math.rad(-14 + 26 * s), 0)
-			rShTf = CFrame.Angles(math.rad(-172 + 258 * s), math.rad(12 * s), math.rad(6))
-			lShTf = CFrame.Angles(math.rad(-145 + 210 * s), math.rad(12 * s), math.rad(-10))
-			actionSwayX = 0.65 * s
-		else
-			local r = (u - 0.64) / 0.36
-			rootTf = CFrame.Angles(math.rad(-36 * (1 - r)), math.rad(12 * (1 - r)), 0)
-			rShTf = CFrame.Angles(math.rad(86 * (1 - r)), 0, 0)
-			lShTf = CFrame.Angles(math.rad(65 * (1 - r)), 0, 0)
-		end
-	elseif anim == "SansBarrage" then
-		-- Channels Iron Relic Arm skyward -> snaps iron fist downward to erupt Earthspikes / Wall Pillars / Ceiling Rocks!
-		local u = math.clamp(elapsed / 1.52, 0, 1)
-		if u < 0.52 then
-			local w = u / 0.52
-			rootTf = CFrame.Angles(math.rad(16 * w), math.rad(-24 * w), 0)
-			rShTf = CFrame.Angles(math.rad(-164 * w), math.rad(-10 * w), math.rad(26 * w))
-			lShTf = CFrame.Angles(math.rad(-26 * w), math.rad(12 * w), math.rad(-28 * w))
-			actionSwayX = 0.35 * w
-		elseif u < 0.64 then
-			local s = (u - 0.52) / 0.12
-			rootTf = CFrame.Angles(math.rad(16 - 42 * s), math.rad(-24 + 46 * s), 0)
-			rShTf = CFrame.Angles(math.rad(-164 + 250 * s), math.rad(14 * s), math.rad(8))
-			lShTf = CFrame.Angles(math.rad(-26 + 44 * s), 0, math.rad(-22))
-			actionSwayX = 0.72 * s
-		else
-			local r = (u - 0.64) / 0.36
-			rootTf = CFrame.Angles(math.rad(-26 * (1 - r)), math.rad(22 * (1 - r)), 0)
-			rShTf = CFrame.Angles(math.rad(86 * (1 - r)), math.rad(14 * (1 - r)), 0)
-		end
-	elseif anim == "IronGroundSlam" or anim == "IronArmEarthshatter" then
-		-- Close-range UNPARRYABLE Iron Right Arm Seismic Slam (ZERO ground ring!)
-		local u = math.clamp(elapsed / 1.56, 0, 1)
-		if u < 0.50 then
-			local w = u / 0.50
-			rootTf = CFrame.new(0, 0, 0.25 * w) * CFrame.Angles(math.rad(26 * w), math.rad(-26 * w), 0)
-			rShTf = CFrame.Angles(math.rad(-176 * w), math.rad(-20 * w), math.rad(24 * w))
-			lShTf = CFrame.Angles(math.rad(32 * w), math.rad(14 * w), math.rad(-26 * w))
-			gripTf = CFrame.Angles(math.rad(-25 * w), 0, 0)
-		elseif u < 0.64 then
-			local s = (u - 0.50) / 0.14
-			rootTf = CFrame.new(0, 0, -1.35 * s) * CFrame.Angles(math.rad(26 - 70 * s), math.rad(-26 + 44 * s), 0)
-			rShTf = CFrame.Angles(math.rad(-176 + 264 * s), math.rad(16 * s), math.rad(12))
-			rHipTf = CFrame.Angles(math.rad(48 * s), 0, 0)
-			lHipTf = CFrame.Angles(math.rad(-34 * s), 0, 0)
-			actionSwayX = 0.82 * s
-		else
-			local r = (u - 0.64) / 0.36
-			rootTf = CFrame.new(0, 0, -1.35 * (1 - r)) * CFrame.Angles(math.rad(-44 * (1 - r)), math.rad(18 * (1 - r)), 0)
-			rShTf = CFrame.Angles(math.rad(88 * (1 - r)), 0, 0)
-			rHipTf = CFrame.Angles(math.rad(48 * (1 - r)), 0, 0)
-			lHipTf = CFrame.Angles(math.rad(-34 * (1 - r)), 0, 0)
-		end
-	elseif anim == "EscapeKneel" then
-		-- 0% HP Escape Beat: drops onto one knee, glares up at player, tenses legs to leap back up through the hole!
-		local k = math.clamp(elapsed / 0.30, 0, 1)
-		rootTf = CFrame.new(0, 0, -1.45 * k) * CFrame.Angles(math.rad(-28 * k), math.rad(-16 * k), 0)
-		neckTf = CFrame.Angles(math.rad(28 * k), math.rad(16 * k), 0)
-		rShTf = CFrame.Angles(math.rad(22 * k), math.rad(-24 * k), math.rad(18 * k))
-		lShTf = CFrame.Angles(math.rad(56 * k), math.rad(18 * k), math.rad(-20 * k))
-		rHipTf = CFrame.Angles(math.rad(64 * k), 0, math.rad(10 * k))
-		lHipTf = CFrame.Angles(math.rad(-38 * k), 0, math.rad(-10 * k))
-	elseif anim == "EscapeJump" then
-		-- V2-style explosive vertical rocket leap straight back up through the breached ceiling!
-		rootTf = CFrame.Angles(math.rad(16), math.rad(8), 0)
-		neckTf = CFrame.Angles(math.rad(-24), 0, 0)
-		rShTf = CFrame.Angles(math.rad(-148), math.rad(-10), math.rad(18))
-		lShTf = CFrame.Angles(math.rad(-132), math.rad(10), math.rad(-18))
-		rHipTf = CFrame.Angles(math.rad(-28), 0, math.rad(6))
-		lHipTf = CFrame.Angles(math.rad(44), 0, math.rad(-6))
-		actionSwayX = 0.05 -- Cloak streams straight down behind him as he rockets skyward!
-	elseif anim == "ParryRecoil" then
-		local u = math.clamp(elapsed / 0.95, 0, 1)
-		local k = math.sin(u * math.pi)
-		rootTf = CFrame.Angles(math.rad(22 * k), math.rad(-24 * k), 0)
-		rShTf = CFrame.Angles(math.rad(-64 * k), math.rad(-34 * k), math.rad(26 * k))
-		lShTf = CFrame.Angles(math.rad(-22 * k), 0, math.rad(-22 * k))
-	elseif anim == "Staggered" then
-		local wob = math.sin(now * 5.2) * 8
-		rootTf = CFrame.new(0, 0, -0.75) * CFrame.Angles(math.rad(-26), math.rad(wob), math.rad(wob * 0.5))
-		neckTf = CFrame.Angles(math.rad(-18), math.rad(-wob), 0)
-		rShTf = CFrame.Angles(math.rad(26), math.rad(8), math.rad(24))
-		lShTf = CFrame.Angles(math.rad(24), math.rad(-8), math.rad(-24))
-		rHipTf = CFrame.Angles(math.rad(34), 0, 0)
-		lHipTf = CFrame.Angles(math.rad(-18), 0, 0)
-	elseif anim == "Dead" then
-		local k = math.clamp(elapsed / 0.75, 0, 1)
-		rootTf = CFrame.new(0, 0, -2.5 * k) * CFrame.Angles(math.rad(86 * k), 0, math.rad(10 * k))
-		rShTf = CFrame.Angles(math.rad(40 * k), 0, math.rad(55 * k))
-		lShTf = CFrame.Angles(math.rad(32 * k), 0, math.rad(-48 * k))
-	else
-		-- Menacing Idle Stance (Old Greatsword angled ready on Iron Right Arm, muscular chest open!)
-		local breath = math.sin(now * 2.2)
-		rootTf = CFrame.Angles(math.rad(-4 + breath * 1.4), math.rad(-10), 0)
-		neckTf = CFrame.Angles(math.rad(4 - breath * 1.2), math.rad(10), 0)
-		rShTf = CFrame.Angles(math.rad(-18 + breath * 2.5), math.rad(-14), math.rad(16))
-		lShTf = CFrame.Angles(math.rad(10 - breath * 2.0), math.rad(6), math.rad(-12))
-	end
-
-	if st.rootJoint then st.rootJoint.Transform = rootTf end
-	if st.neck then st.neck.Transform = neckTf end
-	if st.leftSh then st.leftSh.Transform = lShTf end
-	if st.rightSh then st.rightSh.Transform = rShTf end
-	if st.leftHip then st.leftHip.Transform = lHipTf end
-	if st.rightHip then st.rightHip.Transform = rHipTf end
-	if st.rightGrip then st.rightGrip.Transform = gripTf end
-
-	-- ========================================================================
-	-- PROCEDURAL CLOAK PHYSICS SOLVER (Gravity + workspace.GlobalWind + Velocity/Action!)
-	-- ========================================================================
-	local clampedDt = math.min(dt, 0.04)
+	local clampedDt = math.min(dt, 0.035)
 	local posNow = st.root.Position
 	local worldVel = if clampedDt > 1e-4 then (posNow - st.lastPos) / clampedDt else Vector3.zero
 	st.lastPos = posNow
 
+	local anim = st.activeAnimName
 	local torsoCF = st.torso.CFrame
 	local localVel = torsoCF:VectorToObjectSpace(worldVel)
 	local localWind = torsoCF:VectorToObjectSpace(workspace.GlobalWind)
-	-- Local gravity vector in Torso space (so cloak hangs straight down under gravity!)
-	local localDown = torsoCF:VectorToObjectSpace(Vector3.new(0, -1, 0))
 
-	-- Forward speed (-Z in torso space) pushes cloak back (+X hinge rotation lifts hem outward!)
+	-- Forward velocity (-Z in torso space) and falling speed (-Y) billow the cloak cleanly BACKWARD (+Z)!
 	local forwardSpd = math.max(0, -localVel.Z)
 	local fallSpd = math.max(0, -localVel.Y)
 	local strafeSpd = localVel.X
 
+	local actionFlareX = 0
+	local actionSwayZ = 0
+	if anim == "CeilingPlunge" then
+		actionFlareX = 0.28
+	elseif anim == "FrontRoll" or anim == "BackRoll" then
+		actionFlareX = 0.24
+	elseif anim == "SideDashL" then
+		actionFlareX = 0.18
+		actionSwayZ = 0.16
+	elseif anim == "SideDashR" then
+		actionFlareX = 0.18
+		actionSwayZ = -0.16
+	elseif anim == "GreatswordCombo1" or anim == "GreatswordCombo3" then
+		actionFlareX = 0.14
+		actionSwayZ = 0.12
+	elseif anim == "GreatswordCombo2" then
+		actionFlareX = 0.14
+		actionSwayZ = -0.12
+	elseif anim == "IronGripOverhead" or anim == "IronGroundSlam" or anim == "SansBarrage" then
+		actionFlareX = 0.18
+	elseif anim == "Run" then
+		actionFlareX = 0.12
+	end
+
 	for i = 1, 3 do
 		local joint = st.cloakJoints[i]
-		if not joint then
+		if not joint or not joint.Parent then
 			continue
 		end
-		-- Phase-delayed subtle cavern draft ripple using workspace.GlobalWind + time
-		local windMag = math.max(2.5, workspace.GlobalWind.Magnitude)
-		local windWaveX = math.sin(now * (2.6 + windMag * 0.08) - i * 0.95) * (0.045 + math.min(0.14, windMag * 0.008)) * i
-		local windWaveZ = math.cos(now * 2.1 - i * 1.15) * (0.035 + math.min(0.10, windMag * 0.006)) * i
-		local windPushX = math.clamp(localWind.Z * 0.012, -0.18, 0.28)
-		local windPushZ = math.clamp(-localWind.X * 0.012, -0.22, 0.22)
+		local minX = CLOAK_MIN_X[i]
+		local maxX = CLOAK_MAX_X[i]
+		local maxZ = CLOAK_MAX_Z[i]
 
-		-- Gravity pull counteracts torso pitch so cloak hangs cleanly downward
-		local gravTiltX = math.clamp(-localDown.Z * 0.55, -0.25, 0.65)
-		local speedFlareX = math.clamp(forwardSpd * 0.022 + fallSpd * 0.028, 0, 0.95) * (0.55 + i * 0.22)
-		local targetX = math.clamp(
-			gravTiltX + speedFlareX + actionSwayX * (0.45 + i * 0.28) + windWaveX + windPushX,
-			-0.18,
-			1.28
-		)
-		local targetZ = math.clamp(
-			-strafeSpd * 0.016 + actionSwayZ * (0.45 + i * 0.26) + windWaveZ + windPushZ,
-			-0.65,
-			0.65
-		)
+		-- Subtle phase-delayed cavern breeze using workspace.GlobalWind + gentle harmonic wave
+		local windMag = math.max(2.0, workspace.GlobalWind.Magnitude)
+		local waveX = (0.5 + 0.5 * math.sin(now * (2.4 + windMag * 0.05) - i * 0.90)) * (0.03 + math.min(0.05, windMag * 0.003))
+		local waveZ = math.cos(now * 2.0 - i * 1.10) * (0.025 + math.min(0.04, windMag * 0.0025))
+		local windPushX = math.clamp(localWind.Z * 0.006, 0, 0.10)
+		local windPushZ = math.clamp(-localWind.X * 0.006, -0.08, 0.08)
 
-		-- Damped harmonic spring per cloak tier (heavier top -> lighter trailing hem!)
-		local stiffness = 36 - i * 5
-		local damping = 7.5 - i * 0.8
+		local speedFlare = math.clamp(forwardSpd * 0.011 + fallSpd * 0.014, 0, 0.28)
+		local targetX = math.clamp(minX + speedFlare + actionFlareX + waveX + windPushX, minX, maxX)
+		local targetZ = math.clamp(-strafeSpd * 0.007 + actionSwayZ + waveZ + windPushZ, -maxZ, maxZ)
+
+		-- Smooth overdamped spring per cloak tier (weighted fabric feel — zero erratic jitter!)
+		local stiffness = 28 - i * 4
+		local damping = 9.0 - i * 0.7
 		local ax = (targetX - st.cloakAnglesX[i]) * stiffness - st.cloakVelX[i] * damping
 		local az = (targetZ - st.cloakAnglesZ[i]) * stiffness - st.cloakVelZ[i] * damping
 		st.cloakVelX[i] += ax * clampedDt
 		st.cloakVelZ[i] += az * clampedDt
-		st.cloakAnglesX[i] = math.clamp(st.cloakAnglesX[i] + st.cloakVelX[i] * clampedDt, -0.25, 1.35)
-		st.cloakAnglesZ[i] = math.clamp(st.cloakAnglesZ[i] + st.cloakVelZ[i] * clampedDt, -0.75, 0.75)
+		st.cloakAnglesX[i] = math.clamp(st.cloakAnglesX[i] + st.cloakVelX[i] * clampedDt, minX, maxX)
+		st.cloakAnglesZ[i] = math.clamp(st.cloakAnglesZ[i] + st.cloakVelZ[i] * clampedDt, -maxZ, maxZ)
 
-		-- Positive X rotation tilts bottom of back-panel outward (+Z away from legs — zero leg clipping!)
-		joint.Transform = CFrame.Angles(st.cloakAnglesX[i], 0, st.cloakAnglesZ[i])
+		-- RIGHT-HAND RULE: NEGATIVE X rotation tilts bottom (-Y) cleanly BACKWARD toward +Z (ZERO leg/torso clipping!)
+		joint.Transform = CFrame.Angles(-st.cloakAnglesX[i], 0, st.cloakAnglesZ[i])
 	end
 end
 
@@ -1365,10 +1204,16 @@ function BanditKingBossClient.Start()
 			local m = data.bossModel
 			local dir = if typeof(data.dir) == "Vector3" then data.dir else Vector3.new(0, 0, 1)
 			if typeof(m) == "Instance" and m:IsA("Model") then
+				if activeBoss and activeBoss.model == m then
+					if (now - activeBoss.lastDashVfxAt) <= 0.18 then
+						return
+					end
+					activeBoss.lastDashVfxAt = now
+				end
 				local r = m:FindFirstChild("HumanoidRootPart")
 				if r and r:IsA("BasePart") then
 					PilgrammedVFX.PlayRollDash(m, r, dir, false)
-					SfxController.Play("DashWhoosh", r, { volumeMult = 0.82, pitchMult = 0.85 })
+					SfxController.Play("DashWhoosh", r, { volumeMult = 0.85, pitchMult = 0.86 })
 				end
 			end
 		elseif kind == "BarrageTelegraph" then
@@ -1456,10 +1301,14 @@ function BanditKingBossClient.Start()
 		end
 	end)
 
-	-- Unified 60 FPS RenderStepped loop: Cloak physics + Boss procedural poses + Cutscene camera + Falling boulders + Sans Barrage warns + Boss HUD!
+	-- Cloak spring physics runs on PreSimulation right alongside KeyframePlayer (zero 1-frame torso lag!)
+	RunService.PreSimulation:Connect(function(dt: number)
+		stepBossCloak(dt, os.clock())
+	end)
+
+	-- Unified 60 FPS RenderStepped loop: Cutscene camera + Falling boulders + Sans Barrage warns + Boss HUD!
 	RunService.RenderStepped:Connect(function(dt: number)
 		local now = os.clock()
-		stepBossRigAndCloak(dt, now)
 		stepFallingBoulders(dt)
 		stepBarrageWarns(now)
 		stepCutsceneCamera(dt, now)
