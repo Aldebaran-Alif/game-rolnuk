@@ -118,6 +118,55 @@ SfxConfig.Defs = {
 		},
 	},
 
+	BossCeilingCrash = {
+		bus = "SFX",
+		rolloff = "explosion",
+		cooldown = 0.20,
+		maxInstances = 2,
+		priority = 5,
+		layers = {
+			{
+				ids = { "rbxassetid://9125672562" }, -- Massive low sledge/boulder crater impact
+				volume = 0.86,
+				pitchMin = 0.54,
+				pitchMax = 0.60,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Metal Impact Sledge Hammer 9 (Low Boom)",
+			},
+			{
+				ids = { "rbxassetid://9114590269" }, -- Cavern ceiling shatter crack
+				volume = 0.68,
+				pitchMin = 0.64,
+				pitchMax = 0.72,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Glass Break 1 (Low Shatter)",
+			},
+		},
+	},
+
+	BossGateSeal = {
+		bus = "SFX",
+		rolloff = "explosion",
+		cooldown = 0.20,
+		maxInstances = 2,
+		priority = 5,
+		layers = {
+			{
+				ids = { "rbxassetid://9125672562" }, -- Heavy iron/stone barrier slam
+				volume = 0.78,
+				pitchMin = 0.68,
+				pitchMax = 0.76,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Metal Impact Sledge Hammer 9",
+			},
+			{
+				ids = { "rbxassetid://9116669793" }, -- Metallic bolted iron ring
+				volume = 0.62,
+				pitchMin = 0.72,
+				pitchMax = 0.80,
+				delay = 0.04,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Metal Impact 2",
+			},
+		},
+	},
+
 	HeavySpin = {
 		bus = "SFX",
 		rolloff = "ability",

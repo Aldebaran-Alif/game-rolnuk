@@ -45,6 +45,7 @@ local ZoneAudioController = {}
 
 local started = false
 local currentZoneId = ""
+local bossMusicOverride: ZoneAudioConfig.TrackSpec? = nil
 local audioRoot: Folder? = nil
 local musicBus: SoundGroup? = nil
 local ambienceBus: SoundGroup? = nil
@@ -334,11 +335,28 @@ function ZoneAudioController.SetZone(zoneId: string, isInitial: boolean?)
 	local spec = ZoneAudioConfig.GetForZone(zoneId)
 	local fadeSec = if isInitial then ZoneAudioConfig.InitialFadeInSeconds else ZoneAudioConfig.CrossfadeSeconds
 
-	if musicPair then
+	if musicPair and not bossMusicOverride then
 		transitionLayer(musicPair, spec.music, fadeSec)
 	end
 	if ambiencePair then
 		transitionLayer(ambiencePair, spec.ambience, fadeSec)
+	end
+end
+
+-- Override zone music cleanly during Boss fights (pass nil to crossfade back to current zone music!)
+function ZoneAudioController.SetBossMusicOverride(track: ZoneAudioConfig.TrackSpec?, fadeSeconds: number?)
+	if not started then
+		ZoneAudioController.Start()
+	end
+	bossMusicOverride = track
+	local fade = fadeSeconds or 0.85
+	if musicPair then
+		if track then
+			transitionLayer(musicPair, track, fade)
+		else
+			local spec = ZoneAudioConfig.GetForZone(currentZoneId)
+			transitionLayer(musicPair, spec.music, fade)
+		end
 	end
 end
 

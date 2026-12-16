@@ -109,14 +109,76 @@ local ORE_SITES: { OreSite } = {
 	{ pos = Vector3.new(348, -28.0, -371), tier = "Copper", yawDeg = 35 },
 	{ pos = Vector3.new(348, -28.0, -414), tier = "Iron", yawDeg = 110 },
 
-	-- 8. Deep Bandit King's Den Outer Boss Arena Alcoves (Y = -42.0)
-	{ pos = Vector3.new(325, -42.0, -604), tier = "Iron", yawDeg = 35 },
-	{ pos = Vector3.new(399, -42.0, -604), tier = "Iron", yawDeg = -45 },
-	{ pos = Vector3.new(392, -42.0, -634), tier = "Iron", yawDeg = -135 },
+	-- 8. Deep Bandit King's Den Outer Boss Arena Alcoves (Expanded Radius 64, Center Z = -628, Y = -42.0)
+	{ pos = Vector3.new(310, -42.0, -618), tier = "Iron", yawDeg = 35 },
+	{ pos = Vector3.new(414, -42.0, -618), tier = "Iron", yawDeg = -45 },
+	{ pos = Vector3.new(404, -42.0, -660), tier = "Iron", yawDeg = -135 },
 }
+
+export type ArenaSpec = {
+	center: Vector3,
+	radius: number,
+	gateZ: number,
+	ceilingY: number,
+	triggerRadius: number,
+	thronePos: Vector3,
+}
+
+local BOSS_ARENA_SPEC: ArenaSpec = {
+	center = Vector3.new(362, -42.0, -628),
+	radius = 64.0,
+	gateZ = -566.5,
+	ceilingY = -16.6,
+	triggerRadius = 40.0,
+	thronePos = Vector3.new(362, -42.0, -678),
+}
+
+function BanditMineBuilder.GetArenaSpec(): ArenaSpec
+	return BOSS_ARENA_SPEC
+end
 
 function BanditMineBuilder.GetOreSites(): { OreSite }
 	return ORE_SITES
+end
+
+local arenaGateModel: Model? = nil
+local arenaGateParts: { { part: BasePart, closedCF: CFrame, openCF: CFrame } } = {}
+local ceilingCapParts: { BasePart } = {}
+local ceilingBreachVisuals: { BasePart } = {}
+local ceilingBreachLights: { PointLight } = {}
+
+function BanditMineBuilder.SetArenaGateSealed(sealed: boolean)
+	for _, entry in arenaGateParts do
+		if entry.part.Parent then
+			entry.part.CFrame = if sealed then entry.closedCF else entry.openCF
+			entry.part.CanCollide = sealed
+			entry.part.CanQuery = sealed
+			entry.part.Transparency = if sealed then 0 else 1
+		end
+	end
+	if arenaGateModel and arenaGateModel.Parent then
+		arenaGateModel:SetAttribute("GateSealed", sealed)
+	end
+end
+
+function BanditMineBuilder.SetCeilingBreached(breached: boolean)
+	for _, p in ceilingCapParts do
+		if p.Parent then
+			p.Transparency = if breached then 1 else 0
+			p.CanCollide = not breached
+			p.CanQuery = not breached
+		end
+	end
+	for _, p in ceilingBreachVisuals do
+		if p.Parent then
+			p.Transparency = if breached then 0 else 1
+		end
+	end
+	for _, l in ceilingBreachLights do
+		if l.Parent then
+			l.Enabled = breached
+		end
+	end
 end
 
 local function makePart(
@@ -976,14 +1038,20 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	addMineSupportArch(details, Vector3.new(362, -42.0, -566), 30.0, 17.5, 0, true)
 
 	-- ============================================================================
-	-- 9. DEEP CIRCULAR BOSS ARENA: BANDIT KING'S DEN
-	--    Center: (362, -42.0, -610), Radius: 44 studs (88-stud circular fighting arena!)
-	--    Ceiling dome -16.0..-17.5 (26 studs tall!), 100% below Big Bay SeaFloor (-13.8)!
+	-- 9. EXPANDED DEEP CIRCULAR BOSS ARENA: BANDIT KING'S DEN
+	--    Center: (362, -42.0, -628), Radius: 64 studs (128-stud spacious fighting arena!)
+	--    Preserves Bandit King's Throne Dais + overflowing Gold hoards at North Rim (Z = -678),
+	--    adds smashable Ceiling Breach Cap for V2 entrance, and Iron/Stone Gate Barrier at Z = -566.5!
 	-- ============================================================================
-	local arenaCenter = Vector3.new(362, -42.0, -610)
-	local arenaRadius = 44.0
+	table.clear(arenaGateParts)
+	table.clear(ceilingCapParts)
+	table.clear(ceilingBreachVisuals)
+	table.clear(ceilingBreachLights)
 
-	box(floors, "BossArenaSubFloor", 312, 412, -44.8, -42.15, -660, -566, ROCK_SHELL, Enum.Material.Rock, true)
+	local arenaCenter = BOSS_ARENA_SPEC.center
+	local arenaRadius = BOSS_ARENA_SPEC.radius
+
+	box(floors, "BossArenaSubFloor", 292, 432, -45.2, -42.15, -698, -562, ROCK_SHELL, Enum.Material.Rock, true)
 	local arenaDisk = makePart(
 		floors,
 		"BossArenaFloorDisk",
@@ -997,7 +1065,7 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	local innerRing = makePart(
 		details,
 		"BossArenaDirtRing",
-		Vector3.new(0.10, 54.0, 54.0),
+		Vector3.new(0.10, 78.0, 78.0),
 		CFrame.new(arenaCenter.X, -41.98, arenaCenter.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		ROCK_DIRT,
 		Enum.Material.Ground,
@@ -1005,24 +1073,24 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	)
 	innerRing.Shape = Enum.PartType.Cylinder
 
-	-- 16-Sided Stepped Circular Cavern Walls & Vaulted Ceiling Dome (leaves South Boss Gate wide open!)
-	local segCount = 16
+	-- 20-Sided Stepped Circular Cavern Walls & Vaulted Ceiling Dome (leaves South Boss Gate wide open!)
+	local segCount = 20
 	for i = 0, segCount - 1 do
 		local ang = (i / segCount) * math.pi * 2
 		local sinA = math.sin(ang)
 		local cosA = math.cos(ang)
-		local isEntryOpening = (sinA > 0.82 and math.abs(cosA) < 0.56)
+		local isEntryOpening = (sinA > 0.89 and math.abs(cosA) < 0.36)
 
-		local segWidth = (2 * math.pi * arenaRadius / segCount) + 5.2
-		local wallPos = Vector3.new(arenaCenter.X + cosA * (arenaRadius + 2.4), arenaCenter.Y, arenaCenter.Z + sinA * (arenaRadius + 2.4))
+		local segWidth = (2 * math.pi * arenaRadius / segCount) + 6.5
+		local wallPos = Vector3.new(arenaCenter.X + cosA * (arenaRadius + 2.6), arenaCenter.Y, arenaCenter.Z + sinA * (arenaRadius + 2.6))
 		local lookInCF = CFrame.lookAt(wallPos, arenaCenter)
 
 		if not isEntryOpening then
 			makePart(
 				shell,
 				"ArenaWallLow_" .. tostring(i),
-				Vector3.new(segWidth, 16.0, 6.2),
-				lookInCF * CFrame.new(0, 7.5, 0),
+				Vector3.new(segWidth, 16.5, 6.8),
+				lookInCF * CFrame.new(0, 7.8, 0),
 				if i % 2 == 0 then ROCK_WALL else ROCK_SHELL,
 				Enum.Material.Rock,
 				true
@@ -1030,7 +1098,7 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 			makePart(
 				shell,
 				"ArenaWallHigh_" .. tostring(i),
-				Vector3.new(segWidth * 0.94, 14.0, 6.4),
+				Vector3.new(segWidth * 0.96, 15.0, 7.0),
 				lookInCF * CFrame.new(0, 20.5, -2.8),
 				if i % 2 == 0 then ROCK_STEP else ROCK_WALL,
 				Enum.Material.Slate,
@@ -1040,7 +1108,7 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 			makePart(
 				shell,
 				"ArenaEntryHeader_" .. tostring(i),
-				Vector3.new(segWidth + 2.0, 12.0, 7.0),
+				Vector3.new(segWidth + 3.0, 12.0, 7.5),
 				lookInCF * CFrame.new(0, 22.0, -1.5),
 				ROCK_CEIL,
 				Enum.Material.Slate,
@@ -1048,23 +1116,141 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 			)
 		end
 
-		-- Vaulted stepped ceiling ring strictly below -16.0
-		local ceilPos = Vector3.new(arenaCenter.X + cosA * 27.0, -18.2 + (i % 2) * 1.1, arenaCenter.Z + sinA * 27.0)
+		-- Vaulted stepped ceiling ring spanning outer cavern rim (leaves central 22x22 breach zone clear!)
+		local ceilPos = Vector3.new(arenaCenter.X + cosA * 40.0, -18.2 + (i % 2) * 1.0, arenaCenter.Z + sinA * 40.0)
 		local ceilCF = CFrame.lookAt(ceilPos, Vector3.new(arenaCenter.X, ceilPos.Y, arenaCenter.Z))
-		makePart(shell, "ArenaDomeRing_" .. tostring(i), Vector3.new(19.0, 3.2, 24.0), ceilCF, ROCK_CEIL, Enum.Material.Rock, true)
+		makePart(shell, "ArenaDomeRing_" .. tostring(i), Vector3.new(25.0, 3.2, 42.0), ceilCF, ROCK_CEIL, Enum.Material.Rock, true)
 	end
-	-- Solid keystone roof cap sealing the Boss Arena completely (Y = -16.6..-14.8, cleanly beneath Big Bay SeaFloor!)
-	box(shell, "BossArenaDomeCap", 310, 414, -16.6, -14.8, -662, -562, ROCK_SHELL, Enum.Material.Slate, true)
 
-	-- Hanging cave stalactites around upper dome rim
-	for sIdx = 1, 12 do
-		local ang = (sIdx / 12) * math.pi * 2 + 0.25
-		local rad = 18 + (sIdx % 3) * 7.5
+	-- 4 Solid Outer Dome Cap Quadrants framing the central 22x22 smashable V2 Ceiling Breach Hole!
+	-- Hole bounds: X = 351..373, Z = -639..-617 (centered right on arenaCenter 362, -628!)
+	box(shell, "BossArenaDomeCapW", 290, 351, -16.6, -14.8, -698, -560, ROCK_SHELL, Enum.Material.Slate, true)
+	box(shell, "BossArenaDomeCapE", 373, 434, -16.6, -14.8, -698, -560, ROCK_SHELL, Enum.Material.Slate, true)
+	box(shell, "BossArenaDomeCapN", 351, 373, -16.6, -14.8, -698, -639, ROCK_SHELL, Enum.Material.Slate, true)
+	box(shell, "BossArenaDomeCapS", 351, 373, -16.6, -14.8, -617, -560, ROCK_SHELL, Enum.Material.Slate, true)
+
+	-- Dark Rocky Upper Breach Chimney directly above the central hole (zero sky leak from any camera angle!)
+	local breachHoleX, breachHoleZ = arenaCenter.X, arenaCenter.Z
+	box(shell, "BreachShaftWallW", 344, 351, -16.2, 6.0, -646, -610, Color3.fromRGB(24, 21, 20), Enum.Material.Rock, false)
+	box(shell, "BreachShaftWallE", 373, 380, -16.2, 6.0, -646, -610, Color3.fromRGB(24, 21, 20), Enum.Material.Rock, false)
+	box(shell, "BreachShaftWallN", 344, 380, -16.2, 6.0, -646, -639, Color3.fromRGB(24, 21, 20), Enum.Material.Rock, false)
+	box(shell, "BreachShaftWallS", 344, 380, -16.2, 6.0, -617, -610, Color3.fromRGB(24, 21, 20), Enum.Material.Rock, false)
+	box(shell, "BreachShaftTopCap", 340, 384, 4.5, 8.0, -650, -606, Color3.fromRGB(10, 9, 10), Enum.Material.SmoothPlastic, false)
+
+	-- Breakable Ceiling Keystone Slabs (intact before entrance -> shattered away during V2 crash-in!)
+	local capFolder = Instance.new("Folder")
+	capFolder.Name = "BossArenaCeilingCap"
+	capFolder.Parent = mineModel
+	local capSpecs = {
+		{ x1 = 350.5, x2 = 362.5, z1 = -639.5, z2 = -627.5 },
+		{ x1 = 361.5, x2 = 373.5, z1 = -639.5, z2 = -627.5 },
+		{ x1 = 350.5, x2 = 362.5, z1 = -628.5, z2 = -616.5 },
+		{ x1 = 361.5, x2 = 373.5, z1 = -628.5, z2 = -616.5 },
+		{ x1 = 356.0, x2 = 368.0, z1 = -634.0, z2 = -622.0 },
+	}
+	for idx, cs in capSpecs do
+		local slab = box(
+			capFolder,
+			"CeilingCapSlab_" .. tostring(idx),
+			cs.x1,
+			cs.x2,
+			-16.65 - (idx % 2) * 0.12,
+			-14.8,
+			cs.z1,
+			cs.z2,
+			if idx == 5 then ROCK_STEP else ROCK_SHELL,
+			Enum.Material.Slate,
+			true
+		)
+		table.insert(ceilingCapParts, slab)
+	end
+
+	-- Jagged fractured rock chunks ringing the smashed breach hole (revealed when Boss crashes through!)
+	for rIdx = 1, 10 do
+		local ang = (rIdx / 10) * math.pi * 2 + 0.18
+		local rx = breachHoleX + math.cos(ang) * 10.6
+		local rz = breachHoleZ + math.sin(ang) * 10.6
+		local rimChunk = makePart(
+			details,
+			"BreachJaggedRim_" .. tostring(rIdx),
+			Vector3.new(3.8 + (rIdx % 3) * 1.1, 2.4 + (rIdx % 2) * 1.2, 3.2),
+			CFrame.new(rx, -16.8, rz) * CFrame.Angles(math.rad((rIdx % 3 - 1) * 14), ang, math.rad((rIdx % 2) * 18 - 9)),
+			ROCK_STEP,
+			Enum.Material.Rock,
+			false
+		)
+		rimChunk.Transparency = 1
+		table.insert(ceilingBreachVisuals, rimChunk)
+	end
+	local shaftLightPart = makePart(
+		details,
+		"BreachShaftGlow",
+		Vector3.new(1, 1, 1),
+		CFrame.new(breachHoleX, -15.5, breachHoleZ),
+		Color3.fromRGB(255, 220, 170),
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	shaftLightPart.Transparency = 1
+	local shaftPl = Instance.new("PointLight")
+	shaftPl.Color = Color3.fromRGB(210, 224, 245)
+	shaftPl.Brightness = 1.65
+	shaftPl.Range = 36
+	shaftPl.Shadows = false
+	shaftPl.Enabled = false
+	shaftPl.Parent = shaftLightPart
+	table.insert(ceilingBreachLights, shaftPl)
+
+	-- Iron-Arm Arena Gate Barrier across South Archway (X = 346..378, Z = -566.5, Y = -42..-24)!
+	-- Slams shut when Boss channels his Iron Right Arm; opens cleanly on Boss defeat or arena reset!
+	local gateModel = Instance.new("Model")
+	gateModel.Name = "BossArenaGate"
+	gateModel:SetAttribute("GateSealed", false)
+	gateModel.Parent = mineModel
+	arenaGateModel = gateModel
+
+	local function addGatePiece(name: string, size: Vector3, closedCF: CFrame, col: Color3, mat: Enum.Material)
+		local p = makePart(gateModel, name, size, closedCF * CFrame.new(0, -24, 0), col, mat, false, false)
+		p.Transparency = 1
+		p.CanQuery = false
+		table.insert(arenaGateParts, {
+			part = p,
+			closedCF = closedCF,
+			openCF = closedCF * CFrame.new(0, -24, 0),
+		})
+	end
+
+	-- Main jagged boulder & bolted iron barricade sealing the archway 100% air-tight edge-to-edge (X = 340..384!)
+	addGatePiece("GateCoreWall", Vector3.new(44.0, 20.5, 4.2), CFrame.new(362, -32.2, -566.5), ROCK_SHELL, Enum.Material.Rock)
+	for gIdx = 1, 9 do
+		local gx = 342.8 + (gIdx - 1) * 4.8
+		local barH = 20.4 + (gIdx % 2) * 1.4
+		addGatePiece("GateIronBar_" .. tostring(gIdx), Vector3.new(1.55, barH, 4.8), CFrame.new(gx, -32.2, -566.5), IRON_DARK, Enum.Material.Metal)
+		addGatePiece("GateIronBolt_" .. tostring(gIdx), Vector3.new(2.1, 1.3, 5.2), CFrame.new(gx, -36.5 + (gIdx % 3) * 3.8, -566.5), Color3.fromRGB(78, 82, 90), Enum.Material.Metal)
+	end
+	addGatePiece("GateCrossBeamLow", Vector3.new(44.5, 1.8, 5.2), CFrame.new(362, -37.2, -566.5), IRON_DARK, Enum.Material.Metal)
+	addGatePiece("GateCrossBeamMid", Vector3.new(44.5, 2.0, 5.2), CFrame.new(362, -31.0, -566.5), IRON_DARK, Enum.Material.Metal)
+	addGatePiece("GateCrossBeamTop", Vector3.new(44.5, 1.8, 5.2), CFrame.new(362, -25.2, -566.5), IRON_DARK, Enum.Material.Metal)
+	for rIdx = 1, 8 do
+		local rx = 344.5 + (rIdx - 1) * 5.0
+		addGatePiece(
+			"GateJaggedRock_" .. tostring(rIdx),
+			Vector3.new(5.6, 6.0 + (rIdx % 3) * 2.2, 5.6),
+			CFrame.new(rx, -39.0 + (rIdx % 2) * 1.5, -566.5) * CFrame.Angles(0, math.rad((rIdx - 4) * 11), math.rad((rIdx % 2) * 14 - 7)),
+			if rIdx % 2 == 0 then ROCK_WALL else ROCK_STEP,
+			Enum.Material.Rock
+		)
+	end
+
+	-- Hanging cave stalactites around expanded outer dome rim (keeping central breach 100% unobstructed!)
+	for sIdx = 1, 16 do
+		local ang = (sIdx / 16) * math.pi * 2 + 0.22
+		local rad = 30 + (sIdx % 3) * 10.5
 		local h = 4.6 + (sIdx % 4) * 1.8
 		makePart(
 			details,
 			"Stalactite_" .. tostring(sIdx),
-			Vector3.new(2.2, h, 2.2),
+			Vector3.new(2.4, h, 2.4),
 			CFrame.new(arenaCenter.X + math.cos(ang) * rad, -16.6 - h * 0.5, arenaCenter.Z + math.sin(ang) * rad) * CFrame.Angles(0, ang, 0),
 			ROCK_STEP,
 			Enum.Material.Rock,
@@ -1072,32 +1258,34 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 		)
 	end
 
-	-- 6 Grand Blazing Stone Braziers ringing the perimeter (South entrance sightline 100% unobstructed!)
-	for _, deg in { 30, -14, -56, -124, -166, 150 } do
+	-- 8 Grand Blazing Stone Braziers ringing the expanded 64-stud perimeter (South entrance sightline unobstructed!)
+	for _, deg in { 42, 10, -24, -58, -122, -156, 170, 138 } do
 		local ang = math.rad(deg)
-		local bPos = Vector3.new(arenaCenter.X + math.cos(ang) * 32.5, -42.0, arenaCenter.Z + math.sin(ang) * 32.5)
+		local bPos = Vector3.new(arenaCenter.X + math.cos(ang) * 49.0, -42.0, arenaCenter.Z + math.sin(ang) * 49.0)
 		addGrandBrazier(details, bPos)
 	end
 
-	-- Grand Bandit King's Throne Dais & Overflowing Treasure Hoard at North Rim (Z = -644, facing South +Z!)
-	local daisPos = Vector3.new(362, -42.0, -644)
-	box(floors, "ThroneDaisStep1", 345, 379, -42.0, -40.4, -654, -634, ROCK_STEP, Enum.Material.Slate, true)
-	box(floors, "ThroneDaisStep2", 350, 374, -40.4, -38.8, -653, -638, ROCK_WALL, Enum.Material.Cobblestone, true)
-	local tCF = CFrame.new(362, -38.8, -646.5)
-	makePart(details, "ThroneSeat", Vector3.new(6.8, 2.0, 5.4), tCF * CFrame.new(0, 1.0, 0), TIMBER_DARK, Enum.Material.Wood, true)
-	makePart(details, "ThroneBack", Vector3.new(6.4, 9.5, 1.2), tCF * CFrame.new(0, 5.5, -2.2), TIMBER_DARK, Enum.Material.WoodPlanks, true)
-	makePart(details, "ThroneCrown", Vector3.new(7.4, 1.8, 1.4), tCF * CFrame.new(0, 10.6, -2.2), IRON_DARK, Enum.Material.Metal, true)
-	makePart(details, "ThroneGoldCrest", Vector3.new(2.2, 2.2, 0.5), tCF * CFrame.new(0, 8.2, -1.5) * CFrame.Angles(0, 0, math.rad(45)), GOLD_BRIGHT, Enum.Material.Metal, false)
-	makePart(details, "ThroneArmL", Vector3.new(1.2, 3.4, 5.2), tCF * CFrame.new(-3.2, 1.8, 0), TIMBER_MID, Enum.Material.Wood, true)
-	makePart(details, "ThroneArmR", Vector3.new(1.2, 3.4, 5.2), tCF * CFrame.new(3.2, 1.8, 0), TIMBER_MID, Enum.Material.Wood, true)
-	for _, bx in { -10.5, 10.5 } do
-		addBanditBanner(details, daisPos + Vector3.new(bx, 0, -5.0), 0, 14.0)
+	-- Grand Bandit King's Throne Dais & Overflowing Treasure Hoards PRESERVED at North Rim (Z = -678, facing South +Z!)
+	local daisPos = BOSS_ARENA_SPEC.thronePos
+	box(floors, "ThroneDaisStep1", 342, 382, -42.0, -40.4, -690, -666, ROCK_STEP, Enum.Material.Slate, true)
+	box(floors, "ThroneDaisStep2", 348, 376, -40.4, -38.8, -689, -671, ROCK_WALL, Enum.Material.Cobblestone, true)
+	local tCF = CFrame.new(362, -38.8, -680.5)
+	makePart(details, "ThroneSeat", Vector3.new(7.4, 2.2, 5.8), tCF * CFrame.new(0, 1.1, 0), TIMBER_DARK, Enum.Material.Wood, true)
+	makePart(details, "ThroneBack", Vector3.new(7.0, 10.4, 1.3), tCF * CFrame.new(0, 6.0, -2.4), TIMBER_DARK, Enum.Material.WoodPlanks, true)
+	makePart(details, "ThroneCrown", Vector3.new(8.2, 2.0, 1.5), tCF * CFrame.new(0, 11.6, -2.4), IRON_DARK, Enum.Material.Metal, true)
+	makePart(details, "ThroneGoldCrest", Vector3.new(2.5, 2.5, 0.55), tCF * CFrame.new(0, 8.8, -1.65) * CFrame.Angles(0, 0, math.rad(45)), GOLD_BRIGHT, Enum.Material.Metal, false)
+	makePart(details, "ThroneArmL", Vector3.new(1.3, 3.6, 5.6), tCF * CFrame.new(-3.5, 1.9, 0), TIMBER_MID, Enum.Material.Wood, true)
+	makePart(details, "ThroneArmR", Vector3.new(1.3, 3.6, 5.6), tCF * CFrame.new(3.5, 1.9, 0), TIMBER_MID, Enum.Material.Wood, true)
+	for _, bx in { -12.5, 12.5 } do
+		addBanditBanner(details, daisPos + Vector3.new(bx, 0, -5.5), 0, 15.0)
 	end
-	addTreasureHoard(details, Vector3.new(343, -42.0, -633), 28)
-	addTreasureHoard(details, Vector3.new(381, -42.0, -632), -34)
-	addTreasureHoard(details, Vector3.new(362, -40.4, -636.5), 8)
-	addCrateBarrelCluster(details, Vector3.new(333, -42.0, -620), 45)
-	addCrateBarrelCluster(details, Vector3.new(390, -42.0, -620), -50)
+	addTreasureHoard(details, Vector3.new(338, -42.0, -666), 28)
+	addTreasureHoard(details, Vector3.new(386, -42.0, -665), -34)
+	addTreasureHoard(details, Vector3.new(362, -40.4, -670.5), 8)
+	addTreasureHoard(details, Vector3.new(324, -42.0, -654), 52)
+	addTreasureHoard(details, Vector3.new(400, -42.0, -654), -48)
+	addCrateBarrelCluster(details, Vector3.new(316, -42.0, -638), 45)
+	addCrateBarrelCluster(details, Vector3.new(408, -42.0, -638), -50)
 
 	-- ============================================================================
 	-- 10. BLOXY CEILING MOSS & HANGING MOSS VINES (Damp Subterranean Atmosphere!)
@@ -1160,12 +1348,12 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 		addCeilingMossCluster(details, ms.pos, ms.sx, ms.sz, ms.drop, mIdx * 13 + 7)
 	end
 
-	-- Outer Boss Arena Dome Rim Moss Curtains (around perimeter radius ~28-34, center sky kept clear!)
-	for aIdx = 1, 8 do
-		local ang = (aIdx / 8) * math.pi * 2 + 0.35
-		local mx = arenaCenter.X + math.cos(ang) * 29.0
-		local mz = arenaCenter.Z + math.sin(ang) * 29.0
-		addCeilingMossCluster(details, Vector3.new(mx, -17.6, mz), 11.5, 10.5, 9.2, 200 + aIdx * 17)
+	-- Outer Boss Arena Dome Rim Moss Curtains (around expanded perimeter radius ~42, central breach kept 100% clear!)
+	for aIdx = 1, 10 do
+		local ang = (aIdx / 10) * math.pi * 2 + 0.35
+		local mx = arenaCenter.X + math.cos(ang) * 42.0
+		local mz = arenaCenter.Z + math.sin(ang) * 42.0
+		addCeilingMossCluster(details, Vector3.new(mx, -17.6, mz), 12.5, 11.5, 9.4, 200 + aIdx * 17)
 	end
 
 	mineModel.Parent = landmarksFolder

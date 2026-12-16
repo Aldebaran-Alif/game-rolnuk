@@ -38,6 +38,7 @@ local ZoneAudioController = require(script:WaitForChild("ZoneAudioController"))
 local SfxController = require(script:WaitForChild("SfxController"))
 local CombatClient = require(script:WaitForChild("CombatClient"))
 local EnemyClient = require(script:WaitForChild("EnemyClient"))
+local BanditKingBossClient = require(script:WaitForChild("BanditKingBossClient"))
 
 local LocalPlayer = Players.LocalPlayer
 local movementEvent = Net.WaitForMovementEvent()
@@ -73,6 +74,7 @@ WorldAmbientVFX.Start()
 QuestHudController.Start()
 CombatClient.Start()
 EnemyClient.Start()
+BanditKingBossClient.Start()
 -- GroundSlamVFX temporarily disabled from base fall movement (reserved for future Weapon Technique)
 
 local controlsModule: any = nil

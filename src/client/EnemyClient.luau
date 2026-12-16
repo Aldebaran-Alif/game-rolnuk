@@ -847,7 +847,7 @@ local function applyEnemyAnim(st: TrackedEnemy)
 end
 
 local function trackEnemy(model: Instance)
-	if not model:IsA("Model") or trackedEnemies[model] then
+	if not model:IsA("Model") or trackedEnemies[model] or model:GetAttribute("IsBoss") == true then
 		return
 	end
 	local hum = model:WaitForChild("Humanoid", 5)

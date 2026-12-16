@@ -294,6 +294,16 @@ ZoneAudioConfig.Zones = {
 
 ZoneAudioConfig.Default = ZoneAudioConfig.Zones.bandit_meadows
 
+-- Boss Battle Music Tracks (override zone music cleanly during active Boss fights!)
+ZoneAudioConfig.BossTracks = {
+	bandit_king = {
+		soundId = "rbxassetid://1846458016", -- "No More" (APMOfficial, 160.4s — intense dramatic boss battle theme!)
+		volume = 0.44,
+		playbackSpeed = 1.0,
+		credit = "APMOfficial - No More (Bandit King Boss Battle)",
+	},
+} :: { [string]: TrackSpec }
+
 function ZoneAudioConfig.GetForZone(zoneId: string): ZoneAudioSpec
 	return ZoneAudioConfig.Zones[zoneId] or ZoneAudioConfig.Default
 end
