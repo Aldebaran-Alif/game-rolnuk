@@ -60,15 +60,17 @@ local BOSS_RESPAWN_COOLDOWN = 45.0
 local SHIRT_ASSET_ID = 2466010610 -- MUSCLES Classic Shirt
 local SHIRT_TEMPLATE_FALLBACK = "http://www.roblox.com/asset/?id=2466010584"
 local PANTS_ASSET_ID = 5109838395 -- Thief Classic Pants
-local HOOD_ACCESSORY_ID = 129339509856993 -- classic executioner hood
 local IRON_ARM_ACCESSORY_ID = 116825315775313 -- A Rogue's Prosthetic Arm (mounted on Right Arm!)
-local BOSS_FACE_TEXTURE = "rbxassetid://14030506" -- Classic fierce Roblox furrowed-brow scowl ("I Hate Noobs", verified via InsertService 14030577)
+-- Exact Thief Mysterious Head & Face assets (matching ThiefService.luau & EnemyConfig.ThiefAppearance!)
+local THIEF_FACE_MESH = "rbxassetid://86193904044645"
+local THIEF_FACE_TEX = "rbxassetid://72023926629761"
 
--- Colors matching classic executioner hood (charcoal-obsidian) & Old Greatsword
-local SKIN_COLOR = Color3.fromRGB(194, 182, 170) -- clear weathered pale-scavenger tone so fierce face reads crisply!
-local CLOAK_MAIN = Color3.fromRGB(26, 26, 30)
-local CLOAK_DARK = Color3.fromRGB(18, 18, 22)
-local CLOAK_TRIM = Color3.fromRGB(38, 38, 44)
+-- Colors matching Thief King dark weathered layered mantle/cloak reference & Old Greatsword
+local SKIN_COLOR = EnemyConfig.ThiefAppearance.SkinColor -- exact Thief skin tone (214, 214, 218)
+local CLOAK_TOP = Color3.fromRGB(62, 43, 38) -- weathered dark umber collar / upper mantle highlight
+local CLOAK_MAIN = Color3.fromRGB(44, 30, 27) -- rich dark chocolate-charcoal layered scarf & upper cape
+local CLOAK_DARK = Color3.fromRGB(30, 20, 19) -- deep dark espresso lower jagged fringe & mid cape
+local CLOAK_DEEP = Color3.fromRGB(22, 15, 15) -- darkest ragged tips & inner cape folds
 local SWORD_STEEL = Color3.fromRGB(132, 136, 144)
 local SWORD_EDGE = Color3.fromRGB(196, 200, 210)
 local SWORD_RUST = Color3.fromRGB(118, 72, 46)
@@ -110,7 +112,7 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		duration = 0.92,
 		damage = 19,
 		knockback = 22,
-		lungeSpeed = 24,
+		lungeSpeed = 22,
 		heavy = false,
 		unparryable = false,
 		blockable = true,
@@ -127,7 +129,7 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		duration = 0.90,
 		damage = 21,
 		knockback = 24,
-		lungeSpeed = 26,
+		lungeSpeed = 24,
 		heavy = false,
 		unparryable = false,
 		blockable = true,
@@ -144,7 +146,7 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		duration = 1.06,
 		damage = 25,
 		knockback = 28,
-		lungeSpeed = 28,
+		lungeSpeed = 26,
 		heavy = false,
 		unparryable = false,
 		blockable = true,
@@ -224,7 +226,6 @@ local BOSS_PATTERNS: { BossPattern } = {
 -- Cached Roblox catalog templates loaded once cleanly via InsertService
 local cachedShirtTemplate: string? = nil
 local cachedPantsTemplate: string? = nil
-local cachedHoodAcc: Accessory? = nil
 local cachedIronArmAcc: Accessory? = nil
 local assetsLoaded = false
 local onBossAssetsLoaded: (() -> ())? = nil
@@ -250,15 +251,6 @@ local function preloadBossCatalogAssets()
 				cachedPantsTemplate = pa.PantsTemplate
 			end
 			pModel:Destroy()
-		end
-		local okH, hModel = pcall(InsertService.LoadAsset, InsertService, HOOD_ACCESSORY_ID)
-		if okH and hModel then
-			local acc = hModel:FindFirstChildOfClass("Accessory")
-			if acc then
-				acc.Parent = nil
-				cachedHoodAcc = acc
-			end
-			hModel:Destroy()
 		end
 		local okA, aModel = pcall(InsertService.LoadAsset, InsertService, IRON_ARM_ACCESSORY_ID)
 		if okA and aModel then
@@ -343,45 +335,164 @@ local function cloneImportedMeshAsset(assetName: string): BasePart?
 	return nil
 end
 
--- Build Articulated Back-Only Executioner Cloak (open completely in front so MUSCLES + Iron Arm shine!)
--- Flush edge-to-edge Motor6D pivots (`CloakJoint1..3`) with ZERO floating gap & ZERO torso/leg clipping!
+-- Build King Thief Layered Jagged Mantle/Scarf + Articulated Flowing Cape (matches reference!):
+--   1. Thick weathered tattered collar wrapping around neck, shoulders, and upper front chest
+--      in 3 cascading jagged V-shaped scale/leather rows (sits cleanly outside Torso front plane
+--      Z = -0.50*s with ZERO Z-fighting and ZERO Torso/Arm clipping!).
+--   2. Seamlessly merges over shoulders into the 3-segment flowing dark cape behind the back
+--      (`CloakJoint1..3` driven by BanditKingBossClient.luau).
 local function attachExecutionerCloak(model: Model, torso: BasePart, s: number)
 	local cloakFolder = Instance.new("Folder")
 	cloakFolder.Name = "BossCloak"
 	cloakFolder.Parent = model
 
-	-- 1. Flush upper-back mantle sitting cleanly on Torso's rear shoulders (Z = +0.50*s is exact Torso back plane!)
-	local mantle = makePart("CloakMantle", Vector3.new(2.70 * s, 0.36 * s, 0.56 * s), CLOAK_MAIN, Enum.Material.Fabric, false)
-	mantle.Parent = cloakFolder
-	weldPart(torso, mantle, CFrame.new(0, 0.88 * s, 0.44 * s) * CFrame.Angles(math.rad(-6), 0, 0))
+	local function makeJaggedTab(
+		name: string,
+		parent: BasePart,
+		width: number,
+		height: number,
+		depth: number,
+		col: Color3,
+		mat: Enum.Material,
+		relCF: CFrame
+	)
+		local w = Instance.new("WedgePart")
+		w.Name = name
+		-- WedgePart rotated (0, 90, 180) maps Size.X -> thickness (Z), Size.Y -> downward tip height, Size.Z -> width (X)
+		w.Size = Vector3.new(depth, height, width)
+		w.Color = col
+		w.Material = mat
+		w.TopSurface = Enum.SurfaceType.Smooth
+		w.BottomSurface = Enum.SurfaceType.Smooth
+		w.Parent = cloakFolder
+		weldPart(parent, w, relCF * CFrame.Angles(0, math.rad(90), math.rad(180)))
+	end
 
-	local mantleBack = makePart("CloakCollarRim", Vector3.new(2.10 * s, 0.48 * s, 0.30 * s), CLOAK_TRIM, Enum.Material.Fabric, false)
-	mantleBack.Parent = cloakFolder
-	weldPart(torso, mantleBack, CFrame.new(0, 1.02 * s, 0.54 * s) * CFrame.Angles(math.rad(-10), 0, 0))
+	-- 1. Full 360-deg Layered Shoulder Yoke & Raised Tattered Neck Collar (front + sides + back)
+	local yokeCore = makePart("CloakShoulderYoke", Vector3.new(2.38 * s, 0.28 * s, 1.24 * s), CLOAK_TOP, Enum.Material.Slate, false)
+	yokeCore.Parent = cloakFolder
+	weldPart(torso, yokeCore, CFrame.new(0, 0.90 * s, 0.02 * s))
 
-	-- Compact rear-only shoulder caps (stop strictly behind Z = +0.16*s so front chest & Iron Arm stay 100% open!)
+	-- Thick raised collar wrapping around the neck (front chin dip, sides, and high rear collar)
+	local collarFront = makePart("CloakCollarFront", Vector3.new(1.56 * s, 0.24 * s, 0.28 * s), CLOAK_TOP, Enum.Material.Slate, false)
+	collarFront.Parent = cloakFolder
+	weldPart(torso, collarFront, CFrame.new(0, 0.94 * s, -0.52 * s) * CFrame.Angles(math.rad(14), 0, 0))
+
+	local collarBack = makePart("CloakCollarBack", Vector3.new(2.04 * s, 0.40 * s, 0.32 * s), CLOAK_TOP, Enum.Material.Slate, false)
+	collarBack.Parent = cloakFolder
+	weldPart(torso, collarBack, CFrame.new(0, 1.04 * s, 0.52 * s) * CFrame.Angles(math.rad(-14), 0, 0))
+
 	for _, side in { -1, 1 } do
-		local sh = makePart(
-			if side < 0 then "CloakShoulderL" else "CloakShoulderR",
-			Vector3.new(0.76 * s, 0.46 * s, 0.58 * s),
-			CLOAK_DARK,
-			Enum.Material.Fabric,
-			false
-		)
-		sh.Parent = cloakFolder
+		local sideTag = if side < 0 then "L" else "R"
+		-- Raised collar ridge hugging each side of the neck & outer shoulder top
+		local collarSide = makePart("CloakCollarSide" .. sideTag, Vector3.new(0.46 * s, 0.34 * s, 1.18 * s), CLOAK_TOP, Enum.Material.Slate, false)
+		collarSide.Parent = cloakFolder
 		weldPart(
 			torso,
-			sh,
-			CFrame.new(side * 1.24 * s, 0.78 * s, 0.42 * s) * CFrame.Angles(math.rad(-4), math.rad(side * -12), math.rad(side * -16))
+			collarSide,
+			CFrame.new(side * 0.98 * s, 1.00 * s, 0.04 * s) * CFrame.Angles(math.rad(-4), 0, math.rad(side * -14))
+		)
+
+		-- Upward tattered collar tuft along shoulder top (signature rugged King Thief silhouette!)
+		local tuft = Instance.new("WedgePart")
+		tuft.Name = "CloakCollarTuft" .. sideTag
+		tuft.Size = Vector3.new(0.28 * s, 0.26 * s, 0.52 * s)
+		tuft.Color = CLOAK_MAIN
+		tuft.Material = Enum.Material.Fabric
+		tuft.TopSurface = Enum.SurfaceType.Smooth
+		tuft.BottomSurface = Enum.SurfaceType.Smooth
+		tuft.Parent = cloakFolder
+		weldPart(
+			torso,
+			tuft,
+			CFrame.new(side * 1.12 * s, 1.06 * s, 0.14 * s) * CFrame.Angles(0, math.rad(side * 90), math.rad(side * -16))
+		)
+
+		-- Side-rib wrap seamlessly connecting front scarf to back cape (clears arm pivot cleanly!)
+		local ribWrap = makePart("CloakRibWrap" .. sideTag, Vector3.new(0.18 * s, 0.58 * s, 1.14 * s), CLOAK_MAIN, Enum.Material.Fabric, false)
+		ribWrap.Parent = cloakFolder
+		weldPart(torso, ribWrap, CFrame.new(side * 1.04 * s, 0.62 * s, 0.04 * s))
+	end
+
+	-- 2. Front Layered Jagged Chest Mantle / Scarf (3 overlapping weathered V-tapered tiers!)
+	--    Sits strictly OUTSIDE Torso front face (Z = -0.50*s) at Z = -0.55*s..-0.65*s -> ZERO clipping!
+	--    Row 1 (Top weathered umber-brown band across upper chest + 5 overlapping jagged points)
+	local row1Band = makePart("CloakFrontRow1", Vector3.new(2.22 * s, 0.30 * s, 0.16 * s), CLOAK_TOP, Enum.Material.Slate, false)
+	row1Band.Parent = cloakFolder
+	weldPart(torso, row1Band, CFrame.new(0, 0.76 * s, -0.58 * s) * CFrame.Angles(math.rad(6), 0, 0))
+
+	for i, fx in { -0.84, -0.42, 0, 0.42, 0.84 } do
+		local isCenter = (i == 3)
+		local tipH = (if isCenter then 0.34 else (if i == 2 or i == 4 then 0.30 else 0.25)) * s
+		makeJaggedTab(
+			"CloakFrontRow1Tab_" .. tostring(i),
+			torso,
+			0.48 * s,
+			tipH,
+			0.14 * s,
+			if i % 2 == 1 then CLOAK_TOP else CLOAK_MAIN,
+			Enum.Material.Slate,
+			CFrame.new(fx * s, 0.55 * s - (if isCenter then 0.04 * s else 0), -0.63 * s)
+				* CFrame.Angles(math.rad(8), math.rad(-fx * 10), math.rad(fx * 6))
 		)
 	end
 
-	-- 2. Three Articulated Back-Drape Tiers connected edge-to-edge by Motor6Ds (`CloakJoint1..3`):
+	--    Row 2 (Mid chest rich dark chocolate-brown layered tier + 4 serrated downward points)
+	local row2Band = makePart("CloakFrontRow2", Vector3.new(1.88 * s, 0.32 * s, 0.14 * s), CLOAK_MAIN, Enum.Material.Fabric, false)
+	row2Band.Parent = cloakFolder
+	weldPart(torso, row2Band, CFrame.new(0, 0.48 * s, -0.57 * s) * CFrame.Angles(math.rad(4), 0, 0))
+
+	for i, fx in { -0.66, -0.22, 0.22, 0.66 } do
+		local inner = (i == 2 or i == 3)
+		local tipH = (if inner then 0.38 else 0.30) * s
+		makeJaggedTab(
+			"CloakFrontRow2Tab_" .. tostring(i),
+			torso,
+			0.50 * s,
+			tipH,
+			0.13 * s,
+			if inner then CLOAK_MAIN else CLOAK_DARK,
+			Enum.Material.Fabric,
+			CFrame.new(fx * s, 0.24 * s - (if inner then 0.04 * s else 0), -0.60 * s)
+				* CFrame.Angles(math.rad(6), math.rad(-fx * 8), math.rad(fx * 5))
+		)
+	end
+
+	--    Row 3 (Lower ragged V-taper fringe ending in signature sharp central point + flanking teeth!)
+	local row3Band = makePart("CloakFrontRow3", Vector3.new(1.34 * s, 0.28 * s, 0.12 * s), CLOAK_DARK, Enum.Material.Fabric, false)
+	row3Band.Parent = cloakFolder
+	weldPart(torso, row3Band, CFrame.new(0, 0.22 * s, -0.55 * s) * CFrame.Angles(math.rad(3), 0, 0))
+
+	--    Central long jagged V-tip + 2 flanking jagged tips (leaves lower abs & belt clearly visible!)
+	makeJaggedTab(
+		"CloakFrontCenterTip",
+		torso,
+		0.56 * s,
+		0.48 * s,
+		0.12 * s,
+		CLOAK_DEEP,
+		Enum.Material.Fabric,
+		CFrame.new(0, -0.06 * s, -0.57 * s) * CFrame.Angles(math.rad(4), 0, 0)
+	)
+	for _, side in { -1, 1 } do
+		makeJaggedTab(
+			"CloakFrontSideTip_" .. (if side < 0 then "L" else "R"),
+			torso,
+			0.44 * s,
+			0.36 * s,
+			0.12 * s,
+			CLOAK_DARK,
+			Enum.Material.Fabric,
+			CFrame.new(side * 0.44 * s, 0.02 * s, -0.56 * s) * CFrame.Angles(math.rad(4), math.rad(-side * 8), math.rad(side * 10))
+		)
+	end
+
+	-- 3. Three Articulated Back-Drape Cape Tiers connected edge-to-edge by Motor6Ds (`CloakJoint1..3`):
 	--    Negative X rest pitch tilts bottom (-Y) cleanly BACKWARD (+Z) away from torso & legs!
 	local tierSpecs = {
-		{ name = "CloakSeg1", w = 2.52 * s, h = 1.42 * s, d = 0.14 * s, col = CLOAK_MAIN, restDeg = -7 },
-		{ name = "CloakSeg2", w = 2.86 * s, h = 1.48 * s, d = 0.13 * s, col = CLOAK_MAIN, restDeg = -4 },
-		{ name = "CloakSeg3", w = 3.20 * s, h = 1.26 * s, d = 0.12 * s, col = CLOAK_DARK, restDeg = -3 },
+		{ name = "CloakSeg1", w = 2.48 * s, h = 1.44 * s, d = 0.14 * s, col = CLOAK_MAIN, restDeg = -7 },
+		{ name = "CloakSeg2", w = 2.84 * s, h = 1.50 * s, d = 0.13 * s, col = CLOAK_DARK, restDeg = -4 },
+		{ name = "CloakSeg3", w = 3.18 * s, h = 1.28 * s, d = 0.12 * s, col = CLOAK_DEEP, restDeg = -3 },
 	}
 
 	local prevPart: BasePart = torso
@@ -390,7 +501,7 @@ local function attachExecutionerCloak(model: Model, torso: BasePart, s: number)
 		local c0: CFrame
 		local c1: CFrame
 		if idx == 1 then
-			c0 = CFrame.new(0, 0.86 * s, 0.52 * s) * CFrame.Angles(math.rad(spec.restDeg), 0, 0)
+			c0 = CFrame.new(0, 0.86 * s, 0.54 * s) * CFrame.Angles(math.rad(spec.restDeg), 0, 0)
 			c1 = CFrame.new(0, spec.h * 0.50, -spec.d * 0.50)
 		else
 			local prevH = tierSpecs[idx - 1].h
@@ -409,7 +520,7 @@ local function attachExecutionerCloak(model: Model, torso: BasePart, s: number)
 			local fold = makePart(
 				spec.name .. "_Fold" .. tostring(fIdx),
 				Vector3.new(spec.w * 0.15, spec.h * 0.94, spec.d * 0.70),
-				if fIdx == 2 then CLOAK_TRIM else CLOAK_DARK,
+				if fIdx == 2 then CLOAK_MAIN else CLOAK_DEEP,
 				Enum.Material.Fabric,
 				false
 			)
@@ -417,7 +528,7 @@ local function attachExecutionerCloak(model: Model, torso: BasePart, s: number)
 			weldPart(segPart, fold, CFrame.new(fx * spec.w, 0, spec.d * 0.42))
 		end
 
-		-- Signature sawtooth / jagged executioner hem on the bottom tier (matching hood 129339509856993!)
+		-- Signature tattered / jagged hem on the bottom cape tier
 		if idx == 3 then
 			local teethCount = 5
 			local stepW = spec.w / teethCount
@@ -427,7 +538,7 @@ local function attachExecutionerCloak(model: Model, torso: BasePart, s: number)
 				local tooth = Instance.new("WedgePart")
 				tooth.Name = "CloakTooth_" .. tostring(tIdx)
 				tooth.Size = Vector3.new(spec.d, tipH, stepW * 0.92)
-				tooth.Color = if tIdx % 2 == 0 then CLOAK_MAIN else CLOAK_DARK
+				tooth.Color = if tIdx % 2 == 0 then CLOAK_DARK else CLOAK_DEEP
 				tooth.Material = Enum.Material.Fabric
 				tooth.TopSurface = Enum.SurfaceType.Smooth
 				tooth.BottomSurface = Enum.SurfaceType.Smooth
@@ -581,9 +692,12 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 	local head = makePart("Head", Vector3.new(2, 1, 1) * s, SKIN_COLOR, Enum.Material.SmoothPlastic, false)
 	head.CFrame = spawnCF * CFrame.new(0, 1.5 * s, 0)
 	head.Parent = model
+	-- Exact Thief Mysterious Head & Face mesh scaled cleanly to 1.35x (no hood accessory!)
 	local headMesh = Instance.new("SpecialMesh")
-	headMesh.MeshType = Enum.MeshType.Head
-	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	headMesh.MeshType = Enum.MeshType.FileMesh
+	headMesh.MeshId = THIEF_FACE_MESH
+	headMesh.TextureId = THIEF_FACE_TEX
+	headMesh.Scale = Vector3.new(s, s, s)
 	headMesh.Parent = head
 
 	local leftArm = makePart("Left Arm", Vector3.new(1, 2, 1) * s, SKIN_COLOR, Enum.Material.SmoothPlastic, false)
@@ -647,34 +761,11 @@ local function buildBanditKingModel(spawnCF: CFrame, maxHp: number): (Model, Hum
 	hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 	hum.Parent = model
 
-	-- Attach Fierce Classic Roblox Face ("Serious Scar Face" rbxassetid://22877631) onto Head!
+	-- Clean head decals so Thief Mysterious Head mesh texture renders directly without overlay (no hood for now!)
 	for _, oldDecal in head:GetChildren() do
 		if oldDecal:IsA("Decal") then
 			oldDecal:Destroy()
 		end
-	end
-	local faceDecal = Instance.new("Decal")
-	faceDecal.Name = "face"
-	faceDecal.Face = Enum.NormalId.Front
-	faceDecal.Texture = BOSS_FACE_TEXTURE
-	faceDecal.Parent = head
-
-	-- Attach Classic Executioner Hood (129339509856993) shifted cleanly behind brow plane so fierce face is 100% visible!
-	if cachedHoodAcc then
-		local hood = cachedHoodAcc:Clone()
-		local h = hood:FindFirstChild("Handle")
-		if h and h:IsA("BasePart") then
-			for _, sc in h:GetDescendants() do
-				if sc:IsA("BaseScript") then sc:Destroy() end
-			end
-			h.Size = h.Size * s
-			h.Parent = model
-			h.Name = "ExecutionerHood"
-			-- Shifted slightly up (+0.10*s) & back (+0.26*s) with gentle backward cowl tilt (-8 deg) so
-			-- the hood frames his brow/sides/neck snugly while leaving his fierce scowl Face completely uncovered!
-			weldPart(head, h, CFrame.new(0, 0.10 * s, 0.26 * s) * CFrame.Angles(math.rad(-8), math.pi, 0))
-		end
-		hood:Destroy()
 	end
 
 	-- Attach Bolted Iron Right Arm (116825315775313 — A Rogue's Prosthetic Arm) onto Right Arm!
@@ -769,6 +860,7 @@ local attackQueue: { string } = {}
 local atkStartedAt = 0
 local atkHitDone = false
 local atkLungeDone = false
+local atkStepBlocked = false
 local atkDir = Vector3.new(0, 0, 1)
 local heavyCdUntil = 0
 local unparryCdUntil = 0
@@ -1136,6 +1228,8 @@ local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: n
 	atkStartedAt = now
 	atkHitDone = false
 	atkLungeDone = false
+	atkStepBlocked = false
+	clearBossDashMover()
 	combatState = "Attack"
 	setBossEnemyState("Attack")
 	hum:MoveTo(root.Position)
@@ -1199,6 +1293,13 @@ local function enterBossStagger(duration: number, _fromPos: Vector3?, now: numbe
 	combatFeedback:FireAllClients("Stagger", bossModel, nil, math.floor(duration * 10 + 0.5))
 end
 
+local function isGreatswordComboStep(atk: BossAttackSpec?): boolean
+	if not atk then
+		return false
+	end
+	return atk.id == "GreatswordCombo1" or atk.id == "GreatswordCombo2" or atk.id == "GreatswordCombo3"
+end
+
 local function onBossParried(targetModel: Model, _duration: number, fromPos: Vector3?, isHeavyAttack: boolean?)
 	if targetModel ~= bossModel or phase ~= "Combat" or not (bossModel and bossRoot and bossHum) then
 		return
@@ -1206,7 +1307,7 @@ local function onBossParried(targetModel: Model, _duration: number, fromPos: Vec
 	if combatState == "Staggered" then
 		return
 	end
-	-- Immediately kill active dash/lunge velocity on ANY parry so Boss stays firmly planted (never flies/mentals!)
+	-- Immediately kill active dash/step-in velocity on ANY parry so Boss NEVER flies/mentals!
 	stopBossHorizontalMomentum(bossRoot, bossHum)
 
 	local now = os.clock()
@@ -1216,11 +1317,18 @@ local function onBossParried(targetModel: Model, _duration: number, fromPos: Vec
 		return
 	end
 
-	-- Basic Attack Parry: drain Poise + brief recoil + combo reset (Full Stagger if Poise hits 0!)
+	-- Basic Attack Parry: drain Poise (Full Stagger if Poise reaches 0!)
 	bossPoise = math.max(0, bossPoise - BOSS_BASIC_PARRY_POISE)
 	bossModel:SetAttribute("EnemyPoise", bossPoise)
 	if bossPoise <= 0 then
 		enterBossStagger(BOSS_STAGGER_DURATION, fromPos, now)
+		return
+	end
+
+	-- Greatsword Combo 1-2-3 Hyperarmor: player gets 0 dmg + Parry VFX/SFX + Poise drain,
+	-- while Boss does NOT suffer brief stun and keeps flowing cleanly through Combo 1 -> 2 -> 3!
+	if isGreatswordComboStep(activeAtk) then
+		atkStepBlocked = true
 		return
 	end
 
@@ -1562,10 +1670,46 @@ local function stepBossCombat(dt: number, now: number)
 		end
 		faceFlat(root, atkDir)
 
-		if not atkLungeDone and elapsed >= math.max(0, spec.windup - 0.04) then
+		-- Smooth short forward step-in on each Greatsword Combo 1 -> 2 -> 3 slash (and controlled lunge on other moves)
+		if isGreatswordComboStep(spec) then
+			local stepStart = math.max(0.10, spec.windup - 0.14)
+			local stepEnd = spec.hitTime + 0.04
+			local distToBest = if bestRoot
+				then Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z).Magnitude
+				else 12.0
+			if not atkStepBlocked and elapsed >= stepStart and elapsed <= stepEnd and distToBest > 5.4 and canBossDashDirection(root, atkDir, 4.5) then
+				local u = math.clamp((elapsed - stepStart) / math.max(0.05, stepEnd - stepStart), 0, 1)
+				-- Smooth half-sine bell curve: crisp forward step (~4-5 studs) that eases softly to zero right at strike!
+				local stepVel = spec.lungeSpeed * math.sin(math.pi * u)
+				if not activeDashLV or not activeDashLV.Parent then
+					local att = Instance.new("Attachment")
+					att.Name = "BossStepAttachment"
+					att.Parent = root
+					local lv = Instance.new("LinearVelocity")
+					lv.Name = "BossStepVelocity"
+					lv.Attachment0 = att
+					lv.RelativeTo = Enum.ActuatorRelativeTo.World
+					lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+					lv.PrimaryTangentAxis = Vector3.xAxis
+					lv.SecondaryTangentAxis = Vector3.zAxis
+					lv.PlaneVelocity = Vector2.new(atkDir.X, atkDir.Z) * stepVel
+					lv.ForceLimitsEnabled = true
+					lv.ForceLimitMode = Enum.ForceLimitMode.Magnitude
+					lv.MaxForce = math.max(6000, root.AssemblyMass * 1800)
+					lv.Parent = root
+					activeDashAtt = att
+					activeDashLV = lv
+				else
+					activeDashLV.PlaneVelocity = Vector2.new(atkDir.X, atkDir.Z) * stepVel
+				end
+			elseif activeDashLV then
+				clearBossDashMover()
+				root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+			end
+		elseif not atkLungeDone and elapsed >= math.max(0, spec.windup - 0.04) then
 			atkLungeDone = true
 			if spec.lungeSpeed > 0 and canBossDashDirection(root, atkDir, 6.0) then
-				root.AssemblyLinearVelocity = atkDir * spec.lungeSpeed + Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+				root.AssemblyLinearVelocity = atkDir * spec.lungeSpeed + Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
 			end
 		end
 
@@ -1647,6 +1791,7 @@ local function stepBossCombat(dt: number, now: number)
 		end
 
 		if elapsed >= spec.duration then
+			clearBossDashMover()
 			local nextStep = if #attackQueue > 0 then table.remove(attackQueue, 1) else nil
 			if nextStep and bestRoot and bestDist <= 18.5 then
 				startBossAttackStep(nextStep, bestRoot, now)
