@@ -112,7 +112,7 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		duration = 0.92,
 		damage = 19,
 		knockback = 22,
-		lungeSpeed = 22,
+		lungeSpeed = 42,
 		heavy = false,
 		unparryable = false,
 		blockable = true,
@@ -129,7 +129,7 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		duration = 0.90,
 		damage = 21,
 		knockback = 24,
-		lungeSpeed = 24,
+		lungeSpeed = 46,
 		heavy = false,
 		unparryable = false,
 		blockable = true,
@@ -146,7 +146,7 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		duration = 1.06,
 		damage = 25,
 		knockback = 28,
-		lungeSpeed = 26,
+		lungeSpeed = 50,
 		heavy = false,
 		unparryable = false,
 		blockable = true,
@@ -184,7 +184,7 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		heavy = true,
 		unparryable = true,
 		blockable = true, -- Unparryable YET Blockable (hold F to guard damage cleanly, or Roll out!)
-		cooldown = 6.2,
+		cooldown = 4.6,
 	},
 	IronGroundSlam = {
 		id = "IronGroundSlam",
@@ -1072,8 +1072,10 @@ local function tryStartBossMobility(kind: BossDashKind, moveVec: Vector3, faceVe
 		return false
 	end
 	local isRoll = (kind == "FrontRoll" or kind == "BackRoll")
-	local checkDist = if isRoll then 14.5 else 12.0
-	if not canBossDashDirection(root, moveVec, checkDist) then
+	-- Validate arena wall clearance (full player-equivalent travel ~17-19 studs, fallback ~11 studs near perimeter!)
+	local fullCheck = if isRoll then 16.0 else 15.0
+	local hasFullClear = canBossDashDirection(root, moveVec, fullCheck)
+	if not hasFullClear and not canBossDashDirection(root, moveVec, 10.5) then
 		return false
 	end
 	clearBossDashMover()
@@ -1081,32 +1083,18 @@ local function tryStartBossMobility(kind: BossDashKind, moveVec: Vector3, faceVe
 	local uFace = Vector3.new(faceVec.X, 0, faceVec.Z)
 	dashDir = uMove
 	dashFaceDir = if uFace.Magnitude > 1e-4 then uFace.Unit else uMove
-	dashSpeed = if isRoll then 44 else 46
+	-- Full-length Boss Roll/SideDash matching player Roll/Dash distance (~16.5-18.0 studs)!
+	dashSpeed = if isRoll then 48 else 50
+	local dashDur = if hasFullClear then (if isRoll then 0.38 else 0.36) else 0.26
 	activeDashKind = kind
-	dashCdUntil = now + rng:NextNumber(3.0, 4.4)
+	-- Frequent agile Boss mobility cooldown (1.6-2.5s) while preserving Recover punish windows!
+	dashCdUntil = now + rng:NextNumber(1.6, 2.5)
 	combatState = "Dash"
-	subStateUntil = now + (if isRoll then 0.38 else 0.32)
+	subStateUntil = now + dashDur
 	hum:MoveTo(root.Position)
+	root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+	root.AssemblyAngularVelocity = Vector3.zero
 	faceFlat(root, dashFaceDir)
-
-	-- Plane-mode LinearVelocity mover (identical to player Roll/SideDash — zero Humanoid friction drag!)
-	local att = Instance.new("Attachment")
-	att.Name = "BossDashAttachment"
-	att.Parent = root
-	local lv = Instance.new("LinearVelocity")
-	lv.Name = "BossDashVelocity"
-	lv.Attachment0 = att
-	lv.RelativeTo = Enum.ActuatorRelativeTo.World
-	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
-	lv.PrimaryTangentAxis = Vector3.xAxis
-	lv.SecondaryTangentAxis = Vector3.zAxis
-	lv.PlaneVelocity = Vector2.new(uMove.X, uMove.Z) * dashSpeed
-	lv.ForceLimitsEnabled = true
-	lv.ForceLimitMode = Enum.ForceLimitMode.Magnitude
-	lv.MaxForce = math.max(8000, root.AssemblyMass * 2600)
-	lv.Parent = root
-	activeDashAtt = att
-	activeDashLV = lv
 
 	bossModel:SetAttribute("BossDashDir", uMove)
 	setBossEnemyState("Dash")
@@ -1120,13 +1108,34 @@ local function tryStartBossMobility(kind: BossDashKind, moveVec: Vector3, faceVe
 	return true
 end
 
+-- Helper: try SideDash in preferred direction, falling back to opposite side if near an arena wall!
+local function tryStartBossSideDash(dirTo: Vector3, now: number): boolean
+	local rightV = Vector3.new(-dirTo.Z, 0, dirTo.X)
+	local goR = rng:NextNumber() < 0.5
+	local firstKind: BossDashKind = if goR then "SideDashR" else "SideDashL"
+	local secondKind: BossDashKind = if goR then "SideDashL" else "SideDashR"
+	local firstDir = if goR then rightV else -rightV
+	local secondDir = -firstDir
+	if tryStartBossMobility(firstKind, firstDir, dirTo, now) then
+		return true
+	end
+	return tryStartBossMobility(secondKind, secondDir, dirTo, now)
+end
+
 -- Build Undertale Sans-style flickering red warning lane (Floor / Side Wall / Ceiling) targeting player!
-local function buildSansBarrageZone(bossPos: Vector3, targetPos: Vector3): PendingBarrage
+-- When surface == "Wall" (always forced for anti-kiting!), pillars erupt from the arena wall behind/beside
+-- the player and blast directly THROUGH the player TOWARD the Boss to shove kiting players back into duel range!
+local function buildSansBarrageZone(bossPos: Vector3, targetPos: Vector3, forcedSurface: BarrageSurface?): PendingBarrage
 	local arena = getArena()
 	nextBarrageId += 1
-	local surfaces: { BarrageSurface } = { "Floor", "Wall", "Ceiling" }
-	lastBarrageSurfaceIdx = (lastBarrageSurfaceIdx % #surfaces) + 1
-	local surface = surfaces[lastBarrageSurfaceIdx]
+	local surface: BarrageSurface
+	if forcedSurface then
+		surface = forcedSurface
+	else
+		local surfaces: { BarrageSurface } = { "Floor", "Wall", "Ceiling" }
+		lastBarrageSurfaceIdx = (lastBarrageSurfaceIdx % #surfaces) + 1
+		surface = surfaces[lastBarrageSurfaceIdx]
+	end
 
 	-- Clamp target XZ inside safe arena floor
 	local toTarget = Vector3.new(targetPos.X - arena.center.X, 0, targetPos.Z - arena.center.Z)
@@ -1150,24 +1159,39 @@ local function buildSansBarrageZone(bossPos: Vector3, targetPos: Vector3): Pendi
 			kbDir = Vector3.new(dir.X, 0.55, dir.Z).Unit,
 		}
 	elseif surface == "Wall" then
-		-- Nearest side perimeter wall relative to target -> horizontal iron-rock pillars shoot straight across!
-		local radial = Vector3.new(clampedPos.X - arena.center.X, 0, clampedPos.Z - arena.center.Z)
-		local wallOut = if radial.Magnitude > 2.0 then radial.Unit else Vector3.new(1, 0, 0)
-		-- Avoid shooting from the South Gate entrance archway; angle toward East or West walls!
-		if wallOut.Z > 0.65 then
-			wallOut = Vector3.new(if wallOut.X >= 0 then 0.92 else -0.92, 0, 0.35).Unit
+		-- Anti-Kiting Wall Spike: pick the wall behind/beside the player so pillars shoot DIRECTLY toward Boss!
+		local awayFromBoss = Vector3.new(clampedPos.X - bossPos.X, 0, clampedPos.Z - bossPos.Z)
+		local backRay = if awayFromBoss.Magnitude > 1.0 then awayFromBoss.Unit else Vector3.new(1, 0, 0)
+		-- Compute ray intersection from clampedPos along backRay to the circular arena wall (radius - 2.0)
+		local relX = clampedPos.X - arena.center.X
+		local relZ = clampedPos.Z - arena.center.Z
+		local wallR = arena.radius - 2.0
+		local bDot = relX * backRay.X + relZ * backRay.Z
+		local cVal = (relX * relX + relZ * relZ) - (wallR * wallR)
+		local disc = math.max(0, bDot * bDot - cVal)
+		local tWall = math.max(4.0, -bDot + math.sqrt(disc))
+		local wallEdge = Vector3.new(clampedPos.X + backRay.X * tWall, arena.center.Y + 4.8, clampedPos.Z + backRay.Z * tWall)
+		-- If wallEdge lands on the South Gate archway, shift cleanly to the nearest East/West side wall!
+		local wallOut = Vector3.new(wallEdge.X - arena.center.X, 0, wallEdge.Z - arena.center.Z)
+		if wallOut.Magnitude > 1e-4 and wallOut.Unit.Z > 0.78 then
+			local sideOut = Vector3.new(if wallOut.X >= 0 then 0.86 else -0.86, 0, 0.51).Unit
+			wallEdge = Vector3.new(arena.center.X + sideOut.X * wallR, arena.center.Y + 4.8, arena.center.Z + sideOut.Z * wallR)
 		end
-		local shootDir = -wallOut
-		local wallEdge = Vector3.new(arena.center.X + wallOut.X * (arena.radius - 2.0), arena.center.Y + 4.8, arena.center.Z + wallOut.Z * (arena.radius - 2.0))
-		local length = 36.0
+
+		local toPlayerFromWall = Vector3.new(clampedPos.X - wallEdge.X, 0, clampedPos.Z - wallEdge.Z)
+		local shootDir = if toPlayerFromWall.Magnitude > 1.0 then toPlayerFromWall.Unit else -backRay
+		local distWallToPlayer = toPlayerFromWall.Magnitude
+		local length = math.clamp(distWallToPlayer + 18.0, 28.0, 46.0)
 		local mid = wallEdge + shootDir * (length * 0.5)
 		local zoneCF = CFrame.lookAt(mid, mid + shootDir)
+		local towardBoss = Vector3.new(bossPos.X - clampedPos.X, 0, bossPos.Z - clampedPos.Z)
+		local pushDir = if towardBoss.Magnitude > 1e-4 then towardBoss.Unit else shootDir
 		return {
 			id = nextBarrageId,
 			surface = "Wall",
 			zoneCF = zoneCF,
-			zoneSize = Vector3.new(12.0, 10.0, length),
-			kbDir = shootDir,
+			zoneSize = Vector3.new(13.0, 10.5, length),
+			kbDir = pushDir,
 		}
 	else
 		-- Ceiling drop barrage: iron-rock stalactite pillars plunge straight down onto target's zone!
@@ -1216,7 +1240,7 @@ local function beginBossCutscene(initialPlayers: { Player }, now: number)
 	})
 end
 
-local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: number): boolean
+local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: number, forcedBarrageSurface: BarrageSurface?): boolean
 	local spec = BOSS_ATTACKS[stepId]
 	local root = bossRoot
 	local hum = bossHum
@@ -1260,7 +1284,7 @@ local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: n
 
 	if spec.id == "SansBarrage" then
 		local tPos = if targetRoot then targetRoot.Position else (root.Position + atkDir * 12)
-		local bar = buildSansBarrageZone(root.Position, tPos)
+		local bar = buildSansBarrageZone(root.Position, tPos, forcedBarrageSurface)
 		pendingBarrage = bar
 		bossEvent:FireAllClients("BarrageTelegraph", {
 			id = bar.id,
@@ -1480,13 +1504,22 @@ local function onBossDamaged(targetModel: Model, sourceModel: Model?, _amount: n
 		end
 	end
 
-	-- Reactive BackRoll evade when crowded closely during Chase or Recover (never during Stagger/Attack!)
+	-- Reactive BackRoll or SideDash evade when crowded closely during Chase or Recover (never during Stagger/Attack!)
 	if (combatState == "Chase" or combatState == "Recover") and now >= dashCdUntil and bossRoot and sourceModel then
 		local srcRoot = sourceModel:FindFirstChild("HumanoidRootPart")
 		if srcRoot and srcRoot:IsA("BasePart") then
 			local away = Vector3.new(bossRoot.Position.X - srcRoot.Position.X, 0, bossRoot.Position.Z - srcRoot.Position.Z)
-			if away.Magnitude <= 9.5 and away.Magnitude > 0.4 and rng:NextNumber() < 0.30 then
-				tryStartBossMobility("BackRoll", away.Unit, -away.Unit, now)
+			if away.Magnitude <= 10.5 and away.Magnitude > 0.4 and rng:NextNumber() < 0.48 then
+				local dirToPlayer = -away.Unit
+				if rng:NextNumber() < 0.55 then
+					if not tryStartBossMobility("BackRoll", away.Unit, dirToPlayer, now) then
+						tryStartBossSideDash(dirToPlayer, now)
+					end
+				else
+					if not tryStartBossSideDash(dirToPlayer, now) then
+						tryStartBossMobility("BackRoll", away.Unit, dirToPlayer, now)
+					end
+				end
 			end
 		end
 	end
@@ -1596,26 +1629,44 @@ local function stepBossCombat(dt: number, now: number)
 			combatState = "Chase"
 			setBossEnemyState("Chase")
 
-			-- Active tactical Boss Mobility (SideDashL / SideDashR / FrontRoll / BackRoll) right after recovery!
-			if wasRecover and bestRoot and now >= dashCdUntil then
+			-- Active agile Boss Mobility & Anti-Kiting right after recovery punish window finishes!
+			if wasRecover and bestRoot then
 				local toT = Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z)
 				local d = toT.Magnitude
 				local dirTo = if d > 1e-4 then toT.Unit else Vector3.new(0, 0, 1)
-				local rightV = Vector3.new(-dirTo.Z, 0, dirTo.X)
-				if d <= 9.5 and rng:NextNumber() < 0.44 then
-					if tryStartBossMobility("BackRoll", -dirTo, dirTo, now) then
-						return
-					end
-				elseif d > 7.5 and d <= 18.5 and rng:NextNumber() < 0.50 then
-					local goR = rng:NextNumber() < 0.5
-					local sideKind: BossDashKind = if goR then "SideDashR" else "SideDashL"
-					local sideDir = if goR then rightV else -rightV
-					if tryStartBossMobility(sideKind, sideDir, dirTo, now) then
-						return
-					end
-				elseif d >= 15.5 and d <= 42.0 then
-					if tryStartBossMobility("FrontRoll", dirTo, dirTo, now) then
-						return
+				-- Anti-Kiting priority: if player backed far away (> 21 studs), blast Wall Spike pushing them straight back to Boss!
+				if d >= 21.0 and now >= unparryCdUntil then
+					table.clear(attackQueue)
+					startBossAttackStep("SansBarrage", bestRoot, now, "Wall")
+					return
+				end
+				if now >= dashCdUntil then
+					if d <= 10.0 then
+						local r = rng:NextNumber()
+						if r < 0.50 then
+							if tryStartBossMobility("BackRoll", -dirTo, dirTo, now) then
+								return
+							end
+						elseif r < 0.85 then
+							if tryStartBossSideDash(dirTo, now) then
+								return
+							end
+						end
+					elseif d <= 20.0 then
+						local r = rng:NextNumber()
+						if r < 0.65 then
+							if tryStartBossSideDash(dirTo, now) then
+								return
+							end
+						elseif r < 0.90 then
+							if tryStartBossMobility("FrontRoll", dirTo, dirTo, now) then
+								return
+							end
+						end
+					elseif d <= 44.0 then
+						if tryStartBossMobility("FrontRoll", dirTo, dirTo, now) then
+							return
+						end
 					end
 				end
 			end
@@ -1625,19 +1676,23 @@ local function stepBossCombat(dt: number, now: number)
 		return
 	end
 
-	-- 2. Boss Mobility: SideDashL, SideDashR, FrontRoll, BackRoll (server LinearVelocity + arena wall safety!)
+	-- 2. Boss Mobility: SideDashL, SideDashR, FrontRoll, BackRoll (exact player-equivalent travel ~16.5-18 studs + arena wall safety!)
 	if combatState == "Dash" then
-		if now >= subStateUntil or not canBossDashDirection(root, dashDir, 3.0) then
+		local rem = math.max(0, subStateUntil - now)
+		local easeOut = if rem < 0.06 then math.clamp(rem / 0.06, 0.55, 1.0) else 1.0
+		local stepDist = dashSpeed * easeOut * math.min(dt, 0.05)
+		if now >= subStateUntil or not canBossDashDirection(root, dashDir, stepDist + 2.6) then
 			clearBossDashMover()
-			root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+			root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+			root.AssemblyAngularVelocity = Vector3.zero
 			combatState = "Chase"
 			setBossEnemyState("Chase")
-			if activeDashKind == "FrontRoll" and bestRoot and bestDist <= 16.0 then
+			if activeDashKind == "FrontRoll" and bestRoot and bestDist <= 16.5 then
 				table.clear(attackQueue)
 				table.insert(attackQueue, "GreatswordCombo2")
 				table.insert(attackQueue, "GreatswordCombo3")
 				startBossAttackStep("GreatswordCombo1", bestRoot, now)
-			elseif (activeDashKind == "SideDashL" or activeDashKind == "SideDashR") and bestRoot and bestDist <= 16.5 then
+			elseif (activeDashKind == "SideDashL" or activeDashKind == "SideDashR") and bestRoot and bestDist <= 17.5 then
 				local pat = pickBossPattern(now, bestDist)
 				table.clear(attackQueue)
 				for i = 2, #pat.steps do
@@ -1648,12 +1703,10 @@ local function stepBossCombat(dt: number, now: number)
 				setBossAnim("Idle", 1.0)
 			end
 		else
-			faceFlat(root, dashFaceDir)
-			if activeDashLV and activeDashLV.Parent then
-				local rem = math.max(0, subStateUntil - now)
-				local easeOut = if rem < 0.10 then math.clamp(rem / 0.10, 0.35, 1.0) else 1.0
-				activeDashLV.PlaneVelocity = Vector2.new(dashDir.X, dashDir.Z) * (dashSpeed * easeOut)
-			end
+			local nextPos = root.Position + dashDir * stepDist
+			root.CFrame = CFrame.lookAt(nextPos, nextPos + dashFaceDir)
+			root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+			root.AssemblyAngularVelocity = Vector3.zero
 		end
 		return
 	end
@@ -1670,41 +1723,24 @@ local function stepBossCombat(dt: number, now: number)
 		end
 		faceFlat(root, atkDir)
 
-		-- Smooth short forward step-in on each Greatsword Combo 1 -> 2 -> 3 slash (and controlled lunge on other moves)
+		-- Aggressive extended forward step-in on EVERY Greatsword Combo 1 -> 2 -> 3 slash!
+		-- Kinematic server step (~9-11.5 studs open floor) — zero Humanoid braking loss, safe wall/body braking, zero parry launch!
 		if isGreatswordComboStep(spec) then
-			local stepStart = math.max(0.10, spec.windup - 0.14)
-			local stepEnd = spec.hitTime + 0.04
+			local stepStart = math.max(0.08, spec.windup - 0.22)
+			local stepEnd = spec.hitTime + 0.06
 			local distToBest = if bestRoot
 				then Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z).Magnitude
-				else 12.0
-			if not atkStepBlocked and elapsed >= stepStart and elapsed <= stepEnd and distToBest > 5.4 and canBossDashDirection(root, atkDir, 4.5) then
+				else 14.0
+			if not atkStepBlocked and elapsed >= stepStart and elapsed <= stepEnd and distToBest > 4.2 then
 				local u = math.clamp((elapsed - stepStart) / math.max(0.05, stepEnd - stepStart), 0, 1)
-				-- Smooth half-sine bell curve: crisp forward step (~4-5 studs) that eases softly to zero right at strike!
-				local stepVel = spec.lungeSpeed * math.sin(math.pi * u)
-				if not activeDashLV or not activeDashLV.Parent then
-					local att = Instance.new("Attachment")
-					att.Name = "BossStepAttachment"
-					att.Parent = root
-					local lv = Instance.new("LinearVelocity")
-					lv.Name = "BossStepVelocity"
-					lv.Attachment0 = att
-					lv.RelativeTo = Enum.ActuatorRelativeTo.World
-					lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
-					lv.PrimaryTangentAxis = Vector3.xAxis
-					lv.SecondaryTangentAxis = Vector3.zAxis
-					lv.PlaneVelocity = Vector2.new(atkDir.X, atkDir.Z) * stepVel
-					lv.ForceLimitsEnabled = true
-					lv.ForceLimitMode = Enum.ForceLimitMode.Magnitude
-					lv.MaxForce = math.max(6000, root.AssemblyMass * 1800)
-					lv.Parent = root
-					activeDashAtt = att
-					activeDashLV = lv
-				else
-					activeDashLV.PlaneVelocity = Vector2.new(atkDir.X, atkDir.Z) * stepVel
+				local stepVel = spec.lungeSpeed * (math.sin(math.pi * u) ^ 0.70)
+				local stepDist = math.min(stepVel * math.min(dt, 0.05), math.max(0, distToBest - 4.0))
+				if stepDist > 1e-3 and canBossDashDirection(root, atkDir, stepDist + 2.6) then
+					local nextPos = root.Position + atkDir * stepDist
+					root.CFrame = CFrame.lookAt(nextPos, nextPos + atkDir)
+					root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+					root.AssemblyAngularVelocity = Vector3.zero
 				end
-			elseif activeDashLV then
-				clearBossDashMover()
-				root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
 			end
 		elseif not atkLungeDone and elapsed >= math.max(0, spec.windup - 0.04) then
 			atkLungeDone = true
@@ -1731,13 +1767,23 @@ local function stepBossCombat(dt: number, now: number)
 					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 					if char and pHrp and pHrp:IsA("BasePart") then
 						if isPointInZone(bar.zoneCF, bar.zoneSize, pHrp.Position) then
+							-- Anti-Kiting Wall Spike: shove hit player DIRECTLY toward the Boss to pull them back into duel range!
+							local hitKbDir = bar.kbDir
+							local hitKbPower = spec.knockback
+							if bar.surface == "Wall" then
+								local towardBoss = Vector3.new(root.Position.X - pHrp.Position.X, 0, root.Position.Z - pHrp.Position.Z)
+								if towardBoss.Magnitude > 1e-4 then
+									hitKbDir = towardBoss.Unit
+								end
+								hitKbPower = 54
+							end
 							-- UNPARRYABLE (pierces Parry) YET BLOCKABLE (holding F reduces damage cleanly!)
 							DamageService.ApplyDamage(
 								char,
 								spec.damage,
 								model,
-								bar.kbDir,
-								spec.knockback,
+								hitKbDir,
+								hitKbPower,
 								true,
 								nil,
 								nil,
@@ -1793,7 +1839,7 @@ local function stepBossCombat(dt: number, now: number)
 		if elapsed >= spec.duration then
 			clearBossDashMover()
 			local nextStep = if #attackQueue > 0 then table.remove(attackQueue, 1) else nil
-			if nextStep and bestRoot and bestDist <= 18.5 then
+			if nextStep and bestRoot and bestDist <= 22.0 then
 				startBossAttackStep(nextStep, bestRoot, now)
 				return
 			end
@@ -1815,15 +1861,17 @@ local function stepBossCombat(dt: number, now: number)
 		local flatDist = toTarget.Magnitude
 		local dirTo = if flatDist > 1e-4 then toTarget.Unit else Vector3.new(0, 0, 1)
 
-		if flatDist <= 15.0 then
-			-- Occasional tactical SideDash flank right before opening melee combo!
-			if flatDist >= 8.5 and now >= dashCdUntil and rng:NextNumber() < 0.28 then
-				local rightVec = Vector3.new(-dirTo.Z, 0, dirTo.X)
-				local goRight = rng:NextNumber() < 0.5
-				local kind: BossDashKind = if goRight then "SideDashR" else "SideDashL"
-				local moveV = if goRight then rightVec else -rightVec
-				if tryStartBossMobility(kind, moveV, dirTo, now) then
-					return
+		if flatDist <= 15.5 then
+			-- Frequent agile SideDash flank or close BackRoll reposition before opening melee combo!
+			if now >= dashCdUntil then
+				if flatDist >= 6.5 and rng:NextNumber() < 0.48 then
+					if tryStartBossSideDash(dirTo, now) then
+						return
+					end
+				elseif flatDist < 6.5 and rng:NextNumber() < 0.22 then
+					if tryStartBossMobility("BackRoll", -dirTo, dirTo, now) then
+						return
+					end
 				end
 			end
 			local pat = pickBossPattern(now, flatDist)
@@ -1833,16 +1881,25 @@ local function stepBossCombat(dt: number, now: number)
 			end
 			startBossAttackStep(pat.steps[1], bestRoot, now)
 			return
-		elseif flatDist > 15.0 and flatDist <= 46.0 and now >= unparryCdUntil and rng:NextNumber() < 0.045 then
-			-- Long/mid-range Sans-style Iron/Rock Barrage to pressure distant players!
+		elseif flatDist >= 21.0 and now >= unparryCdUntil then
+			-- ANTI-KITING WALL SPIKE PRIORITY: player too far (> 21 studs) -> shoot Wall Spike from behind/beside player pushing them straight toward Boss!
 			table.clear(attackQueue)
-			startBossAttackStep("SansBarrage", bestRoot, now)
+			startBossAttackStep("SansBarrage", bestRoot, now, "Wall")
 			return
-		elseif flatDist >= 16.0 and flatDist <= 42.0 and now >= dashCdUntil then
-			-- Forward Roll gap-closer!
+		elseif flatDist > 15.5 and flatDist <= 46.0 and now >= dashCdUntil then
+			-- Full-length FrontRoll gap-closer (or occasional SideDash cut-in at mid-range!)
+			if flatDist < 22.0 and rng:NextNumber() < 0.30 then
+				if tryStartBossSideDash(dirTo, now) then
+					return
+				end
+			end
 			if tryStartBossMobility("FrontRoll", dirTo, dirTo, now) then
 				return
 			end
+		elseif flatDist > 15.5 and flatDist < 21.0 and now >= unparryCdUntil and rng:NextNumber() < 0.06 then
+			table.clear(attackQueue)
+			startBossAttackStep("SansBarrage", bestRoot, now)
+			return
 		end
 
 		faceFlat(root, toTarget)
