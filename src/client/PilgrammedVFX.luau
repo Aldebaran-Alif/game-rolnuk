@@ -2899,4 +2899,141 @@ function PilgrammedVFX.PlayAmbushExclamation(character: Model, duration: number?
 	end)
 end
 
+-- ================================================================ FNAF World-Style 2D Ink Chomp / Bite VFX
+-- Localized 2D BillboardGui white-and-black ink jaws that snap shut rapidly on the bitten target (~0.35s)
+-- without ever obstructing the whole screen!
+function PilgrammedVFX.PlayFilthBite2D(targetModel: Model?, worldPos: Vector3?)
+	local pos = worldPos
+	local adornee: BasePart? = nil
+	if targetModel and targetModel.Parent then
+		local hrp = targetModel:FindFirstChild("HumanoidRootPart")
+		local torso = targetModel:FindFirstChild("Torso")
+		if hrp and hrp:IsA("BasePart") then
+			adornee = hrp
+			pos = pos or hrp.Position
+		elseif torso and torso:IsA("BasePart") then
+			adornee = torso
+			pos = pos or torso.Position
+		end
+	end
+	if not pos then
+		return
+	end
+	if getQualityAt(pos, true) <= 0 then
+		return
+	end
+
+	local tempAnchor: Part? = nil
+	if not adornee then
+		local a = makeVfxPart("FilthBiteAnchor", Vector3.new(0.2, 0.2, 0.2), WHITE, Enum.Material.SmoothPlastic, 1)
+		a.CFrame = CFrame.new(pos)
+		a.Parent = getContainer()
+		adornee = a
+		tempAnchor = a
+	end
+	local host = adornee :: BasePart
+
+	local reduced = VfxAssets.IsReducedMotion()
+	local dur = 0.36
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "FilthBite2D"
+	bb.Adornee = host
+	bb.AlwaysOnTop = true
+	bb.LightInfluence = 0
+	bb.Size = UDim2.fromScale(4.6, 4.2) -- localized right over target torso, never blocks screen!
+	bb.StudsOffset = Vector3.new(0, 0.25, 0)
+	bb.MaxDistance = 120
+	bb.Parent = host
+
+	local holder = Instance.new("Frame")
+	holder.Name = "BiteHolder"
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Position = UDim2.fromScale(0.5, 0.5)
+	holder.Size = UDim2.fromScale(1, 1)
+	holder.BackgroundTransparency = 1
+	holder.ClipsDescendants = false
+	holder.Rotation = if reduced then 0 else (math.random() * 12 - 6)
+	holder.Parent = bb
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = if reduced then 1.0 else 0.92
+	uiScale.Parent = holder
+
+	local upper = Instance.new("ImageLabel")
+	upper.Name = "UpperJaw"
+	upper.AnchorPoint = Vector2.new(0.5, 0)
+	upper.Position = UDim2.fromScale(0.5, if reduced then 0.04 else -0.20)
+	upper.Size = UDim2.fromScale(1.0, 0.56)
+	upper.BackgroundTransparency = 1
+	upper.Image = TEX.BiteJawUpper
+	upper.ScaleType = Enum.ScaleType.Stretch
+	upper.ImageTransparency = 0
+	upper.ZIndex = 2
+	upper.Parent = holder
+
+	local lower = Instance.new("ImageLabel")
+	lower.Name = "LowerJaw"
+	lower.AnchorPoint = Vector2.new(0.5, 1)
+	lower.Position = UDim2.fromScale(0.5, if reduced then 0.96 else 1.20)
+	lower.Size = UDim2.fromScale(1.0, 0.56)
+	lower.BackgroundTransparency = 1
+	lower.Image = TEX.BiteJawLower
+	lower.ScaleType = Enum.ScaleType.Stretch
+	lower.ImageTransparency = 0
+	lower.ZIndex = 2
+	lower.Parent = holder
+
+	Debris:AddItem(bb, dur + 0.18)
+	if tempAnchor then
+		Debris:AddItem(tempAnchor, dur + 0.22)
+	end
+
+	addTask(dur, nil, function(_dt: number, t: number)
+		if not bb.Parent or not host.Parent then
+			return true
+		end
+		if not reduced then
+			if t < 0.28 then
+				-- Fast violent chomp snap shut (upper plunges down, lower slams up so fangs interlock!)
+				local u = t / 0.28
+				local slam = u * u * u
+				upper.Position = UDim2.fromScale(0.5, -0.18 + 0.24 * slam)
+				lower.Position = UDim2.fromScale(0.5, 1.18 - 0.24 * slam)
+				uiScale.Scale = 0.92 + 0.16 * slam
+			elseif t < 0.46 then
+				-- Impact clamp hold + brief elastic recoil pop (1.14 -> 1.0)
+				local u = (t - 0.28) / 0.18
+				local pop = math.sin(u * math.pi)
+				upper.Position = UDim2.fromScale(0.5, 0.06 + 0.015 * pop)
+				lower.Position = UDim2.fromScale(0.5, 0.94 - 0.015 * pop)
+				uiScale.Scale = 1.0 + 0.14 * pop
+			else
+				-- Crisp fade out while slightly relaxing jaw grip
+				local fade = (t - 0.46) / 0.54
+				local a = math.clamp(fade ^ 1.35, 0, 1)
+				upper.Position = UDim2.fromScale(0.5, 0.06 - 0.04 * fade)
+				lower.Position = UDim2.fromScale(0.5, 0.94 + 0.04 * fade)
+				uiScale.Scale = 1.0 - 0.05 * fade
+				upper.ImageTransparency = a
+				lower.ImageTransparency = a
+			end
+		else
+			if t > 0.42 then
+				local a = math.clamp((t - 0.42) / 0.58, 0, 1)
+				upper.ImageTransparency = a
+				lower.ImageTransparency = a
+			end
+		end
+		return false
+	end, function()
+		if bb.Parent then
+			bb:Destroy()
+		end
+		if tempAnchor and tempAnchor.Parent then
+			tempAnchor:Destroy()
+		end
+	end)
+end
+
 return PilgrammedVFX

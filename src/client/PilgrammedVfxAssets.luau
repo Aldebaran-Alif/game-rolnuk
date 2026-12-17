@@ -27,6 +27,8 @@ PilgrammedVfxAssets.Textures = table.freeze({
 	ShockwaveRing = "rbxassetid://140572884210506",
 	BlockShield = "rbxassetid://89926159387304",
 	GroundCrack = "rbxassetid://78685398171897",
+	BiteJawUpper = "rbxassetid://115306726730030",
+	BiteJawLower = "rbxassetid://84739431919795",
 })
 
 local PARK_CFRAME = CFrame.new(0, -10000, 0)

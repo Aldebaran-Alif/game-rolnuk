@@ -839,6 +839,12 @@ local function applyEnemyAnim(st: TrackedEnemy)
 		end
 	end
 	st.activeTrack = tr
+	local headInst = m:FindFirstChild("Head")
+	local filthTrail = if headInst then headInst:FindFirstChild("FilthHeadTrail") else nil
+	if filthTrail and filthTrail:IsA("Trail") then
+		filthTrail.Enabled = (animName == "Filth_PounceLeap")
+	end
+
 	if animName == "Thief_Backstep" then
 		local dirAttr = m:GetAttribute("EnemyBackstepDir")
 		local dashDir = if typeof(dirAttr) == "Vector3" and dirAttr.Magnitude > 0.1 then dirAttr.Unit else st.root.CFrame.LookVector
@@ -1033,6 +1039,10 @@ local function trackEnemy(model: Instance)
 		if stateName == "Alert" or stateName == "Emerging" then
 			spawnPopup(head, "!", Color3.fromRGB(255, 224, 72), 26, 1.8, 0.55)
 		elseif stateName == "Staggered" or stateName == "Hitstun" or stateName == "ParryRecoil" or stateName == "Dead" then
+			local fTrail = head:FindFirstChild("FilthHeadTrail")
+			if fTrail and fTrail:IsA("Trail") then
+				fTrail.Enabled = false
+			end
 			if st.activeTelegraphCancel then
 				st.activeTelegraphCancel()
 				st.activeTelegraphCancel = nil
@@ -1263,6 +1273,10 @@ function EnemyClient.Start()
 			if myHrp and myHrp:IsA("BasePart") and (myHrp.Position - root.Position).Magnitude <= 26 then
 				triggerHeavyCameraShake(0.32, 0.16)
 			end
+		elseif kind == "FilthBite" then
+			local bitePos = if typeof(sourceModel) == "Vector3" then sourceModel else root.Position
+			PilgrammedVFX.PlayFilthBite2D(targetModel, bitePos)
+			SfxController.Play("FilthBite", root, { isLocal = isLocal })
 		elseif kind == "ParryRecoil" then
 			-- Brief Basic Attack parry recoil (no spinning stars / no full STAGGERED banner!)
 			PilgrammedVFX.PlayBlockSparks(root.Position + Vector3.new(0, 0.5, 0), false)

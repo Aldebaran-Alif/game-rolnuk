@@ -1121,10 +1121,10 @@ local function spawnThreeStonMinions(originPos: Vector3)
 	bossEvent:FireAllClients("StonErupt", { positions = eruptPositions })
 end
 
-local STON_POUNCE_RANGE = 13.0
+local STON_POUNCE_RANGE = 18.5
 local STON_POUNCE_WINDUP = 0.28
-local STON_POUNCE_LEAP = 0.30
-local STON_POUNCE_SPEED = 45.0
+local STON_POUNCE_LEAP = 0.36
+local STON_POUNCE_SPEED = 64.0
 local STON_POUNCE_MISS_RECOVER = 0.70
 local STON_POUNCE_HIT_SETTLE = 0.40
 
@@ -1238,9 +1238,12 @@ local function stepStonMinions(now: number, dt: number, alivePlayers: { Player }
 					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 					if char and pHrp and pHrp:IsA("BasePart") then
 						local off = pHrp.Position - biteCenter
-						if math.abs(off.Y) <= 5.2 and Vector3.new(off.X, 0, off.Z).Magnitude <= 4.4 then
+						if math.abs(off.Y) <= 5.2 and Vector3.new(off.X, 0, off.Z).Magnitude <= 4.6 then
 							st.pounceHitDone = true
-							DamageService.ApplyDamage(char, 10, st.model, st.atkDir, 14, false)
+							local outcome = DamageService.ApplyDamage(char, 10, st.model, st.atkDir, 14, false)
+							if outcome == "Hit" then
+								combatFeedback:FireAllClients("FilthBite", char, pHrp.Position, 1)
+							end
 							if st.state == "PounceLeap" then
 								st.state = "PounceRecover"
 								st.stateStartedAt = now
@@ -1259,9 +1262,12 @@ local function stepStonMinions(now: number, dt: number, alivePlayers: { Player }
 						local mHrp = pm:FindFirstChild("HumanoidRootPart")
 						if mHrp and mHrp:IsA("BasePart") then
 							local off = mHrp.Position - biteCenter
-							if math.abs(off.Y) <= 5.2 and Vector3.new(off.X, 0, off.Z).Magnitude <= 4.4 then
+							if math.abs(off.Y) <= 5.2 and Vector3.new(off.X, 0, off.Z).Magnitude <= 4.6 then
 								st.pounceHitDone = true
-								DamageService.ApplyDamage(pm, 10, st.model, st.atkDir, 14, false)
+								local outcome = DamageService.ApplyDamage(pm, 10, st.model, st.atkDir, 14, false)
+								if outcome == "Hit" then
+									combatFeedback:FireAllClients("FilthBite", pm, mHrp.Position, 1)
+								end
 								st.state = "PounceRecover"
 								st.stateStartedAt = now
 								st.stateDuration = STON_POUNCE_HIT_SETTLE

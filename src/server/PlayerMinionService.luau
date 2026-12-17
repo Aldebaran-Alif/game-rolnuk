@@ -59,6 +59,39 @@ function PlayerMinionService.CreateFilthHead(s: number, col: Color3, mat: Enum.M
 	face.Texture = PlayerMinionService.FilthFaceTexture
 	face.Parent = head
 
+	-- Low-opacity translucent white Head Trail (activated ONLY during PounceLeap in EnemyClient!)
+	local attTop = Instance.new("Attachment")
+	attTop.Name = "FilthTrailTop"
+	attTop.Position = Vector3.new(0, 0.48 * s, 0)
+	attTop.Parent = head
+
+	local attBot = Instance.new("Attachment")
+	attBot.Name = "FilthTrailBot"
+	attBot.Position = Vector3.new(0, -0.48 * s, 0)
+	attBot.Parent = head
+
+	local trail = Instance.new("Trail")
+	trail.Name = "FilthHeadTrail"
+	trail.Attachment0 = attTop
+	trail.Attachment1 = attBot
+	trail.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.56),
+		NumberSequenceKeypoint.new(0.45, 0.78),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(0.60, 0.52),
+		NumberSequenceKeypoint.new(1, 0.0),
+	})
+	trail.Lifetime = 0.24
+	trail.MinLength = 0.1
+	trail.FaceCamera = true
+	trail.LightEmission = 0.32
+	trail.Enabled = false
+	trail.Parent = head
+
 	return head
 end
 
@@ -112,12 +145,12 @@ type FrostedEnemy = {
 local activeMinions: { ActiveMinion } = {}
 local frostedEnemies: { [Model]: FrostedEnemy } = {}
 
-local POUNCE_TRIGGER_RANGE = 13.0
+local POUNCE_TRIGGER_RANGE = 18.5
 local POUNCE_WINDUP_DUR = 0.26
-local POUNCE_LEAP_DUR = 0.30
+local POUNCE_LEAP_DUR = 0.36
 local POUNCE_MISS_RECOVER_DUR = 0.68
 local POUNCE_HIT_SETTLE_DUR = 0.36
-local POUNCE_BITE_RADIUS = 4.6
+local POUNCE_BITE_RADIUS = 4.8
 
 local ROCK_MATS: { [Enum.Material]: boolean } = {
 	[Enum.Material.Rock] = true,
@@ -251,7 +284,7 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			defense = 5,
 			walkSpeed = 16.0,
 			biteDamage = 14,
-			pounceSpeed = 44.0,
+			pounceSpeed = 62.0,
 			pounceCooldown = 1.05,
 			torsoMat = Enum.Material.Rock,
 			limbMat = Enum.Material.Slate,
@@ -268,7 +301,7 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			defense = 1,
 			walkSpeed = 22.0,
 			biteDamage = 12,
-			pounceSpeed = 52.0,
+			pounceSpeed = 72.0,
 			pounceCooldown = 0.72,
 			torsoMat = Enum.Material.Grass,
 			limbMat = Enum.Material.Ground,
@@ -285,7 +318,7 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			defense = 2,
 			walkSpeed = 18.0,
 			biteDamage = 13,
-			pounceSpeed = 46.0,
+			pounceSpeed = 65.0,
 			pounceCooldown = 0.90,
 			torsoMat = Enum.Material.Ice,
 			limbMat = Enum.Material.Snow,
@@ -301,7 +334,7 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			defense = 2,
 			walkSpeed = 19.5,
 			biteDamage = 13,
-			pounceSpeed = 48.0,
+			pounceSpeed = 68.0,
 			pounceCooldown = 0.85,
 			torsoMat = Enum.Material.Sand,
 			limbMat = Enum.Material.Sandstone,
@@ -317,7 +350,7 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			defense = 2,
 			walkSpeed = 18.5,
 			biteDamage = 13,
-			pounceSpeed = 46.0,
+			pounceSpeed = 65.0,
 			pounceCooldown = 0.90,
 			torsoMat = mat,
 			limbMat = Enum.Material.Wood,
@@ -336,7 +369,7 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			defense = 2,
 			walkSpeed = 18.5,
 			biteDamage = 13,
-			pounceSpeed = 46.0,
+			pounceSpeed = 65.0,
 			pounceCooldown = 0.90,
 			torsoMat = mat,
 			limbMat = mat,
@@ -763,8 +796,11 @@ function PlayerMinionService.Start()
 										nil,
 										false
 									)
-									if outcome == "Hit" and m.spec.appliesFrostSlow then
-										applyFrostChill(ch, now)
+									if outcome == "Hit" then
+										combatFeedback:FireAllClients("FilthBite", ch, eHrp.Position, 1)
+										if m.spec.appliesFrostSlow then
+											applyFrostChill(ch, now)
+										end
 									end
 									-- Crisp post-bite settle instead of sliding past target!
 									m.state = "PounceRecover"

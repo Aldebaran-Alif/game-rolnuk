@@ -231,6 +231,32 @@ SfxConfig.Defs = {
 		},
 	},
 
+	FilthBite = {
+		bus = "SFX",
+		rolloff = "melee",
+		cooldown = 0.07,
+		maxInstances = 3,
+		priority = 4,
+		layers = {
+			{
+				ids = { "rbxassetid://9114590269" }, -- Sharp high-pitched jaw/fang snap
+				volume = 0.48,
+				pitchMin = 1.56,
+				pitchMax = 1.72,
+				volumeJitter = 0.05,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Glass Break 1 (High Jaw Snap)",
+			},
+			{
+				ids = { "rbxassetid://9113565389", "rbxassetid://9113565281" }, -- Short visceral bite crunch
+				volume = 0.44,
+				pitchMin = 1.30,
+				pitchMax = 1.44,
+				delay = 0.02,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Boxing Hits (Short Crunch)",
+			},
+		},
+	},
+
 	HitCrit = {
 		bus = "SFX",
 		rolloff = "melee",
