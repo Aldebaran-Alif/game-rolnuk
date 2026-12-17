@@ -164,6 +164,7 @@ local function buildInteractiveBed(parent: Instance, bedDef: WorldZones.BedDef, 
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 11
 	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("BedId", bedDef.id)
 	prompt.Parent = mattress
 
 	m.Parent = parent

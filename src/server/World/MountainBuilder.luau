@@ -431,8 +431,10 @@ local function buildOutpostNpc(
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("OutpostNpcId", npcId)
 	prompt.Parent = torso
 
+	m:SetAttribute("OutpostNpcId", npcId)
 	m.PrimaryPart = hrp
 	m.Parent = parent
 	return {
@@ -572,6 +574,7 @@ local function buildOutpostLodge(parent: Instance): (ProximityPrompt, { OutpostN
 			pr.HoldDuration = 0
 			pr.MaxActivationDistance = 12
 			pr.RequiresLineOfSight = false
+			pr:SetAttribute("BedId", bedDef.id)
 			pr.Parent = blanket
 			return pr
 		end

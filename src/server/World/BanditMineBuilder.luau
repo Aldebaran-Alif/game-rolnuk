@@ -152,7 +152,18 @@ local ceilingRepairLight: PointLight? = nil
 local ceilingRepairAnchor: BasePart? = nil
 local ceilingRepairPrompt: ProximityPrompt? = nil
 
+local function ensureBound()
+	if arenaGateModel and arenaGateModel.Parent and ceilingRepairPrompt and ceilingRepairPrompt.Parent then
+		return
+	end
+	local world = workspace:FindFirstChild("HavenbrookWorld")
+	if world then
+		BanditMineBuilder.BindExisting(world)
+	end
+end
+
 function BanditMineBuilder.SetArenaGateSealed(sealed: boolean)
+	ensureBound()
 	for _, entry in arenaGateParts do
 		if entry.part.Parent then
 			entry.part.CFrame = if sealed then entry.closedCF else entry.openCF
@@ -167,6 +178,7 @@ function BanditMineBuilder.SetArenaGateSealed(sealed: boolean)
 end
 
 function BanditMineBuilder.SetCeilingBreached(breached: boolean)
+	ensureBound()
 	for _, p in ceilingCapParts do
 		if p.Parent then
 			p.Transparency = if breached then 1 else 0
@@ -194,6 +206,7 @@ function BanditMineBuilder.SetCeilingBreached(breached: boolean)
 end
 
 function BanditMineBuilder.SetCeilingRepairPromptEnabled(enabled: boolean)
+	ensureBound()
 	for _, p in ceilingRepairVisuals do
 		if p.Parent then
 			p.Transparency = if enabled then 0 else 1
@@ -209,6 +222,7 @@ function BanditMineBuilder.SetCeilingRepairPromptEnabled(enabled: boolean)
 end
 
 function BanditMineBuilder.SetCeilingPatched(patched: boolean)
+	ensureBound()
 	if patched then
 		BanditMineBuilder.SetCeilingBreached(false)
 		BanditMineBuilder.SetCeilingRepairPromptEnabled(false)
@@ -221,11 +235,117 @@ function BanditMineBuilder.SetCeilingPatched(patched: boolean)
 end
 
 function BanditMineBuilder.GetCeilingRepairPrompt(): ProximityPrompt?
+	ensureBound()
 	return ceilingRepairPrompt
 end
 
 function BanditMineBuilder.GetCeilingRepairAnchor(): BasePart?
+	ensureBound()
 	return ceilingRepairAnchor
+end
+
+local function clearDynamicRefs()
+	arenaGateModel = nil
+	table.clear(arenaGateParts)
+	table.clear(ceilingCapParts)
+	table.clear(ceilingBreachVisuals)
+	table.clear(ceilingBreachLights)
+	table.clear(ceilingPatchVisuals)
+	table.clear(ceilingRepairVisuals)
+	ceilingRepairLight = nil
+	ceilingRepairAnchor = nil
+	ceilingRepairPrompt = nil
+end
+
+-- Re-index Arena Gate, Ceiling Breach slabs, Ceiling Patch & Repair Prompt from an already-baked Workspace map!
+function BanditMineBuilder.BindExisting(worldRoot: Instance): boolean
+	clearDynamicRefs()
+	local mineModel = worldRoot:FindFirstChild("BanditMineAndKingsDen", true)
+	if not (mineModel and mineModel:IsA("Model")) then
+		return false
+	end
+
+	local gate = mineModel:FindFirstChild("BossArenaGate")
+	if gate and gate:IsA("Model") then
+		arenaGateModel = gate
+		local isSealed = gate:GetAttribute("GateSealed") == true
+		for _, ch in gate:GetChildren() do
+			if ch:IsA("BasePart") then
+				local attrClosed = ch:GetAttribute("ClosedCF")
+				local attrOpen = ch:GetAttribute("OpenCF")
+				local closedCF: CFrame
+				local openCF: CFrame
+				if typeof(attrClosed) == "CFrame" and typeof(attrOpen) == "CFrame" then
+					closedCF = attrClosed
+					openCF = attrOpen
+				elseif isSealed or ch.Transparency < 0.5 then
+					closedCF = ch.CFrame
+					openCF = ch.CFrame * CFrame.new(0, -24, 0)
+				else
+					openCF = ch.CFrame
+					closedCF = ch.CFrame * CFrame.new(0, 24, 0)
+				end
+				table.insert(arenaGateParts, {
+					part = ch,
+					closedCF = closedCF,
+					openCF = openCF,
+				})
+			end
+		end
+	end
+
+	local capFolder = mineModel:FindFirstChild("BossArenaCeilingCap")
+	if capFolder then
+		for _, ch in capFolder:GetChildren() do
+			if ch:IsA("BasePart") then
+				table.insert(ceilingCapParts, ch)
+			end
+		end
+	end
+
+	local details = mineModel:FindFirstChild("03_MineSupportsAndProps")
+	if details then
+		for _, ch in details:GetChildren() do
+			if ch:IsA("BasePart") then
+				if string.sub(ch.Name, 1, 16) == "BreachJaggedRim_" then
+					table.insert(ceilingBreachVisuals, ch)
+				elseif ch.Name == "BreachShaftGlow" then
+					local pl = ch:FindFirstChildOfClass("PointLight")
+					if pl then
+						table.insert(ceilingBreachLights, pl)
+					end
+				end
+			end
+		end
+	end
+
+	local patchFolder = mineModel:FindFirstChild("BossArenaCeilingPatch")
+	if patchFolder then
+		for _, ch in patchFolder:GetChildren() do
+			if ch:IsA("BasePart") then
+				table.insert(ceilingPatchVisuals, ch)
+			end
+		end
+	end
+
+	local repairFolder = mineModel:FindFirstChild("CeilingRepairStation")
+	if repairFolder then
+		for _, ch in repairFolder:GetChildren() do
+			if ch:IsA("BasePart") then
+				table.insert(ceilingRepairVisuals, ch)
+				if ch.Name == "CeilingRepairAnchor" then
+					ceilingRepairAnchor = ch
+					ceilingRepairLight = ch:FindFirstChildOfClass("PointLight")
+					local pr = ch:FindFirstChild("PatchCeilingPrompt")
+					if pr and pr:IsA("ProximityPrompt") then
+						ceilingRepairPrompt = pr
+					end
+				end
+			end
+		end
+	end
+
+	return true
 end
 
 local function makePart(
@@ -659,6 +779,7 @@ local function addRockRib(
 end
 
 function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
+	clearDynamicRefs()
 	local mineModel = Instance.new("Model")
 	mineModel.Name = "BanditMineAndKingsDen"
 	mineModel.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
@@ -1355,13 +1476,16 @@ function BanditMineBuilder.Build(terrainFolder: Folder, landmarksFolder: Folder)
 	arenaGateModel = gateModel
 
 	local function addGatePiece(name: string, size: Vector3, closedCF: CFrame, col: Color3, mat: Enum.Material)
-		local p = makePart(gateModel, name, size, closedCF * CFrame.new(0, -24, 0), col, mat, false, false)
+		local openCF = closedCF * CFrame.new(0, -24, 0)
+		local p = makePart(gateModel, name, size, openCF, col, mat, false, false)
 		p.Transparency = 1
 		p.CanQuery = false
+		p:SetAttribute("ClosedCF", closedCF)
+		p:SetAttribute("OpenCF", openCF)
 		table.insert(arenaGateParts, {
 			part = p,
 			closedCF = closedCF,
-			openCF = closedCF * CFrame.new(0, -24, 0),
+			openCF = openCF,
 		})
 	end
 

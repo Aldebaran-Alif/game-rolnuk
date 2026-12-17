@@ -17,6 +17,9 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local PrairieTerrainBuilder = {}
+-- Auto-rebuild disabled: map & Smooth Terrain are baked permanently in Studio Edit Mode.
+-- Set to true (or call Build(worldRoot, true)) only if you intentionally want to regenerate terrain at runtime.
+PrairieTerrainBuilder.AUTO_REBUILD_TERRAIN = false
 local BanditMineBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BanditMineBuilder"))
 local BigBayBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BigBayBuilder"))
 local ForestBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("ForestBuilder"))
@@ -1428,9 +1431,32 @@ local function buildPrairieHorizonVistas(landmarksFolder: Folder)
 end
 
 -- ============================================================================
--- MASTER BUILD ENTRYPOINT (called by StarterWorldBuilder.BuildAndBind)
+-- BAKED-MAP REBIND ENTRYPOINT (zero Terrain clearing or geometry rebuilding!)
 -- ============================================================================
-function PrairieTerrainBuilder.Build(worldRoot: Folder)
+function PrairieTerrainBuilder.BindExisting(worldRoot: Folder): boolean
+	local tf = worldRoot:FindFirstChild("01_Terrain")
+	terrainFolderRef = if tf and tf:IsA("Folder") then tf else nil
+	-- Keep gentle meadow wind active for swaying grass without overwriting user Terrain edits
+	workspace.GlobalWind = Vector3.new(6.5, 0, 3.0)
+	BanditMineBuilder.BindExisting(worldRoot)
+	return terrainFolderRef ~= nil
+end
+
+-- ============================================================================
+-- MASTER BUILD ENTRYPOINT (called by StarterWorldBuilder.BakeMapGeometry)
+-- ============================================================================
+function PrairieTerrainBuilder.Build(worldRoot: Folder, forceRebuild: boolean?)
+	if not forceRebuild and not PrairieTerrainBuilder.AUTO_REBUILD_TERRAIN then
+		local existingTerrain = worldRoot:FindFirstChild("01_Terrain")
+		if existingTerrain and existingTerrain:IsA("Folder") then
+			PrairieTerrainBuilder.BindExisting(worldRoot)
+			return {
+				bedPrompts = {},
+				outpostNpcs = {},
+			}
+		end
+	end
+
 	local terrainFolder = Instance.new("Folder")
 	terrainFolder.Name = "01_Terrain"
 	terrainFolder.Parent = worldRoot

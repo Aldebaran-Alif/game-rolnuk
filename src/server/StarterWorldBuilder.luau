@@ -10,17 +10,17 @@
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
-local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local PrairieTerrainBuilder = require(script.Parent:WaitForChild("PrairieTerrainBuilder"))
-local QuestDialogueService = require(script.Parent:WaitForChild("QuestDialogueService"))
-local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
-local WorldTravelService = require(script.Parent:WaitForChild("WorldTravelService"))
 
 local StarterWorldBuilder = {}
+-- Auto-rebuild disabled: map is baked permanently in Studio Edit Mode.
+-- Runtime Play binds stations, beds, mirrors, Boss Arena hooks & Outpost NPCs directly to Workspace.HavenbrookWorld!
+StarterWorldBuilder.AUTO_REBUILD_MAP = false
 StarterWorldBuilder.SampleWalkableGround = PrairieTerrainBuilder.SampleWalkableGround
 
 -- Palette harmonized with PrairieTerrainBuilder (earthy low-glare Pilgrammed tones)
@@ -771,6 +771,7 @@ local function buildVillageInn(parent: Instance): ProximityPrompt
 			pr.HoldDuration = 0
 			pr.MaxActivationDistance = 12
 			pr.RequiresLineOfSight = false
+			pr:SetAttribute("BedId", "havenbrook_inn_bed")
 			pr.Parent = blanket
 			return pr
 		end
@@ -812,6 +813,7 @@ local function buildCabinetStation(parent: Instance): ProximityPrompt
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("StationRole", "Cabinet")
 	prompt.Parent = body
 
 	m.Parent = parent
@@ -989,6 +991,7 @@ local function buildShopStall(parent: Instance): ProximityPrompt
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 14
 	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("StationRole", "Shop")
 	prompt.Parent = anvilTop
 
 	m.Parent = parent
@@ -1044,6 +1047,7 @@ local function buildBankStation(parent: Instance): ProximityPrompt
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 13
 	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("StationRole", "Bank")
 	prompt.Parent = counter
 
 	m.Parent = parent
@@ -1139,6 +1143,7 @@ local function buildMirrorModel(parent: Instance, def: WorldZones.MirrorDef, gro
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 11
 	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("MirrorId", def.id)
 	prompt.Parent = glass
 
 	m.Parent = parent
@@ -1173,7 +1178,8 @@ local function relocateMovementTestCourse()
 	end
 end
 
-function StarterWorldBuilder.BuildAndBind()
+-- Pure static world geometry baker (100% Edit-Mode safe — creates ZERO runtime Remotes or service connections!)
+function StarterWorldBuilder.BakeMapGeometry(forceRebuild: boolean?): Folder
 	pcall(function()
 		workspace.StreamingEnabled = true
 		workspace.StreamingMinRadius = 64
@@ -1206,25 +1212,19 @@ function StarterWorldBuilder.BuildAndBind()
 
 	local old = workspace:FindFirstChild("HavenbrookWorld")
 	if old then
+		if not forceRebuild and not StarterWorldBuilder.AUTO_REBUILD_MAP and old:IsA("Folder") and old:FindFirstChild("01_Terrain") then
+			return old
+		end
 		old:Destroy()
 	end
 
 	local worldRoot = Instance.new("Folder")
 	worldRoot.Name = "HavenbrookWorld"
+	worldRoot:SetAttribute("BakedMapVersion", 1)
 	worldRoot.Parent = workspace -- Parent early so PrairieTerrainBuilder raycasts work immediately!
 
 	-- 1. Vast Multi-Elevation Prairie, Colossal Mountain & Outpost, Windmill, Watchtower, King's Den Gate, Waterfall & Coastal Biomes
-	local terrainBuildRes = PrairieTerrainBuilder.Build(worldRoot)
-	if terrainBuildRes and terrainBuildRes.bedPrompts then
-		for bedId, bedPrompt in terrainBuildRes.bedPrompts do
-			WorldTravelService.BindBedPrompt(bedId, bedPrompt)
-		end
-	end
-	if terrainBuildRes and terrainBuildRes.outpostNpcs then
-		for _, npcRef in terrainBuildRes.outpostNpcs do
-			QuestDialogueService.RegisterDialogueNpc(npcRef.npcId, npcRef.root, npcRef.prompt)
-		end
-	end
+	PrairieTerrainBuilder.Build(worldRoot, true)
 
 	-- 2. Elevated 6-Room Echoing Grotto Starter Cave inside the Western Cliff Massif
 	buildMultiRoomStarterCave(worldRoot)
@@ -1319,18 +1319,11 @@ function StarterWorldBuilder.BuildAndBind()
 	buildWoodenFenceRun(villageFolder, Vector3.new(-88, 4.0, -9), Vector3.new(-62, 4.0, -9))
 	buildWoodenFenceRun(villageFolder, Vector3.new(-88, 4.0, 9), Vector3.new(-74, 4.0, 9))
 
-	-- Interactive Village Buildings & Landmarks
-	local innBedPrompt = buildVillageInn(villageFolder)
-	WorldTravelService.BindBedPrompt("havenbrook_inn_bed", innBedPrompt)
-
-	local cabinetPrompt = buildCabinetStation(villageFolder)
-	StatEquipmentService.BindCabinetPrompt(cabinetPrompt)
-
-	local shopPrompt = buildShopStall(villageFolder)
-	EconomyService.BindShopPrompt(shopPrompt)
-
-	local bankPrompt = buildBankStation(villageFolder)
-	EconomyService.BindBankPrompt(bankPrompt)
+	-- Interactive Village Buildings & Landmarks (runtime prompts are bound cleanly by BindExistingWorld!)
+	buildVillageInn(villageFolder)
+	buildCabinetStation(villageFolder)
+	buildShopStall(villageFolder)
+	buildBankStation(villageFolder)
 
 	buildForgeShed(villageFolder)
 	buildHeroStatue(villageFolder)
@@ -1371,9 +1364,8 @@ function StarterWorldBuilder.BuildAndBind()
 		PrairieTerrainBuilder.BuildTree(villageFolder, tc.pos, tc.h, tc.v)
 	end
 
-	-- 4. Build All 5 Fast-Travel Mirrors at their exact elevated terrace heights!
-	local plazaMirrorPrompt = buildMirrorModel(villageFolder, WorldZones.Mirrors.havenbrook_plaza_mirror, 8.0)
-	WorldTravelService.BindMirrorPrompt("havenbrook_plaza_mirror", plazaMirrorPrompt)
+	-- 4. Build All 6 Fast-Travel Mirrors at their exact elevated terrace heights!
+	buildMirrorModel(villageFolder, WorldZones.Mirrors.havenbrook_plaza_mirror, 8.0)
 
 	local prairieMirrorDef = WorldZones.Mirrors.bandit_overlook_mirror
 	local prairieMirrorY = PrairieTerrainBuilder.SampleWalkableGround(
@@ -1394,20 +1386,12 @@ function StarterWorldBuilder.BuildAndBind()
 		warpBaseY + 3.6,
 		prairieMirrorDef.warpCFrame.Position.Z
 	) * CFrame.Angles(0, math.rad(145), 0)
-	local prairieMirrorPrompt = buildMirrorModel(worldRoot, prairieMirrorDef, prairieMirrorY)
-	WorldTravelService.BindMirrorPrompt("bandit_overlook_mirror", prairieMirrorPrompt)
+	buildMirrorModel(worldRoot, prairieMirrorDef, prairieMirrorY)
 
-	local bayMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.big_bay_mirror, 2.1, 90)
-	WorldTravelService.BindMirrorPrompt("big_bay_mirror", bayMirrorPrompt)
-
-	local forestMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.forest_trail_mirror, 16.0)
-	WorldTravelService.BindMirrorPrompt("forest_trail_mirror", forestMirrorPrompt)
-
-	local desertMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.desert_gate_mirror, 12.0)
-	WorldTravelService.BindMirrorPrompt("desert_gate_mirror", desertMirrorPrompt)
-
-	local outpostMirrorPrompt = buildMirrorModel(worldRoot, WorldZones.Mirrors.mountain_outpost_mirror, 176.0, -90)
-	WorldTravelService.BindMirrorPrompt("mountain_outpost_mirror", outpostMirrorPrompt)
+	buildMirrorModel(worldRoot, WorldZones.Mirrors.big_bay_mirror, 2.1, 90)
+	buildMirrorModel(worldRoot, WorldZones.Mirrors.forest_trail_mirror, 16.0)
+	buildMirrorModel(worldRoot, WorldZones.Mirrors.desert_gate_mirror, 12.0)
+	buildMirrorModel(worldRoot, WorldZones.Mirrors.mountain_outpost_mirror, 176.0, -90)
 
 	-- 4B. Deterministic Post-Build Coplanar Z-Fighting Eliminator
 	-- Shrinks/offsets any remaining overlapping same-side faces on axis-aligned static blocks
@@ -1676,6 +1660,166 @@ function StarterWorldBuilder.BuildAndBind()
 		atmo.Color = base.atmoColor
 		atmo.Decay = base.atmoDecay
 	end
+
+	return worldRoot
+end
+
+local function findAncestorModel(inst: Instance): Model?
+	local cur: Instance? = inst.Parent
+	while cur do
+		if cur:IsA("Model") then
+			return cur
+		end
+		cur = cur.Parent
+	end
+	return nil
+end
+
+-- Runtime binding pass: connects Beds, Mirrors, Cabinet, Shop, Bank, Outpost NPCs & Boss Arena hooks
+-- directly onto the permanently baked Workspace.HavenbrookWorld without wiping or rebuilding map geometry!
+function StarterWorldBuilder.BindExistingWorld(worldRoot: Folder)
+	PrairieTerrainBuilder.BindExisting(worldRoot)
+
+	if not RunService:IsRunning() then
+		return
+	end
+
+	local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
+	local QuestDialogueService = require(script.Parent:WaitForChild("QuestDialogueService"))
+	local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
+	local WorldTravelService = require(script.Parent:WaitForChild("WorldTravelService"))
+
+	-- Sync bandit_overlook_mirror warp CFrame cleanly to baked Smooth Terrain surface
+	local prairieMirrorDef = WorldZones.Mirrors.bandit_overlook_mirror
+	if prairieMirrorDef then
+		local warpBaseY = PrairieTerrainBuilder.SampleWalkableGround(
+			prairieMirrorDef.warpCFrame.Position.X,
+			prairieMirrorDef.warpCFrame.Position.Z
+		)
+		if warpBaseY then
+			prairieMirrorDef.warpCFrame = CFrame.new(
+				prairieMirrorDef.warpCFrame.Position.X,
+				warpBaseY + 3.6,
+				prairieMirrorDef.warpCFrame.Position.Z
+			) * CFrame.Angles(0, math.rad(145), 0)
+		end
+	end
+
+	local boundBeds = 0
+	local boundMirrors = 0
+	local boundOutpostNpcs = 0
+	local boundStations = 0
+
+	for _, desc in worldRoot:GetDescendants() do
+		if not desc:IsA("ProximityPrompt") then
+			continue
+		end
+		local prompt = desc :: ProximityPrompt
+		local parentPart = if prompt.Parent and prompt.Parent:IsA("BasePart") then prompt.Parent :: BasePart else nil
+		local ancestorModel = findAncestorModel(prompt)
+
+		-- 1. Interactive Beds
+		local bedIdAttr = prompt:GetAttribute("BedId")
+		local bedId: string? = if typeof(bedIdAttr) == "string" then bedIdAttr else nil
+		if not bedId and prompt.Name == "BedPrompt" and ancestorModel then
+			if ancestorModel.Name == "HavenbrookInn" then
+				bedId = "havenbrook_inn_bed"
+			elseif ancestorModel.Name == "MountainOutpostLodge" then
+				bedId = "mountain_outpost_bed"
+			elseif ancestorModel.Name == "JaredsFishermanHouse" then
+				bedId = "bed_big_bay_inn"
+			elseif string.sub(ancestorModel.Name, 1, 4) == "Bed_" then
+				bedId = string.sub(ancestorModel.Name, 5)
+			end
+		end
+		if bedId and WorldZones.Beds[bedId] then
+			if parentPart then
+				WorldZones.Beds[bedId].interactPos = parentPart.Position
+			end
+			WorldTravelService.BindBedPrompt(bedId, prompt)
+			boundBeds += 1
+			continue
+		end
+
+		-- 2. Fast-Travel Mirrors
+		local mirrorIdAttr = prompt:GetAttribute("MirrorId")
+		local mirrorId: string? = if typeof(mirrorIdAttr) == "string" then mirrorIdAttr else nil
+		if not mirrorId and prompt.Name == "MirrorPrompt" and ancestorModel and string.sub(ancestorModel.Name, 1, 13) == "MirrorShrine_" then
+			mirrorId = string.sub(ancestorModel.Name, 14)
+		end
+		if mirrorId and WorldZones.Mirrors[mirrorId] then
+			if parentPart then
+				WorldZones.Mirrors[mirrorId].interactPos = parentPart.Position
+			end
+			WorldTravelService.BindMirrorPrompt(mirrorId, prompt)
+			boundMirrors += 1
+			continue
+		end
+
+		-- 3. Village Interactive Stations (Cabinet, Blacksmith Shop, Bank)
+		local stationRoleAttr = prompt:GetAttribute("StationRole")
+		local stationRole: string? = if typeof(stationRoleAttr) == "string" then stationRoleAttr else nil
+		if stationRole == "Cabinet" or prompt.Name == "CabinetPrompt" then
+			StatEquipmentService.BindCabinetPrompt(prompt)
+			boundStations += 1
+			continue
+		elseif stationRole == "Shop" or prompt.Name == "ShopPrompt" then
+			EconomyService.BindShopPrompt(prompt)
+			boundStations += 1
+			continue
+		elseif stationRole == "Bank" or prompt.Name == "BankPrompt" then
+			EconomyService.BindBankPrompt(prompt)
+			boundStations += 1
+			continue
+		end
+
+		-- 4. Mountain Outpost Static Dialogue NPCs
+		local outpostNpcAttr = prompt:GetAttribute("OutpostNpcId")
+		local npcId: string? = if typeof(outpostNpcAttr) == "string" then outpostNpcAttr else nil
+		if not npcId and prompt.Name == "DialoguePrompt" and ancestorModel and string.sub(ancestorModel.Name, 1, 11) == "OutpostNPC_" then
+			npcId = string.sub(ancestorModel.Name, 12)
+		end
+		if npcId and ancestorModel then
+			local hrp = ancestorModel:FindFirstChild("HumanoidRootPart")
+			local rootPart: BasePart? = if hrp and hrp:IsA("BasePart")
+				then hrp
+				elseif ancestorModel.PrimaryPart then ancestorModel.PrimaryPart
+				else parentPart
+			if rootPart then
+				QuestDialogueService.RegisterDialogueNpc(npcId, rootPart, prompt)
+				boundOutpostNpcs += 1
+			end
+		end
+	end
+
+	print(
+		string.format(
+			"[StarterWorldBuilder] Bound baked world: %d beds, %d mirrors, %d stations, %d outpost NPCs",
+			boundBeds,
+			boundMirrors,
+			boundStations,
+			boundOutpostNpcs
+		)
+	)
+end
+
+function StarterWorldBuilder.BuildAndBind()
+	pcall(function()
+		workspace.StreamingEnabled = true
+		workspace.StreamingMinRadius = 64
+		workspace.StreamingTargetRadius = 1024
+		workspace.ModelStreamingBehavior = Enum.ModelStreamingBehavior.Improved
+		workspace.StreamOutBehavior = Enum.StreamOutBehavior.Opportunistic
+	end)
+
+	local existing = workspace:FindFirstChild("HavenbrookWorld")
+	if not StarterWorldBuilder.AUTO_REBUILD_MAP and existing and existing:IsA("Folder") and existing:FindFirstChild("01_Terrain") then
+		StarterWorldBuilder.BindExistingWorld(existing)
+		return
+	end
+
+	local worldRoot = StarterWorldBuilder.BakeMapGeometry(true)
+	StarterWorldBuilder.BindExistingWorld(worldRoot)
 end
 
 return StarterWorldBuilder
