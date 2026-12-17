@@ -191,11 +191,21 @@ function DamageService.ApplyDamage(
 				PlayerSpeed.Apply(targetPlayer, targetModel, hum)
 			end
 			local gbDmg = math.max(1, math.floor(amount * CombatConfig.GuardBreakDamageMult + 0.5))
+			if kbDir.Magnitude > 1e-4 then
+				targetModel:SetAttribute("LastHitDir", kbDir)
+			end
+			targetModel:SetAttribute("LastHitPower", kbPower)
+			targetModel:SetAttribute("LastHitHeavy", true)
 			hum:TakeDamage(gbDmg)
 			combatFeedback:FireAllClients("GuardBreak", targetModel, sourceModel, gbDmg, kbDir, kbPower, true)
 			return "GuardBroken"
 		else
 			local blockDmg = math.max(1, math.floor(amount * CombatConfig.BlockDamageMult + 0.5))
+			if kbDir.Magnitude > 1e-4 then
+				targetModel:SetAttribute("LastHitDir", kbDir)
+			end
+			targetModel:SetAttribute("LastHitPower", kbPower * 0.45)
+			targetModel:SetAttribute("LastHitHeavy", false)
 			hum:TakeDamage(blockDmg)
 			combatFeedback:FireAllClients("Block", targetModel, sourceModel, blockDmg, kbDir, kbPower * 0.45, false)
 			return "Blocked"
@@ -223,6 +233,11 @@ function DamageService.ApplyDamage(
 	end
 
 	local clamped = math.max(1, math.floor(finalAmount + 0.5))
+	if kbDir.Magnitude > 1e-4 then
+		targetModel:SetAttribute("LastHitDir", kbDir)
+	end
+	targetModel:SetAttribute("LastHitPower", kbPower)
+	targetModel:SetAttribute("LastHitHeavy", heavy)
 	hum:TakeDamage(clamped)
 
 	for _, fn in damageDealtHandlers do

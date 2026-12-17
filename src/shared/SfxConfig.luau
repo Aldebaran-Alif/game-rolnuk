@@ -712,6 +712,31 @@ SfxConfig.Defs = {
 		},
 	},
 
+	DeathPoof = {
+		bus = "SFX",
+		rolloff = "melee",
+		cooldown = 0.06,
+		maxInstances = 4,
+		priority = 3,
+		layers = {
+			{
+				ids = { "rbxassetid://9118835637", "rbxassetid://9118835414" }, -- Light airy smoke poof puff
+				volume = 0.36,
+				pitchMin = 1.06,
+				pitchMax = 1.22,
+				volumeJitter = 0.04,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Scrapbook Open (Soft Smoke Puff)",
+			},
+			{
+				ids = { "rbxassetid://9114156306" }, -- Gentle brief whoosh tail
+				volume = 0.20,
+				pitchMin = 1.32,
+				pitchMax = 1.48,
+				source = "Creator Store, Roblox-licensed, ProSoundEffects - Doppler Whoosh (Light Poof Tail)",
+			},
+		},
+	},
+
 	-- ================================================================ UI SFX FAMILY
 	UIHover = {
 		bus = "UI",

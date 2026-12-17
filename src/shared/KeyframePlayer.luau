@@ -659,6 +659,15 @@ local function stepRig(r: Rig, dt: number, write: boolean)
 			table.remove(tracks, i)
 		end
 	end
+	if r.model:GetAttribute("IsRagdolled") == true then
+		for joint in r.written do
+			if joint.Parent and joint:IsA("Motor6D") then
+				(joint :: any).Transform = CFrame.identity
+			end
+			r.written[joint] = nil
+		end
+		return
+	end
 	if not write then
 		return
 	end

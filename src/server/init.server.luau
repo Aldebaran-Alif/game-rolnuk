@@ -24,6 +24,7 @@ local PlayerDataService = require(script:WaitForChild("PlayerDataService"))
 local PlayerMinionService = require(script:WaitForChild("PlayerMinionService"))
 local ProgressionService = require(script:WaitForChild("ProgressionService"))
 local QuestDialogueService = require(script:WaitForChild("QuestDialogueService"))
+local RagdollService = require(script:WaitForChild("RagdollService"))
 local StarterWorldBuilder = require(script:WaitForChild("StarterWorldBuilder"))
 local SoulService = require(script:WaitForChild("SoulService"))
 local StatEquipmentService = require(script:WaitForChild("StatEquipmentService"))
@@ -33,6 +34,7 @@ local WorldTravelService = require(script:WaitForChild("WorldTravelService"))
 
 Net.InitAllServerRemotes()
 local movementEvent = Net.GetOrCreateMovementEvent()
+Players.RespawnTime = RagdollService.PlayerRespawnTime
 
 StarterWorldBuilder.BuildAndBind()
 WorldTravelService.Start()
@@ -357,10 +359,14 @@ local function onCharacterAdded(player: Player, character: Model)
 	resetCharacterAttrs(player, character, state)
 
 	local hum = character:WaitForChild("Humanoid") :: Humanoid
+	RagdollService.PrepareHumanoid(hum)
 	PlayerSpeed.Apply(player, character, hum)
 
 	hum.Died:Connect(function()
 		resetCharacterAttrs(player, character, state)
+		RagdollService.ApplyRagdoll(character, {
+			destroyModel = false,
+		})
 	end)
 
 	-- Restore player's own classic avatar outfit/colors onto the R6 StarterCharacter

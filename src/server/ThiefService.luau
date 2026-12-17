@@ -17,6 +17,7 @@ local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
 local PrairieTerrainBuilder = require(script.Parent:WaitForChild("PrairieTerrainBuilder"))
+local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
 
 export type ThiefKillHandler = (
@@ -2066,6 +2067,8 @@ local function spawnEnemy(
 		model, hum, root = buildThiefModel(def, weaponSpec :: WeaponCatalog.WeaponSpec, homePos, homeYaw)
 	end
 
+	RagdollService.PrepareHumanoid(hum)
+
 	local byId: { [string]: EnemyConfig.AttackDef } = {}
 	for _, atk in def.attacks do
 		byId[atk.id] = scaleAttackByDef(atk, def, weaponSpec)
@@ -2168,16 +2171,20 @@ local function spawnEnemy(
 		end
 
 		if agent.isBushAmbush then
-			task.delay(3.2, function()
-				if model.Parent then
-					model:Destroy()
-				end
-				if agent.onBushEnded then
-					agent.onBushEnded(true)
-				end
-			end)
+			RagdollService.ApplyRagdoll(model, {
+				destroyModel = true,
+				onFinished = function()
+					if agent.onBushEnded then
+						agent.onBushEnded(true)
+					end
+				end,
+			})
 			return
 		end
+
+		RagdollService.ApplyRagdoll(model, {
+			destroyModel = true,
+		})
 
 		task.delay(def.respawnDelay, function()
 			if model.Parent then

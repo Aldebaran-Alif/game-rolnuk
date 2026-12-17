@@ -19,6 +19,7 @@ local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
 local Net = require(Shared:WaitForChild("Net"))
 
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
+local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
 
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
 
@@ -483,6 +484,7 @@ local function buildPlayerMinionModel(owner: Player, spec: MinionVariantSpec, sp
 
 	local hum = Instance.new("Humanoid")
 	hum.RigType = Enum.HumanoidRigType.R6
+	RagdollService.PrepareHumanoid(hum)
 	hum.MaxHealth = spec.maxHp
 	hum.Health = spec.maxHp
 	hum.WalkSpeed = spec.walkSpeed
@@ -490,6 +492,13 @@ local function buildPlayerMinionModel(owner: Player, spec: MinionVariantSpec, sp
 	hum.AutoRotate = false
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	hum.Parent = model
+
+	hum.Died:Connect(function()
+		model:SetAttribute("EnemyState", "Dead")
+		RagdollService.ApplyRagdoll(model, {
+			destroyModel = true,
+		})
+	end)
 
 	model.PrimaryPart = hrp
 	model:SetAttribute("IsPlayerMinion", true)
@@ -681,7 +690,16 @@ function PlayerMinionService.Start()
 
 			if not (m.owner.Parent and ownerChar and ownerHum and ownerHum.Health > 0 and ownerRoot and ownerRoot:IsA("BasePart")) then
 				if m.model.Parent then
-					m.model:Destroy()
+					if m.owner.Parent then
+						m.model:SetAttribute("EnemyState", "Dead")
+						m.hum.Health = 0
+						RagdollService.ApplyRagdoll(m.model, {
+							ragdollDuration = 0.25,
+							destroyModel = true,
+						})
+					else
+						m.model:Destroy()
+					end
 				end
 				table.remove(activeMinions, i)
 				continue
@@ -698,12 +716,16 @@ function PlayerMinionService.Start()
 					m.deadAt = now
 					m.model:SetAttribute("EnemyState", "Dead")
 					m.hum:MoveTo(m.root.Position)
-				elseif now - m.deadAt >= 0.35 then
-					m.model:Destroy()
-					table.remove(activeMinions, i)
-					continue
+					local wasKilled = (m.hum.Health <= 0)
+					if not wasKilled then
+						m.hum.Health = 0
+					end
+					RagdollService.ApplyRagdoll(m.model, {
+						ragdollDuration = if wasKilled then RagdollService.DefaultRagdollDuration else 0.15,
+						destroyModel = true,
+					})
 				end
-				i += 1
+				table.remove(activeMinions, i)
 				continue
 			end
 

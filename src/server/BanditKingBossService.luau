@@ -29,6 +29,7 @@ local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"
 local PlayerMinionService = require(script.Parent:WaitForChild("PlayerMinionService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 local QuestDialogueService = require(script.Parent:WaitForChild("QuestDialogueService"))
+local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
 local SoulService = require(script.Parent:WaitForChild("SoulService"))
 local BanditMineBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BanditMineBuilder"))
 
@@ -1091,6 +1092,7 @@ local function buildStonMinionModel(spawnPos: Vector3, faceDir: Vector3): (Model
 
 	local hum = Instance.new("Humanoid")
 	hum.RigType = Enum.HumanoidRigType.R6
+	RagdollService.PrepareHumanoid(hum)
 	hum.MaxHealth = 45 -- Thin fair minion HP: dies cleanly in 2-3 hits!
 	hum.Health = 45
 	hum.WalkSpeed = 17.5 -- Fast hunched Filth chase speed!
@@ -1098,6 +1100,13 @@ local function buildStonMinionModel(spawnPos: Vector3, faceDir: Vector3): (Model
 	hum.AutoRotate = false
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	hum.Parent = model
+
+	hum.Died:Connect(function()
+		model:SetAttribute("EnemyState", "Dead")
+		RagdollService.ApplyRagdoll(model, {
+			destroyModel = true,
+		})
+	end)
 
 	model.PrimaryPart = hrp
 	model:SetAttribute("EnemyArchetype", "Ston")
@@ -1209,12 +1218,11 @@ local function stepStonMinions(now: number, dt: number, alivePlayers: { Player }
 				st.deadAt = now
 				st.model:SetAttribute("EnemyState", "Dead")
 				st.hum:MoveTo(st.root.Position)
-			elseif now - st.deadAt >= 0.45 then
-				st.model:Destroy()
-				table.remove(stonMinions, i)
-				continue
+				RagdollService.ApplyRagdoll(st.model, {
+					destroyModel = true,
+				})
 			end
-			i += 1
+			table.remove(stonMinions, i)
 			continue
 		end
 

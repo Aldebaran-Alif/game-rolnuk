@@ -564,18 +564,25 @@ function PilgrammedStatusHud.Start()
 			return
 		end
 		deathFadeToken += 1
+		local myToken = deathFadeToken
 		if deathFadeTween then
 			deathFadeTween:Cancel()
 			deathFadeTween = nil
 		end
-		deathFade.Visible = true
-		local tw = TweenService:Create(
-			deathFade,
-			TweenInfo.new(2.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
-			{ BackgroundTransparency = 0 }
-		)
-		deathFadeTween = tw
-		tw:Play()
+		-- Let the player watch their R6 ragdoll collapse + 2.5s Smoke Poof before fading to black for respawn!
+		task.delay(2.05, function()
+			if deathFadeToken ~= myToken then
+				return
+			end
+			deathFade.Visible = true
+			local tw = TweenService:Create(
+				deathFade,
+				TweenInfo.new(1.15, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+				{ BackgroundTransparency = 0 }
+			)
+			deathFadeTween = tw
+			tw:Play()
+		end)
 	end
 
 	local function playRespawnFadeIn()

@@ -1159,6 +1159,28 @@ local function trackEnemy(model: Instance)
 
 	table.insert(st.conns, hum.Died:Connect(function()
 		SfxController.Play("EnemyDeath", root)
+		-- Immediately stop all KeyframePlayer tracks & weapon/head trails so ragdoll BallSocketConstraints fall freely
+		if st.activeTrack then
+			st.activeTrack:Stop(0)
+			st.activeTrack = nil
+		end
+		for _, tr in st.tracks do
+			pcall(function()
+				tr:Stop(0)
+			end)
+		end
+		setEnemyTrail(false)
+		local fTrail = head:FindFirstChild("FilthHeadTrail")
+		if fTrail and fTrail:IsA("Trail") then
+			fTrail.Enabled = false
+		end
+		if st.activeTelegraphCancel then
+			st.activeTelegraphCancel()
+			st.activeTelegraphCancel = nil
+		end
+		if nameplate and nameplate.Parent then
+			nameplate.Enabled = false
+		end
 	end))
 
 	table.insert(st.conns, model.Destroying:Connect(function()
@@ -1191,7 +1213,30 @@ function EnemyClient.Start()
 		isHeavy: unknown,
 		critKind: unknown
 	)
-		if typeof(kind) ~= "string" or typeof(targetModel) ~= "Instance" or not targetModel:IsA("Model") then
+		if typeof(kind) ~= "string" then
+			return
+		end
+		-- Handle DeathPoof directly (does not require HumanoidRootPart to still exist on the fading model!)
+		if kind == "DeathPoof" then
+			local poofPos: Vector3? = if typeof(sourceModel) == "Vector3" then sourceModel else nil
+			if not poofPos and typeof(targetModel) == "Instance" and targetModel:IsA("Model") then
+				local core = targetModel:FindFirstChild("Torso")
+					or targetModel:FindFirstChild("Body")
+					or targetModel:FindFirstChild("HumanoidRootPart")
+				if core and core:IsA("BasePart") then
+					poofPos = core.Position
+				end
+			end
+			if poofPos then
+				local scale = if typeof(amount) == "number" then math.clamp(amount / 100, 0.55, 2.2) else 1.0
+				local isLocalDeath = (targetModel == LocalPlayer.Character)
+				PilgrammedVFX.PlayDeathSmokePoof(poofPos, scale)
+				SfxController.Play("DeathPoof", poofPos, { isLocal = isLocalDeath })
+			end
+			return
+		end
+
+		if typeof(targetModel) ~= "Instance" or not targetModel:IsA("Model") then
 			return
 		end
 		local hrpInst = targetModel:FindFirstChild("HumanoidRootPart")
@@ -1201,6 +1246,33 @@ function EnemyClient.Start()
 		end
 		local isLocal = (targetModel == LocalPlayer.Character)
 		local heavy = (isHeavy == true)
+
+		if kind == "PlayerRagdoll" then
+			if isLocal then
+				local hum = targetModel:FindFirstChildOfClass("Humanoid")
+				if hum then
+					hum.PlatformStand = true
+					hum.AutoRotate = false
+					pcall(function()
+						hum:ChangeState(Enum.HumanoidStateType.Physics)
+					end)
+				end
+				local torso = targetModel:FindFirstChild("Torso")
+				local bodyPart: BasePart = if torso and torso:IsA("BasePart") then torso else root
+				local pushDir = if typeof(sourceModel) == "Vector3" and sourceModel.Magnitude > 1e-4
+					then Vector3.new(sourceModel.X, 0, sourceModel.Z).Unit
+					else -bodyPart.CFrame.LookVector
+				local pushSpd = if typeof(amount) == "number" then math.clamp(amount / 10, 8, 30) else 14
+				local upLift = if kbDir == true then 6.5 else 4.2
+				bodyPart.AssemblyLinearVelocity = pushDir * pushSpd + Vector3.new(0, upLift, 0)
+				bodyPart.AssemblyAngularVelocity = Vector3.new(
+					(math.random() - 0.5) * 4.8,
+					(math.random() - 0.5) * 2.6,
+					(math.random() - 0.5) * 4.8
+				)
+			end
+			return
+		end
 
 		if kind == "Dodge" then
 			PilgrammedVFX.PlayDodgeFlash(targetModel, root, isLocal)
@@ -1416,7 +1488,7 @@ function EnemyClient.Start()
 		local camPos = if cam then cam.CFrame.Position else nil
 		local now = os.clock()
 		for model, st in mossbudAgents do
-			if not model.Parent or not st.root.Parent then
+			if not model.Parent or not st.root.Parent or st.humanoid.Health <= 0 or model:GetAttribute("IsRagdolled") == true then
 				continue
 			end
 			if not camPos or (st.root.Position - camPos).Magnitude <= 165 then
@@ -1424,7 +1496,7 @@ function EnemyClient.Start()
 			end
 		end
 		for model, st in golemAgents do
-			if not model.Parent or not st.root.Parent then
+			if not model.Parent or not st.root.Parent or st.humanoid.Health <= 0 or model:GetAttribute("IsRagdolled") == true then
 				continue
 			end
 			if not camPos or (st.root.Position - camPos).Magnitude <= 175 then

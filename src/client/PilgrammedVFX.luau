@@ -3036,4 +3036,102 @@ function PilgrammedVFX.PlayFilthBite2D(targetModel: Model?, worldPos: Vector3?)
 	end)
 end
 
+-- ================================================================ Death Smoke Poof VFX (Pilgrammed Ragdoll Despawn)
+-- Billowing hand-painted CloudPuff smoke clouds + gentle rising dust flecks (100% client-only, pooled, zero Neon blocks!)
+function PilgrammedVFX.PlayDeathSmokePoof(pos: Vector3, sizeScale: number?)
+	local sc = math.clamp(sizeScale or 1.0, 0.55, 2.2)
+	local q = getQualityAt(pos, false)
+	if q <= 0 then
+		return
+	end
+
+	local smokeBright = Color3.fromRGB(238, 236, 232)
+	local smokeMid = Color3.fromRGB(192, 190, 186)
+	local smokeShadow = Color3.fromRGB(142, 140, 138)
+	local centerPos = pos + Vector3.new(0, 0.45 * sc, 0)
+
+	-- 1. Main billowing smoke clouds bursting gently outward & drifting upward
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = centerPos,
+		dir = Vector3.yAxis,
+		count = math.max(6, math.floor(13 * sc * q)),
+		color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, smokeBright),
+			ColorSequenceKeypoint.new(0.55, smokeMid),
+			ColorSequenceKeypoint.new(1, smokeShadow),
+		}),
+		speed = NumberRange.new(4.2 * sc, 10.5 * sc),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.95 * sc),
+			NumberSequenceKeypoint.new(0.32, 2.35 * sc),
+			NumberSequenceKeypoint.new(0.78, 2.85 * sc),
+			NumberSequenceKeypoint.new(1, 1.40 * sc),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.22),
+			NumberSequenceKeypoint.new(0.45, 0.42),
+			NumberSequenceKeypoint.new(0.82, 0.78),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.46, 0.78),
+		spreadDeg = 180,
+		drag = 4.2,
+		accel = Vector3.new(0, 6.5, 0),
+		lightEmission = 0.05,
+		lightInfluence = 0.72,
+	})
+
+	-- 2. Crisp bright center poof pop right over the vanishing torso
+	emitPooledBurst({
+		texture = TEX.CloudPuff,
+		pos = centerPos,
+		dir = Vector3.yAxis,
+		count = math.max(3, math.floor(5 * q)),
+		color = ColorSequence.new(Color3.fromRGB(250, 248, 244), smokeMid),
+		speed = NumberRange.new(1.4 * sc, 3.8 * sc),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.25 * sc),
+			NumberSequenceKeypoint.new(0.35, 3.10 * sc),
+			NumberSequenceKeypoint.new(1, 2.20 * sc),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14),
+			NumberSequenceKeypoint.new(0.55, 0.56),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.34, 0.54),
+		spreadDeg = 140,
+		drag = 5.0,
+		accel = Vector3.new(0, 4.0, 0),
+		lightEmission = 0.08,
+		lightInfluence = 0.68,
+	})
+
+	-- 3. Subtle rising pale dust wisps lingering as the smoke clears
+	emitPooledBurst({
+		texture = TEX.SparkFleck,
+		pos = centerPos,
+		dir = Vector3.yAxis,
+		count = math.max(4, math.floor(7 * sc * q)),
+		color = ColorSequence.new(smokeBright, smokeMid),
+		speed = NumberRange.new(3.5 * sc, 8.2 * sc),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.34 * sc),
+			NumberSequenceKeypoint.new(0.6, 0.22 * sc),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.25),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		lifetime = NumberRange.new(0.42, 0.72),
+		spreadDeg = 160,
+		drag = 3.2,
+		accel = Vector3.new(0, 8.5, 0),
+		lightEmission = 0.08,
+		lightInfluence = 0.70,
+	})
+end
+
 return PilgrammedVFX
