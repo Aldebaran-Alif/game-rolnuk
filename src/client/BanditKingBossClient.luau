@@ -38,6 +38,17 @@ local BanditKingBossClient = {}
 -- ============================================================================
 -- ACTIVE BOSS TRACKING, R6 KEYFRAMEPLAYER RIG & PROCEDURAL CLOAK STATE
 -- ============================================================================
+type SpinJointCache = {
+	rootJoint: Motor6D?,
+	neck: Motor6D?,
+	rShoulder: Motor6D?,
+	lShoulder: Motor6D?,
+	rHip: Motor6D?,
+	lHip: Motor6D?,
+	handleJoint: Motor6D?,
+	origC0: { [Motor6D]: CFrame },
+}
+
 type BossRigState = {
 	model: Model,
 	hum: Humanoid,
@@ -48,6 +59,11 @@ type BossRigState = {
 	activeTrack: any?,
 	activeAnimName: string,
 	lastDashVfxAt: number,
+	spinActive: boolean,
+	spinStartedAt: number,
+	spinBlend: number,
+	spinAngle: number,
+	spinJoints: SpinJointCache,
 	cloakJoints: { Motor6D },
 	cloakAnglesX: { number },
 	cloakAnglesZ: { number },
@@ -774,8 +790,29 @@ local function applyBossAnim(st: BossRigState)
 	local t0 = (m:GetAttribute("BossAnimT") :: number?) or workspace:GetServerTimeNow()
 	local offset = math.max(0, workspace:GetServerTimeNow() - t0)
 
-	-- Keep base Idle track alive at Idle priority so one-shots NEVER snap to T-pose when ending!
 	local idleTr = st.tracks.Idle
+
+	-- AdvancingSpinLunge uses a silky-smooth procedural RenderStepped two-handed grip & continuous RootJoint spin!
+	if rawName == "AdvancingSpinLunge" then
+		if st.activeTrack and st.activeTrack ~= idleTr then
+			st.activeTrack:Stop(0.10)
+		end
+		if idleTr and idleTr.IsPlaying then
+			idleTr:Stop(0.12)
+		end
+		st.activeTrack = nil
+		st.activeAnimName = "AdvancingSpinLunge"
+		st.spinActive = true
+		st.spinStartedAt = os.clock() - math.min(offset, 0.35)
+		st.spinAngle = 0
+		setBossSwordTrail(m, true)
+		return
+	end
+
+	-- Smoothly disengage procedural two-handed spin whenever transitioning to any other state
+	st.spinActive = false
+
+	-- Keep base Idle track alive at Idle priority so one-shots NEVER snap to T-pose when ending!
 	if idleTr and not idleTr.IsPlaying then
 		idleTr.Looped = true
 		idleTr:Play(0.12, 1, BOSS_HEAVY_SPEED_MULT.Idle)
@@ -925,6 +962,36 @@ local function attachBossRig(model: Model)
 		end
 	end
 
+	-- Cache canonical R6 Motor6Ds & original C0s for procedural Two-Handed AdvancingSpinLunge!
+	local rArmInst = model:FindFirstChild("Right Arm")
+	local function findMotor(parent: Instance?, name: string): Motor6D?
+		local inst = if parent then parent:FindFirstChild(name) else nil
+		return if inst and inst:IsA("Motor6D") then inst else nil
+	end
+	local spinJoints: SpinJointCache = {
+		rootJoint = findMotor(root, "RootJoint"),
+		neck = findMotor(torso, "Neck"),
+		rShoulder = findMotor(torso, "Right Shoulder"),
+		lShoulder = findMotor(torso, "Left Shoulder"),
+		rHip = findMotor(torso, "Right Hip"),
+		lHip = findMotor(torso, "Left Hip"),
+		handleJoint = findMotor(rArmInst, "Handle"),
+		origC0 = {},
+	}
+	for _, m6d in {
+		spinJoints.rootJoint,
+		spinJoints.neck,
+		spinJoints.rShoulder,
+		spinJoints.lShoulder,
+		spinJoints.rHip,
+		spinJoints.lHip,
+		spinJoints.handleJoint,
+	} do
+		if m6d then
+			spinJoints.origC0[m6d] = m6d.C0
+		end
+	end
+
 	local st: BossRigState = {
 		model = model,
 		hum = hum,
@@ -935,6 +1002,11 @@ local function attachBossRig(model: Model)
 		activeTrack = nil,
 		activeAnimName = "Idle",
 		lastDashVfxAt = -math.huge,
+		spinActive = false,
+		spinStartedAt = 0,
+		spinBlend = 0,
+		spinAngle = 0,
+		spinJoints = spinJoints,
 		cloakJoints = cloakJoints,
 		cloakAnglesX = { 0.06, 0.04, 0.04 },
 		cloakAnglesZ = { 0, 0, 0 },
@@ -1089,6 +1161,148 @@ local function stepBossCloak(dt: number, now: number)
 		-- RIGHT-HAND RULE: NEGATIVE X rotation tilts bottom (-Y) cleanly BACKWARD toward +Z (ZERO leg/torso clipping!)
 		joint.Transform = CFrame.Angles(-st.cloakAnglesX[i], 0, st.cloakAnglesZ[i])
 	end
+end
+
+-- ============================================================================
+-- PROCEDURAL TWO-HANDED CONTINUOUS SPIN POSE (RenderStepped, Ease-In -> Fast -> Ease-Out!)
+-- ============================================================================
+local R6_ROOT_ROT = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0)
+local R6_R_ROT = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0)
+local R6_L_ROT = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+
+local function smoothstep01(x: number): number
+	local c = math.clamp(x, 0, 1)
+	return c * c * (3 - 2 * c)
+end
+
+local function r6PoseDelta(c0Rot: CFrame, rxDeg: number, ryDeg: number, rzDeg: number, px: number?, py: number?, pz: number?): CFrame
+	return c0Rot:Inverse()
+		* CFrame.new(px or 0, py or 0, pz or 0)
+		* CFrame.Angles(math.rad(rxDeg), math.rad(ryDeg), math.rad(rzDeg))
+		* c0Rot
+end
+
+local function stepBossTwoHandedSpin(dt: number, now: number)
+	local st = activeBoss
+	if not (st and st.model.Parent) then
+		return
+	end
+	local sj = st.spinJoints
+	local clampedDt = math.min(dt, 0.04)
+
+	-- Late-bind Handle joint if Old Greatsword finished attaching right after rig creation
+	if not sj.handleJoint then
+		local rArm = st.model:FindFirstChild("Right Arm")
+		local h = if rArm then rArm:FindFirstChild("Handle") else nil
+		if h and h:IsA("Motor6D") then
+			sj.handleJoint = h
+			sj.origC0[h] = h.C0
+		end
+	end
+
+	if not st.spinActive and st.spinBlend <= 0.001 then
+		return
+	end
+
+	local SPIN_TOTAL = 2.04
+	local COIL_END = 0.50
+	local SPIN_END = 1.90
+	local elapsed = now - st.spinStartedAt
+	local targetYawDeg = 0
+	local torsoPitchDeg = -14
+	local torsoDropY = -0.26
+
+	if st.spinActive then
+		if elapsed < COIL_END then
+			-- 0.00 -> 0.50s: Smooth ease-in two-handed coil windup (both arms lock onto Old Greatsword hilt!)
+			local cu = smoothstep01(elapsed / COIL_END)
+			st.spinBlend = math.min(1, st.spinBlend + clampedDt * 5.2)
+			targetYawDeg = 56 * cu
+			torsoPitchDeg = -10 - 6 * cu
+			torsoDropY = -0.22 - 0.14 * cu
+		elseif elapsed <= SPIN_END then
+			-- 0.50 -> 1.90s: Continuous spin with gradual Ease-In -> Fast Peak -> Ease-Out angular velocity!
+			local u = math.clamp((elapsed - COIL_END) / (SPIN_END - COIL_END), 0, 1)
+			local omegaEnv: number
+			if u < 0.22 then
+				omegaEnv = smoothstep01(u / 0.22)
+			elseif u <= 0.72 then
+				omegaEnv = 1.0
+			else
+				omegaEnv = 1.0 - smoothstep01((u - 0.72) / 0.28)
+			end
+			-- Integrates cleanly to ~4 full 360-deg sweeping spins across 1.40s!
+			local OMEGA_PEAK = 24.0 -- rad/s
+			st.spinAngle -= OMEGA_PEAK * omegaEnv * clampedDt
+			st.spinBlend = if u > 0.88 then (1 - smoothstep01((u - 0.88) / 0.12)) else 1.0
+			targetYawDeg = 56 * (1 - smoothstep01(u / 0.15)) + math.deg(st.spinAngle)
+			torsoPitchDeg = -16 * (0.45 + 0.55 * omegaEnv)
+			torsoDropY = -0.30 * (0.4 + 0.6 * omegaEnv)
+		else
+			-- 1.90 -> 2.04s: Gentle blend back to neutral stance (zero snap!)
+			local eu = math.clamp((elapsed - SPIN_END) / math.max(0.05, SPIN_TOTAL - SPIN_END), 0, 1)
+			st.spinBlend = math.max(0, 1 - smoothstep01(eu))
+			targetYawDeg = math.deg(st.spinAngle)
+			if st.spinBlend <= 0.005 then
+				st.spinActive = false
+			end
+		end
+	else
+		-- Smooth ease-out if interrupted (e.g. Poise broken into Staggered or Boss ends attack)
+		st.spinBlend = math.max(0, st.spinBlend - clampedDt * 7.5)
+		targetYawDeg = math.deg(st.spinAngle)
+	end
+
+	local b = math.clamp(st.spinBlend, 0, 1)
+
+	local function applyJoint(m6d: Motor6D?, targetDelta: CFrame)
+		if not (m6d and m6d.Parent) then
+			return
+		end
+		local orig = sj.origC0[m6d]
+		if not orig then
+			return
+		end
+		if b <= 0.001 then
+			m6d.C0 = orig
+		else
+			m6d.C0 = orig * CFrame.identity:Lerp(targetDelta, b)
+		end
+	end
+
+	-- Smoothly blend residual yaw back to 0 deg during exit/interrupt so RootJoint NEVER snaps!
+	local appliedYawDeg = targetYawDeg
+	if (not st.spinActive) or elapsed > SPIN_END or (elapsed > COIL_END and ((elapsed - COIL_END) / (SPIN_END - COIL_END)) > 0.88) then
+		local wrapped = ((targetYawDeg + 180) % 360) - 180
+		appliedYawDeg = wrapped * b
+	end
+
+	-- Continuous RootJoint spin around vertical Y-axis + forward charge lean!
+	local rootSpinRot = R6_ROOT_ROT:Inverse()
+		* CFrame.new(0, torsoDropY * b, 0)
+		* CFrame.Angles(0, math.rad(appliedYawDeg), 0)
+		* CFrame.Angles(math.rad(torsoPitchDeg * b), 0, 0)
+		* R6_ROOT_ROT
+	if sj.rootJoint and sj.rootJoint.Parent and sj.origC0[sj.rootJoint] then
+		if b <= 0.001 then
+			sj.rootJoint.C0 = sj.origC0[sj.rootJoint]
+		else
+			sj.rootJoint.C0 = sj.origC0[sj.rootJoint] * rootSpinRot
+		end
+	end
+
+	-- Two-Handed Grip on Old Greatsword:
+	-- Right Arm extends forward-inward across chest; Left Arm reaches across to clasp the exact same hilt!
+	applyJoint(sj.rShoulder, r6PoseDelta(R6_R_ROT, 86, 26, -12, -0.18, 0.06, -0.22))
+	applyJoint(sj.lShoulder, r6PoseDelta(R6_L_ROT, 82, -46, 16, 0.34, 0.02, -0.34))
+
+	-- Old Greatsword blade angled WIDE & HORIZONTAL out to the side for massive 360-deg sweeping arc!
+	applyJoint(sj.handleJoint, CFrame.Angles(math.rad(-74), math.rad(14), math.rad(-84)))
+
+	-- Head levels forward & legs brace athletically into the spin!
+	applyJoint(sj.neck, r6PoseDelta(R6_ROOT_ROT, 12, 0, 0))
+	applyJoint(sj.rHip, r6PoseDelta(R6_R_ROT, 22, 0, 8))
+	applyJoint(sj.lHip, r6PoseDelta(R6_L_ROT, -20, 0, -8))
 end
 
 -- ============================================================================
@@ -1409,9 +1623,10 @@ function BanditKingBossClient.Start()
 		stepBossCloak(dt, os.clock())
 	end)
 
-	-- Unified 60 FPS RenderStepped loop: Falling boulders + Sans Barrage warns + Boss HUD (FREE player camera!)
+	-- Unified 60 FPS RenderStepped loop: Two-Handed Continuous Boss Spin + Falling boulders + Sans Barrage warns + Boss HUD!
 	RunService.RenderStepped:Connect(function(dt: number)
 		local now = os.clock()
+		stepBossTwoHandedSpin(dt, now)
 		stepFallingBoulders(dt)
 		stepBarrageWarns(now)
 		stepBossHudBars(dt)

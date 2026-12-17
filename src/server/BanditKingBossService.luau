@@ -827,9 +827,17 @@ local dashSpeed = 42
 local activeDashKind: BossDashKind = "FrontRoll"
 local activeDashLV: LinearVelocity? = nil
 local activeDashAtt: Attachment? = nil
+local nextBossMoveCmdAt = 0
+local lastBossChasePos = Vector3.zero
+local bossChaseStallTime = 0
 local activeTarget: Player? = nil
 local participants: { [Player]: boolean } = {}
 local rng = Random.new()
+
+local function smoothstep01(x: number): number
+	local c = math.clamp(x, 0, 1)
+	return c * c * (3 - 2 * c)
+end
 
 local function clearBossDashMover()
 	if activeDashLV then
@@ -843,6 +851,14 @@ local function clearBossDashMover()
 			activeDashAtt:Destroy()
 		end
 		activeDashAtt = nil
+	end
+	-- Safety sweep: destroy any leftover LinearVelocity/BodyVelocity movers on bossRoot so Boss NEVER freezes!
+	if bossRoot and bossRoot.Parent then
+		for _, ch in bossRoot:GetChildren() do
+			if ch:IsA("LinearVelocity") or ch:IsA("BodyVelocity") then
+				ch:Destroy()
+			end
+		end
 	end
 end
 
@@ -918,6 +934,30 @@ local function clearBossTelegraph()
 		bossModel:SetAttribute("EnemyTelegraphUnparryable", false)
 		bossModel:SetAttribute("EnemyTelegraphHeavy", false)
 	end
+end
+
+-- Centralized clean transition into Chase: clears all dash movers, restores WalkSpeed & AutoRotate, resets MoveTo timer!
+local function enterBossChase(now: number)
+	clearBossDashMover()
+	activeAtk = nil
+	pendingBarrage = nil
+	clearBossTelegraph()
+	combatState = "Chase"
+	nextBossMoveCmdAt = 0
+	bossChaseStallTime = 0
+	if bossRoot and bossRoot.Parent then
+		bossRoot.Anchored = false
+		bossRoot.AssemblyLinearVelocity = Vector3.new(0, math.min(0, bossRoot.AssemblyLinearVelocity.Y), 0)
+		bossRoot.AssemblyAngularVelocity = Vector3.zero
+		lastBossChasePos = bossRoot.Position
+	end
+	if bossHum and bossHum.Parent then
+		bossHum.PlatformStand = false
+		bossHum.Sit = false
+		bossHum.AutoRotate = true
+		bossHum.WalkSpeed = if bossEnraged then (BOSS_WALK_SPEED * 1.12) else BOSS_WALK_SPEED
+	end
+	setBossEnemyState("Chase")
 end
 
 local function faceFlat(root: BasePart, dir: Vector3)
@@ -1768,6 +1808,7 @@ local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: n
 	clearBossDashMover()
 	combatState = "Attack"
 	setBossEnemyState("Attack")
+	hum.AutoRotate = false
 	hum:MoveTo(root.Position)
 
 	local cdMult = if bossEnraged then 0.82 else 1.0
@@ -2219,15 +2260,15 @@ local function stepBossCombat(dt: number, now: number)
 			spawnThreeStonMinions(root.Position)
 		end
 		if now >= subStateUntil then
-			combatState = "Chase"
-			setBossEnemyState("Chase")
-			setBossAnim("Idle", 1.0)
+			enterBossChase(now)
+			setBossAnim("Run", 1.0)
 		end
 		return
 	end
 
 	-- 1. Staggered / ParryRecoil / Recover timers (with active post-recovery Boss Dash/Roll decision!)
 	if combatState == "Staggered" or combatState == "ParryRecoil" or combatState == "Recover" then
+		hum.AutoRotate = false
 		if combatState == "Staggered" or combatState == "ParryRecoil" then
 			-- Hold Boss grounded & steady in place throughout ParryRecoil / Staggered (zero sliding or flying!)
 			local curY = root.AssemblyLinearVelocity.Y
@@ -2242,8 +2283,7 @@ local function stepBossCombat(dt: number, now: number)
 				bossPoise = BOSS_POISE_MAX
 				model:SetAttribute("EnemyPoise", bossPoise)
 			end
-			combatState = "Chase"
-			setBossEnemyState("Chase")
+			enterBossChase(now)
 
 			-- Active agile Boss Mobility & Anti-Kiting right after recovery punish window finishes!
 			if wasRecover and bestRoot then
@@ -2292,22 +2332,25 @@ local function stepBossCombat(dt: number, now: number)
 				end
 			end
 
-			setBossAnim("Idle", 1.0)
+			if bestRoot then
+				hum:MoveTo(bestRoot.Position)
+				nextBossMoveCmdAt = now + 0.18
+				setBossAnim("Run", 1.0)
+			else
+				setBossAnim("Idle", 1.0)
+			end
 		end
 		return
 	end
 
 	-- 2. Boss Mobility: SideDashL, SideDashR, FrontRoll, BackRoll (exact player-equivalent travel ~16.5-18 studs + arena wall safety!)
 	if combatState == "Dash" then
+		hum.AutoRotate = false
 		local rem = math.max(0, subStateUntil - now)
 		local easeOut = if rem < 0.06 then math.clamp(rem / 0.06, 0.55, 1.0) else 1.0
 		local stepDist = dashSpeed * easeOut * math.min(dt, 0.05)
 		if now >= subStateUntil or not canBossDashDirection(root, dashDir, stepDist + 2.6) then
-			clearBossDashMover()
-			root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
-			root.AssemblyAngularVelocity = Vector3.zero
-			combatState = "Chase"
-			setBossEnemyState("Chase")
+			enterBossChase(now)
 			if activeDashKind == "FrontRoll" and bestRoot and bestDist <= 16.5 then
 				table.clear(attackQueue)
 				table.insert(attackQueue, "GreatswordCombo2")
@@ -2320,6 +2363,10 @@ local function stepBossCombat(dt: number, now: number)
 					table.insert(attackQueue, pat.steps[i])
 				end
 				startBossAttackStep(pat.steps[1], bestRoot, now)
+			elseif bestRoot then
+				hum:MoveTo(bestRoot.Position)
+				nextBossMoveCmdAt = now + 0.18
+				setBossAnim("Run", 1.0)
 			else
 				setBossAnim("Idle", 1.0)
 			end
@@ -2344,24 +2391,33 @@ local function stepBossCombat(dt: number, now: number)
 		end
 		faceFlat(root, atkDir)
 
-		-- 3A. Advancing Spin Lunge: smooth advancing multi-spin chase with gentle steering & arena wall safety!
+		-- 3A. Advancing Spin Lunge: gradual Ease-In -> Fast Peak -> Ease-Out forward advance with gentle homing & wall safety!
 		if spec.id == "AdvancingSpinLunge" then
-			local spinStart = math.max(0.10, spec.windup - 0.04)
-			local spinEnd = spec.duration - 0.16
+			local spinStart = 0.46
+			local spinEnd = spec.duration - 0.10
 			if elapsed >= spinStart and elapsed <= spinEnd then
 				if bestRoot then
 					local toT = Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z)
 					local flatD = toT.Magnitude
 					if flatD > 1.2 then
 						local desired = toT.Unit
-						local steered = atkDir:Lerp(desired, math.clamp(dt * 4.5, 0, 0.35))
+						local steered = atkDir:Lerp(desired, math.clamp(dt * 4.2, 0, 0.30))
 						if steered.Magnitude > 1e-4 then
 							atkDir = steered.Unit
 						end
 					end
 					if flatD > 3.8 then
 						local u = math.clamp((elapsed - spinStart) / math.max(0.1, spinEnd - spinStart), 0, 1)
-						local stepVel = spec.lungeSpeed * (1.10 - 0.28 * u)
+						-- Smooth Ease-In (0..0.24) -> Fast Cruising Peak (0.24..0.72) -> Ease-Out (0.72..1.0)!
+						local velEnv: number
+						if u < 0.24 then
+							velEnv = smoothstep01(u / 0.24)
+						elseif u <= 0.72 then
+							velEnv = 1.0
+						else
+							velEnv = 1.0 - smoothstep01((u - 0.72) / 0.28)
+						end
+						local stepVel = (spec.lungeSpeed * 1.18) * velEnv
 						local stepDist = math.min(stepVel * math.min(dt, 0.05), math.max(0, flatD - 3.6))
 						if stepDist > 1e-3 and canBossDashDirection(root, atkDir, stepDist + 2.6) then
 							local nextPos = root.Position + atkDir * stepDist
@@ -2639,9 +2695,52 @@ local function stepBossCombat(dt: number, now: number)
 			return
 		end
 
-		faceFlat(root, toTarget)
-		hum.WalkSpeed = if bossEnraged then (BOSS_WALK_SPEED * 1.12) else BOSS_WALK_SPEED
-		hum:MoveTo(bestRoot.Position)
+		-- 4. Active Chase (NEVER AFK!): ensure movers cleared, WalkSpeed & AutoRotate active, and periodic MoveTo!
+		if activeDashLV ~= nil then
+			clearBossDashMover()
+		end
+		if root.Anchored then
+			root.Anchored = false
+		end
+		if hum.PlatformStand then
+			hum.PlatformStand = false
+		end
+		if not hum.AutoRotate then
+			hum.AutoRotate = true
+		end
+		local chaseSpd = if bossEnraged then (BOSS_WALK_SPEED * 1.12) else BOSS_WALK_SPEED
+		if math.abs(hum.WalkSpeed - chaseSpd) > 0.2 then
+			hum.WalkSpeed = chaseSpd
+		end
+
+		if now >= nextBossMoveCmdAt then
+			nextBossMoveCmdAt = now + 0.20
+			hum:MoveTo(bestRoot.Position)
+		end
+
+		-- Anti-stall safeguard: if Boss hasn't displaced >0.4 studs while chasing (>6.5 studs away), kick MoveTo + forward velocity cleanly!
+		if flatDist > 6.5 then
+			local moved = Vector3.new(root.Position.X - lastBossChasePos.X, 0, root.Position.Z - lastBossChasePos.Z).Magnitude
+			if moved >= 0.45 then
+				lastBossChasePos = root.Position
+				bossChaseStallTime = 0
+			else
+				bossChaseStallTime += math.min(dt, 0.05)
+				if bossChaseStallTime >= 0.45 then
+					bossChaseStallTime = 0
+					lastBossChasePos = root.Position
+					clearBossDashMover()
+					hum:MoveTo(bestRoot.Position)
+					nextBossMoveCmdAt = now + 0.18
+					local curY = root.AssemblyLinearVelocity.Y
+					root.AssemblyLinearVelocity = Vector3.new(dirTo.X * chaseSpd * 0.85, math.min(0, curY), dirTo.Z * chaseSpd * 0.85)
+				end
+			end
+		else
+			bossChaseStallTime = 0
+			lastBossChasePos = root.Position
+		end
+
 		if model:GetAttribute("BossAnim") ~= "Run" then
 			setBossAnim("Run", 1.0)
 		end
@@ -2793,18 +2892,17 @@ function BanditKingBossService.Start()
 			end
 		elseif phase == "CutsceneGateSeal" then
 			if now - phaseStartedAt >= 0.68 then
-				-- Fight Begins! Unanchor Boss, take Server network ownership, enable Boss HUD & Music!
+				-- Fight Begins! Unanchor Boss, take Server network ownership, enter Chase cleanly, enable Boss HUD & Music!
 				phase = "Combat"
 				phaseStartedAt = now
-				combatState = "Chase"
 				if bossRoot and bossRoot.Parent then
 					bossRoot.Anchored = false
 					pcall(function()
 						bossRoot:SetNetworkOwner(nil)
 					end)
 				end
-				setBossEnemyState("Chase")
-				setBossAnim("Idle", 1.0)
+				enterBossChase(now)
+				setBossAnim("Run", 1.0)
 				bossEvent:FireAllClients("FightStart", {
 					bossId = BOSS_ID,
 					bossModel = bossModel,
