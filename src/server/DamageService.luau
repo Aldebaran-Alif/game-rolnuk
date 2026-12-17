@@ -118,16 +118,21 @@ function DamageService.ApplyDamage(
 	end
 
 	-- 1. Check Roll / Side Dash / Dive server-authoritative i-frames
+	--    NOTE: If player actively timed a fresh Parry (F) during post-parry i-frames (e.g. Boss Multi-Parry Spin!),
+	--    let the active Parry window win so consecutive parries register as "Parried" instead of "Dodged"!
 	local invulnUntil = getNumberAttr(targetModel, targetPlayer, MovementConfig.AttrInvulnerableUntil)
-	if now <= invulnUntil + EnemyConfig.IFrameGraceSeconds then
+	local parryUntil = getNumberAttr(targetModel, targetPlayer, CombatConfig.AttrParryUntil)
+	local parryBonus = getNumberAttr(targetModel, targetPlayer, "StatParryBonus")
+	local hasActiveParry = (not isUnparryable)
+		and parryUntil > 0
+		and now <= parryUntil + CombatConfig.ParryGraceSeconds + parryBonus
+	if (not hasActiveParry) and now <= invulnUntil + EnemyConfig.IFrameGraceSeconds then
 		combatFeedback:FireAllClients("Dodge", targetModel, sourceModel, math.floor(amount + 0.5), heavy)
 		return "Dodged"
 	end
 
 	-- 2. Check Perfect Parry timing window (Pilgrammed F parry -> 0 damage + staggers enemy!)
 	--    Unparryable attacks pierce straight through Parry (player must Roll/Dive with i-frames!).
-	local parryUntil = getNumberAttr(targetModel, targetPlayer, CombatConfig.AttrParryUntil)
-	local parryBonus = getNumberAttr(targetModel, targetPlayer, "StatParryBonus")
 	if isUnparryable then
 		-- Clear any active parry window so the unparryable blow cleanly pierces through Parry
 		if parryUntil > 0 then
@@ -136,7 +141,7 @@ function DamageService.ApplyDamage(
 				targetPlayer:SetAttribute(CombatConfig.AttrParryUntil, 0)
 			end
 		end
-	elseif now <= parryUntil + CombatConfig.ParryGraceSeconds + parryBonus then
+	elseif hasActiveParry then
 		-- Consume parry window, release block state cleanly, grant brief post-parry protection, and reset parry cooldown immediately
 		targetModel:SetAttribute(CombatConfig.AttrBlocking, false)
 		targetModel:SetAttribute(CombatConfig.AttrParryUntil, 0)

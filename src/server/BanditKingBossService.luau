@@ -49,9 +49,11 @@ local BOSS_BASE_HP = 520
 local BOSS_DEFENSE = 6
 local BOSS_POISE_MAX = 180
 local BOSS_POISE_DECAY_DELAY = 5.5
-local BOSS_BASIC_PARRY_POISE = 36
+local BOSS_BASIC_PARRY_POISE = 36 -- 20% Poise per basic Greatsword Combo parry
+local BOSS_SPIN_PARRY_POISE = 36 -- 20% Poise per AdvancingSpinLunge parry (4 parries = 80% Poise!)
+local BOSS_OVERHEAD_PARRY_POISE = 72 -- 40% Poise on IronGripOverhead yellow parry (NO auto-stagger unless Poise hits 0!)
 local BOSS_STAGGER_DURATION = 2.8
-local BOSS_PARRY_RECOIL_DURATION = 1.15
+local BOSS_PARRY_RECOIL_DURATION = 0.68
 local BOSS_WALK_SPEED = 16.5
 local BOSS_GOLD_REWARD = 200
 local BOSS_EXP_REWARD = 180
@@ -88,6 +90,7 @@ type BossAttackSpec = {
 	heightTol: number,
 	windup: number,
 	hitTime: number,
+	hitTimes: { number }?,
 	duration: number,
 	damage: number,
 	knockback: number,
@@ -99,10 +102,11 @@ type BossAttackSpec = {
 }
 
 -- Early Boss Moveset (NO Phase 2):
---   1. 3-Hit Greatsword Combo (Right -> Left -> Right), each swing with forward dash lunge (Parryable)
---   2. Iron-Grip Overhead Cleave (4-pt Yellow Flash -> Parry = Full Stagger!)
---   3. Sans-Style Earthspike / Iron Pillar / Rock Barrage (Floor / Wall / Ceiling flickering red warning -> Unparryable YET Blockable!)
---   4. Close-Range Iron Ground Slam (Red Eye Flare Unparryable, NOT blockable, ZERO ground ring!)
+--   1. 3-Hit Greatsword Combo (Right -> Left -> Right), each swing with forward step-in (Parry drains Poise, continues combo)
+--   2. Iron-Grip Overhead Cleave (4-pt Yellow Flash -> Parry drains 40% Poise; Full Stagger ONLY when Poise hits 0!)
+--   3. Advancing Spin Lunge (Mid-Long Range 10-28 studs, 4-pt Yellow Flash -> 4 rhythmic advancing spin slashes, Multi-Parryable!)
+--   4. Sans-Style Earthspike / Iron Pillar / Rock Barrage (Floor / Wall / Ceiling flickering red warning -> Unparryable YET Blockable!)
+--   5. Close-Range Iron Ground Slam (Red Eye Flare Unparryable, NOT blockable, ZERO ground ring!)
 local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 	GreatswordCombo1 = {
 		id = "GreatswordCombo1",
@@ -161,7 +165,7 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		reach = 13.8,
 		halfAngleDeg = 82,
 		heightTol = 8.2,
-		windup = 0.74, -- 4-pt Yellow Flash + Yellow Highlight (Parry -> Full Stagger!)
+		windup = 0.74, -- 4-pt Yellow Flash + Yellow Highlight (Parry drains 40% Poise; Full Stagger only when Poise = 0!)
 		hitTime = 0.88,
 		duration = 1.48,
 		damage = 32,
@@ -171,6 +175,24 @@ local BOSS_ATTACKS: { [string]: BossAttackSpec } = {
 		unparryable = false,
 		blockable = true,
 		cooldown = 4.6,
+	},
+	AdvancingSpinLunge = {
+		id = "AdvancingSpinLunge",
+		range = 28.5,
+		reach = 13.2,
+		halfAngleDeg = 180, -- 360-deg whirling greatsword advance!
+		heightTol = 7.8,
+		windup = 0.56, -- 4-pt Yellow Flash telegraph -> fast advancing 4-spin flurry (Multi-Parryable!)
+		hitTime = 0.62,
+		hitTimes = { 0.62, 1.00, 1.38, 1.76 }, -- 4 rhythmic 0.38s spins so players can chain F -> F -> F -> F!
+		duration = 2.04,
+		damage = 16,
+		knockback = 14,
+		lungeSpeed = 30, -- smooth ~32-36 stud advancing lunge across the spin flurry
+		heavy = true,
+		unparryable = false,
+		blockable = true,
+		cooldown = 6.2,
 	},
 	SansBarrage = {
 		id = "SansBarrage",
@@ -222,6 +244,7 @@ local BOSS_PATTERNS: { BossPattern } = {
 	{ id = "GreatswordTriCombo", steps = { "GreatswordCombo1", "GreatswordCombo2", "GreatswordCombo3" }, minDist = 0, maxDist = 15.5, weight = 36, usesHeavy = false, usesUnparryable = false },
 	{ id = "SlashIntoOverhead", steps = { "GreatswordCombo1", "IronGripOverhead" }, minDist = 0, maxDist = 15.5, weight = 24, usesHeavy = true, usesUnparryable = false },
 	{ id = "OverheadCleave", steps = { "IronGripOverhead" }, minDist = 0, maxDist = 15.5, weight = 16, usesHeavy = true, usesUnparryable = false },
+	{ id = "AdvancingSpin", steps = { "AdvancingSpinLunge" }, minDist = 9.5, maxDist = 28.5, weight = 38, usesHeavy = true, usesUnparryable = false },
 	{ id = "CloseIronSlam", steps = { "IronGroundSlam" }, minDist = 0, maxDist = 14.0, weight = 20, usesHeavy = true, usesUnparryable = true },
 	{ id = "SansIronBarrage", steps = { "SansBarrage" }, minDist = 4.0, maxDist = 48.0, weight = 32, usesHeavy = true, usesUnparryable = true },
 }
@@ -790,10 +813,12 @@ local lastBarrageSurfaceIdx = 0
 local attackQueue: { string } = {}
 local atkStartedAt = 0
 local atkHitDone = false
+local atkHitIndex = 0
 local atkLungeDone = false
 local atkStepBlocked = false
 local atkDir = Vector3.new(0, 0, 1)
 local heavyCdUntil = 0
+local spinLungeCdUntil = 0
 local unparryCdUntil = 0
 local dashCdUntil = 0
 local dashDir = Vector3.new(0, 0, 1)
@@ -1499,6 +1524,8 @@ local function resetArenaToDormant(broadcastReset: boolean)
 	bossEnraged = false
 	enragedSummoned = false
 	summonSpawnedMinions = false
+	atkHitIndex = 0
+	spinLungeCdUntil = 0
 	table.clear(attackQueue)
 	table.clear(participants)
 	phase = "Dormant"
@@ -1735,6 +1762,7 @@ local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: n
 	activeAtk = spec
 	atkStartedAt = now
 	atkHitDone = false
+	atkHitIndex = 0
 	atkLungeDone = false
 	atkStepBlocked = false
 	clearBossDashMover()
@@ -1743,7 +1771,9 @@ local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: n
 	hum:MoveTo(root.Position)
 
 	local cdMult = if bossEnraged then 0.82 else 1.0
-	if spec.heavy then
+	if spec.id == "AdvancingSpinLunge" then
+		spinLungeCdUntil = now + spec.duration + spec.cooldown * cdMult
+	elseif spec.heavy then
 		heavyCdUntil = now + spec.duration + spec.cooldown * cdMult
 	end
 	if spec.unparryable then
@@ -1826,17 +1856,48 @@ local function onBossParried(targetModel: Model, _duration: number, fromPos: Vec
 	if combatState == "Staggered" then
 		return
 	end
-	-- Immediately kill active dash/step-in velocity on ANY parry so Boss NEVER flies/mentals!
-	stopBossHorizontalMomentum(bossRoot, bossHum)
 
 	local now = os.clock()
 	lastPoiseHitAt = now
-	if isHeavyAttack then
-		enterBossStagger(BOSS_STAGGER_DURATION, fromPos, now)
+	local curAtkId = if activeAtk then activeAtk.id else ""
+
+	-- 1. Advancing Spin Lunge (Multi-Parry):
+	--    NEVER stops or auto-staggers mid-spin! Player can chain F -> F -> F -> F across all 4 spins;
+	--    each parry deals 0 dmg + drains 20% Poise, and Full Stagger triggers ONLY when Poise Bar hits 0!
+	if curAtkId == "AdvancingSpinLunge" then
+		bossPoise = math.max(0, bossPoise - BOSS_SPIN_PARRY_POISE)
+		bossModel:SetAttribute("EnemyPoise", bossPoise)
+		if bossPoise <= 0 then
+			enterBossStagger(BOSS_STAGGER_DURATION, fromPos, now)
+		end
 		return
 	end
 
-	-- Basic Attack Parry: drain Poise (Full Stagger if Poise reaches 0!)
+	-- Immediately kill active dash/step-in velocity on non-spin parry so Boss NEVER flies/mentals!
+	stopBossHorizontalMomentum(bossRoot, bossHum)
+
+	-- 2. IronGripOverhead (Yellow Heavy):
+	--    Rebalanced: NO automatic Full Stagger! Drains a large 40% chunk of Boss Poise (72 / 180);
+	--    Full Stagger triggers ONLY when Poise Bar actually reaches 0!
+	if curAtkId == "IronGripOverhead" or isHeavyAttack then
+		bossPoise = math.max(0, bossPoise - BOSS_OVERHEAD_PARRY_POISE)
+		bossModel:SetAttribute("EnemyPoise", bossPoise)
+		if bossPoise <= 0 then
+			enterBossStagger(BOSS_STAGGER_DURATION, fromPos, now)
+			return
+		end
+		activeAtk = nil
+		table.clear(attackQueue)
+		clearBossTelegraph()
+		combatState = "ParryRecoil"
+		subStateUntil = now + BOSS_PARRY_RECOIL_DURATION
+		setBossEnemyState("ParryRecoil")
+		setBossAnim("ParryRecoil", 1.0)
+		combatFeedback:FireAllClients("ParryRecoil", bossModel, nil, math.floor(BOSS_PARRY_RECOIL_DURATION * 10 + 0.5))
+		return
+	end
+
+	-- 3. Basic Attack Parry (GreatswordCombo1..3): drain Poise (Full Stagger ONLY when Poise reaches 0!)
 	bossPoise = math.max(0, bossPoise - BOSS_BASIC_PARRY_POISE)
 	bossModel:SetAttribute("EnemyPoise", bossPoise)
 	if bossPoise <= 0 then
@@ -2032,7 +2093,11 @@ local function pickBossPattern(now: number, flatDist: number): BossPattern
 		if pat.usesUnparryable and now < unparryCdUntil then
 			continue
 		end
-		if pat.usesHeavy and not pat.usesUnparryable and now < heavyCdUntil then
+		if pat.id == "AdvancingSpin" then
+			if now < spinLungeCdUntil then
+				continue
+			end
+		elseif pat.usesHeavy and not pat.usesUnparryable and now < heavyCdUntil then
 			continue
 		end
 		table.insert(pool, pat)
@@ -2185,7 +2250,12 @@ local function stepBossCombat(dt: number, now: number)
 				local toT = Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z)
 				local d = toT.Magnitude
 				local dirTo = if d > 1e-4 then toT.Unit else Vector3.new(0, 0, 1)
-				-- Anti-Kiting priority: if player backed far away (> 21 studs), blast Wall Spike pushing them straight back to Boss!
+				-- Anti-Kiting & Mid-Long Range pressure right after recovery punish window!
+				if d >= 10.0 and d <= 28.5 and now >= spinLungeCdUntil and rng:NextNumber() < 0.52 then
+					table.clear(attackQueue)
+					startBossAttackStep("AdvancingSpinLunge", bestRoot, now)
+					return
+				end
 				if d >= 21.0 and now >= unparryCdUntil then
 					table.clear(attackQueue)
 					startBossAttackStep("SansBarrage", bestRoot, now, "Wall")
@@ -2274,9 +2344,43 @@ local function stepBossCombat(dt: number, now: number)
 		end
 		faceFlat(root, atkDir)
 
-		-- Aggressive extended forward step-in on EVERY Greatsword Combo 1 -> 2 -> 3 slash!
+		-- 3A. Advancing Spin Lunge: smooth advancing multi-spin chase with gentle steering & arena wall safety!
+		if spec.id == "AdvancingSpinLunge" then
+			local spinStart = math.max(0.10, spec.windup - 0.04)
+			local spinEnd = spec.duration - 0.16
+			if elapsed >= spinStart and elapsed <= spinEnd then
+				if bestRoot then
+					local toT = Vector3.new(bestRoot.Position.X - root.Position.X, 0, bestRoot.Position.Z - root.Position.Z)
+					local flatD = toT.Magnitude
+					if flatD > 1.2 then
+						local desired = toT.Unit
+						local steered = atkDir:Lerp(desired, math.clamp(dt * 4.5, 0, 0.35))
+						if steered.Magnitude > 1e-4 then
+							atkDir = steered.Unit
+						end
+					end
+					if flatD > 3.8 then
+						local u = math.clamp((elapsed - spinStart) / math.max(0.1, spinEnd - spinStart), 0, 1)
+						local stepVel = spec.lungeSpeed * (1.10 - 0.28 * u)
+						local stepDist = math.min(stepVel * math.min(dt, 0.05), math.max(0, flatD - 3.6))
+						if stepDist > 1e-3 and canBossDashDirection(root, atkDir, stepDist + 2.6) then
+							local nextPos = root.Position + atkDir * stepDist
+							root.CFrame = CFrame.lookAt(nextPos, nextPos + atkDir)
+							root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+							root.AssemblyAngularVelocity = Vector3.zero
+						end
+					else
+						root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+						root.AssemblyAngularVelocity = Vector3.zero
+					end
+				end
+			else
+				root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+				root.AssemblyAngularVelocity = Vector3.zero
+			end
+		-- 3B. Aggressive extended forward step-in on EVERY Greatsword Combo 1 -> 2 -> 3 slash!
 		-- Kinematic server step (~9-11.5 studs open floor) — zero Humanoid braking loss, safe wall/body braking, zero parry launch!
-		if isGreatswordComboStep(spec) then
+		elseif isGreatswordComboStep(spec) then
 			local stepStart = math.max(0.08, spec.windup - 0.22)
 			local stepEnd = spec.hitTime + 0.06
 			local distToBest = if bestRoot
@@ -2300,7 +2404,60 @@ local function stepBossCombat(dt: number, now: number)
 			end
 		end
 
-		if not atkHitDone and elapsed >= spec.hitTime then
+		if spec.hitTimes and #spec.hitTimes > 0 then
+			-- Multi-hit rhythmic execution (AdvancingSpinLunge: 4 consecutive multi-parryable spin slashes!)
+			local totalHits = #spec.hitTimes
+			while atkHitIndex < totalHits do
+				local nextIdx = atkHitIndex + 1
+				if elapsed < spec.hitTimes[nextIdx] then
+					break
+				end
+				atkHitIndex = nextIdx
+				if nextIdx == 1 then
+					clearBossTelegraph()
+				end
+				bossEvent:FireAllClients("BossSpinPulse", {
+					bossModel = model,
+					pos = root.Position,
+					dir = atkDir,
+					spinIndex = nextIdx,
+				})
+				local originCF = CFrame.lookAt(root.Position, root.Position + atkDir)
+				for _, p in alivePlayers do
+					local char = p.Character
+					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+					if char and pHrp and pHrp:IsA("BasePart") then
+						if isTargetInCone(originCF, pHrp.Position, spec.reach, spec.halfAngleDeg, spec.heightTol) then
+							local rad = Vector3.new(pHrp.Position.X - root.Position.X, 0, pHrp.Position.Z - root.Position.Z)
+							local kb = if rad.Magnitude > 1e-4 then rad.Unit else atkDir
+							DamageService.ApplyDamage(
+								char,
+								spec.damage,
+								model,
+								kb,
+								spec.knockback,
+								spec.heavy,
+								nil,
+								nil,
+								spec.unparryable,
+								spec.blockable
+							)
+							if combatState ~= "Attack" or phase ~= "Combat" then
+								return
+							end
+						end
+					end
+				end
+				for _, pm in arenaMinions do
+					local mHrp = pm:FindFirstChild("HumanoidRootPart")
+					if mHrp and mHrp:IsA("BasePart") and isTargetInCone(originCF, mHrp.Position, spec.reach, spec.halfAngleDeg, spec.heightTol) then
+						local rad = Vector3.new(mHrp.Position.X - root.Position.X, 0, mHrp.Position.Z - root.Position.Z)
+						local kb = if rad.Magnitude > 1e-4 then rad.Unit else atkDir
+						DamageService.ApplyDamage(pm, spec.damage, model, kb, spec.knockback, spec.heavy)
+					end
+				end
+			end
+		elseif not atkHitDone and elapsed >= spec.hitTime then
 			atkHitDone = true
 			clearBossTelegraph()
 
@@ -2413,12 +2570,17 @@ local function stepBossCombat(dt: number, now: number)
 				startBossAttackStep(nextStep, bestRoot, now)
 				return
 			end
+			local wasSpinLunge = (spec.id == "AdvancingSpinLunge")
 			table.clear(attackQueue)
 			activeAtk = nil
 			pendingBarrage = nil
-			-- Recovery punish window (slightly tighter & more aggressive once Enraged <50% HP!)
+			-- Recovery punish window: always ~1.22-1.40s after AdvancingSpinLunge (slightly tighter on normal moves when Enraged)
 			combatState = "Recover"
-			subStateUntil = now + (if bossEnraged then rng:NextNumber(0.88, 1.10) else rng:NextNumber(1.15, 1.40))
+			subStateUntil = now
+				+ (if wasSpinLunge
+					then rng:NextNumber(1.22, 1.40)
+					elseif bossEnraged then rng:NextNumber(0.88, 1.10)
+					else rng:NextNumber(1.15, 1.40))
 			setBossEnemyState("Recover")
 			setBossAnim("Idle", 1.0)
 		end
@@ -2431,7 +2593,12 @@ local function stepBossCombat(dt: number, now: number)
 		local flatDist = toTarget.Magnitude
 		local dirTo = if flatDist > 1e-4 then toTarget.Unit else Vector3.new(0, 0, 1)
 
-		if flatDist <= 15.5 then
+		if flatDist >= 10.0 and flatDist <= 28.5 and now >= spinLungeCdUntil and rng:NextNumber() < 0.62 then
+			-- Mid-long range Advancing Spin Lunge (anti-outrun 4-spin Multi-Parry skill!)
+			table.clear(attackQueue)
+			startBossAttackStep("AdvancingSpinLunge", bestRoot, now)
+			return
+		elseif flatDist <= 15.5 then
 			-- Frequent agile SideDash flank or close BackRoll reposition before opening melee combo!
 			if now >= dashCdUntil then
 				if flatDist >= 6.5 and rng:NextNumber() < 0.48 then

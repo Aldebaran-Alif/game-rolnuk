@@ -707,6 +707,7 @@ local BOSS_LOOPED_ANIMS: { [string]: boolean } = {
 	Idle = true,
 	Walk = true,
 	Run = true,
+	AdvancingSpinLunge = true,
 	Staggered = true,
 	CeilingPlunge = true,
 	EscapeJump = true,
@@ -723,11 +724,12 @@ local BOSS_HEAVY_SPEED_MULT: { [string]: number } = {
 	HitFlinch = 0.85,
 	ParryRecoil = 0.45,
 	Staggered = 0.82,
-	-- Weighted Old Greatsword swings built on proven Thief_Combo1..3 sword arcs (slower & heavier!)
+	-- Weighted Old Greatsword swings built on proven Thief_Combo1..3 & Thief_SpinSlash sword arcs!
 	GreatswordCombo1 = 0.68,
 	GreatswordCombo2 = 0.64,
 	GreatswordCombo3 = 0.74,
 	IronGripOverhead = 0.56,
+	AdvancingSpinLunge = 1.24,
 	SansBarrage = 1.0,
 	IronGroundSlam = 1.0,
 	CeilingPlunge = 1.0,
@@ -780,6 +782,7 @@ local function applyBossAnim(st: BossRigState)
 	end
 
 	if rawName == "Idle" then
+		setBossSwordTrail(m, false)
 		if st.activeTrack and st.activeTrack ~= idleTr then
 			st.activeTrack:Stop(0.16)
 		end
@@ -812,6 +815,13 @@ local function applyBossAnim(st: BossRigState)
 	end
 	st.activeTrack = tr
 	st.activeAnimName = rawName
+
+	-- Keep Old Greatsword Trail blazing continuously throughout AdvancingSpinLunge, and cleanly clear on non-attack states!
+	if rawName == "AdvancingSpinLunge" then
+		setBossSwordTrail(m, true)
+	elseif rawName == "Idle" or rawName == "Run" or rawName == "Walk" or rawName == "Staggered" or rawName == "ParryRecoil" then
+		setBossSwordTrail(m, false)
+	end
 
 	-- Play clean low foot wind-wisp VFX + DashWhoosh SFX on every Boss Dash/Roll (deduplicated with BossDash remote!)
 	if rawName == "FrontRoll" or rawName == "BackRoll" or rawName == "SideDashL" or rawName == "SideDashR" then
@@ -869,6 +879,7 @@ local function attachBossRig(model: Model)
 		GreatswordCombo2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
 		GreatswordCombo3 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),
 		IronGripOverhead = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),
+		AdvancingSpinLunge = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_SpinSlash")),
 		-- Boss-specific Iron-Arm & V2 Cutscene clips (all canonical R6_ROOT aligned!)
 		SansBarrage = KeyframePlayer.Load(model, R6BossClips.Get("SansBarrage")),
 		IronGroundSlam = KeyframePlayer.Load(model, R6BossClips.Get("IronGroundSlam")),
@@ -1038,6 +1049,9 @@ local function stepBossCloak(dt: number, now: number)
 		actionSwayZ = -0.12
 	elseif anim == "IronGripOverhead" or anim == "IronGroundSlam" or anim == "SansBarrage" then
 		actionFlareX = 0.18
+	elseif anim == "AdvancingSpinLunge" then
+		actionFlareX = 0.34
+		actionSwayZ = 0.22
 	elseif anim == "Run" then
 		actionFlareX = 0.12
 	end
@@ -1273,6 +1287,23 @@ function BanditKingBossClient.Start()
 				local dropPos = if typeof(data.pos) == "Vector3" then data.pos else cutsceneCenter
 				PilgrammedVFX.PlayBlockSparks(dropPos + Vector3.new(0, 1.0, 0), true)
 				SfxController.Play("BlockClank", nil, { isLocal = true, volumeMult = 1.05, pitchMult = 0.72 })
+			end
+		elseif kind == "BossSpinPulse" then
+			-- Advancing Spin Lunge rhythmic circular greatsword slash + foot wind wisps + blade cleave SFX!
+			local m = data.bossModel
+			local dir = if typeof(data.dir) == "Vector3" then data.dir else Vector3.new(0, 0, 1)
+			local spinIdx = tonumber(data.spinIndex) or 1
+			if typeof(m) == "Instance" and m:IsA("Model") then
+				local r = m:FindFirstChild("HumanoidRootPart")
+				if r and r:IsA("BasePart") then
+					setBossSwordTrail(m, true)
+					PilgrammedVFX.PlaySpinSlashArc(r)
+					PilgrammedVFX.PlayRollDash(m, r, dir, false)
+					if spinIdx == 1 then
+						PilgrammedVFX.PlaySpinWindGust(r, 1.35, false)
+					end
+					SfxController.Play("HeavySpin", r, { volumeMult = 0.86, pitchMult = 0.78 + spinIdx * 0.04 })
+				end
 			end
 		elseif kind == "BossDash" then
 			local m = data.bossModel
