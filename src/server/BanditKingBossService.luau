@@ -21,6 +21,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
 local MeleeWeaponModels = require(Shared:WaitForChild("MeleeWeaponModels"))
 local Net = require(Shared:WaitForChild("Net"))
+local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 
 local CombatService = require(script.Parent:WaitForChild("CombatService"))
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
@@ -753,10 +754,34 @@ local bossPoise = BOSS_POISE_MAX
 local lastPoiseHitAt = 0
 
 -- Combat sub-state
-type CombatSubState = "Chase" | "Attack" | "Dash" | "ParryRecoil" | "Staggered" | "Recover"
+type CombatSubState = "Chase" | "Attack" | "Dash" | "ParryRecoil" | "Staggered" | "Recover" | "SummonSton"
 type BossDashKind = "SideDashL" | "SideDashR" | "FrontRoll" | "BackRoll"
 local combatState: CombatSubState = "Chase"
 local subStateUntil = 0
+local bossEnraged = false
+local enragedSummoned = false
+local summonSpawnedMinions = false
+local summonStartedAt = 0
+
+-- Summoned "Ston" R6 bare-fist stone minions (<50% HP, 3 minions once per fight, dies in 2-3 hits!)
+type StonMinion = {
+	model: Model,
+	hum: Humanoid,
+	root: BasePart,
+	state: "Chase" | "Attack" | "Staggered" | "Dead",
+	stateUntil: number,
+	atkStartedAt: number,
+	atkHitDone: boolean,
+	atkDir: Vector3,
+	punchToggle: boolean,
+	deadAt: number,
+}
+local stonMinions: { StonMinion } = {}
+
+-- Dropped Iron Right Arm Quest Relic (116825315775313) detached when Boss escapes at 0% HP!
+local droppedIronArmModel: Model? = nil
+local droppedArmPickedBy: { [Player]: boolean } = {}
+local slowMoPlayers: { [Player]: boolean } = {}
 local activeAtk: BossAttackSpec? = nil
 local pendingBarrage: PendingBarrage? = nil
 local nextBarrageId = 0
@@ -908,8 +933,442 @@ local function getOrCreateEnemiesFolder(): Folder
 	return f
 end
 
+local function setArenaPlayersSlowMo(scale: number?)
+	if scale and scale < 0.99 then
+		for _, p in collectAlivePlayersInArena() do
+			slowMoPlayers[p] = true
+			p:SetAttribute("BossSlowMoScale", scale)
+			local char = p.Character
+			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+			if char then
+				char:SetAttribute("BossSlowMoScale", scale)
+				if hum then
+					PlayerSpeed.Apply(p, char, hum)
+				end
+			end
+		end
+	else
+		for p in slowMoPlayers do
+			if p.Parent then
+				p:SetAttribute("BossSlowMoScale", nil)
+				local char = p.Character
+				local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+				if char then
+					char:SetAttribute("BossSlowMoScale", nil)
+					if hum then
+						PlayerSpeed.Apply(p, char, hum)
+					end
+				end
+			end
+		end
+		table.clear(slowMoPlayers)
+	end
+end
+
+local function clearAllStonMinions()
+	for _, st in stonMinions do
+		if st.model and st.model.Parent then
+			st.model:Destroy()
+		end
+	end
+	table.clear(stonMinions)
+end
+
+local function clearDroppedIronArm()
+	if droppedIronArmModel and droppedIronArmModel.Parent then
+		droppedIronArmModel:Destroy()
+	end
+	droppedIronArmModel = nil
+	table.clear(droppedArmPickedBy)
+end
+
+-- Build plain faceless stone R6 brawler minion "Ston" (Rock/Slate skin, zero clothes/face/accessories, thin HP = 2-3 hits!)
+local function buildStonMinionModel(spawnPos: Vector3, faceDir: Vector3): (Model, Humanoid, BasePart)
+	local s = 0.92
+	local rockCol = Color3.fromRGB(108, 104, 100)
+	local slateCol = Color3.fromRGB(92, 88, 84)
+	local spawnCF = CFrame.lookAt(spawnPos, spawnPos + faceDir)
+
+	local model = Instance.new("Model")
+	model.Name = "Ston"
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+
+	local hrp = makePart("HumanoidRootPart", Vector3.new(2, 2, 1) * s, rockCol, Enum.Material.Rock, false)
+	hrp.Transparency = 1
+	hrp.CFrame = spawnCF
+	hrp.Parent = model
+
+	local torso = makePart("Torso", Vector3.new(2, 2, 1) * s, rockCol, Enum.Material.Rock, true)
+	torso.CFrame = spawnCF
+	torso.Parent = model
+
+	-- Faceless plain stone Head (ZERO face decal, ZERO hair, ZERO accessories!)
+	local head = makePart("Head", Vector3.new(2, 1, 1) * s, rockCol, Enum.Material.Rock, false)
+	head.CFrame = spawnCF * CFrame.new(0, 1.5 * s, 0)
+	head.Parent = model
+	local headMesh = Instance.new("SpecialMesh")
+	headMesh.MeshType = Enum.MeshType.Head
+	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	headMesh.Parent = head
+
+	local leftArm = makePart("Left Arm", Vector3.new(1, 2, 1) * s, slateCol, Enum.Material.Slate, false)
+	leftArm.CFrame = spawnCF * CFrame.new(-1.5 * s, 0, 0)
+	leftArm.Parent = model
+
+	local rightArm = makePart("Right Arm", Vector3.new(1, 2, 1) * s, slateCol, Enum.Material.Slate, false)
+	rightArm.CFrame = spawnCF * CFrame.new(1.5 * s, 0, 0)
+	rightArm.Parent = model
+
+	local leftLeg = makePart("Left Leg", Vector3.new(1, 2, 1) * s, slateCol, Enum.Material.Slate, false)
+	leftLeg.CFrame = spawnCF * CFrame.new(-0.5 * s, -2.0 * s, 0)
+	leftLeg.Parent = model
+
+	local rightLeg = makePart("Right Leg", Vector3.new(1, 2, 1) * s, slateCol, Enum.Material.Slate, false)
+	rightLeg.CFrame = spawnCF * CFrame.new(0.5 * s, -2.0 * s, 0)
+	rightLeg.Parent = model
+
+	local R6_ROOT = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0)
+	local R6_R = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0)
+	local R6_L = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+	makeMotor("RootJoint", hrp, torso, R6_ROOT, R6_ROOT)
+	makeMotor("Neck", torso, head, CFrame.new(0, 1 * s, 0) * R6_ROOT, CFrame.new(0, -0.5 * s, 0) * R6_ROOT)
+	makeMotor("Left Shoulder", torso, leftArm, CFrame.new(-1 * s, 0.5 * s, 0) * R6_L, CFrame.new(0.5 * s, 0.5 * s, 0) * R6_L)
+	makeMotor("Right Shoulder", torso, rightArm, CFrame.new(1 * s, 0.5 * s, 0) * R6_R, CFrame.new(-0.5 * s, 0.5 * s, 0) * R6_R)
+	makeMotor("Left Hip", torso, leftLeg, CFrame.new(-1 * s, -1 * s, 0) * R6_L, CFrame.new(-0.5 * s, 1 * s, 0) * R6_L)
+	makeMotor("Right Hip", torso, rightLeg, CFrame.new(1 * s, -1 * s, 0) * R6_R, CFrame.new(0.5 * s, 1 * s, 0) * R6_R)
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R6
+	hum.MaxHealth = 45 -- Thin fair minion HP: dies cleanly in 2-3 hits!
+	hum.Health = 45
+	hum.WalkSpeed = 14.5
+	hum.JumpPower = 0
+	hum.AutoRotate = false
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.Parent = model
+
+	model.PrimaryPart = hrp
+	model:SetAttribute("EnemyArchetype", "Ston")
+	model:SetAttribute("EnemyDisplayName", "Ston")
+	model:SetAttribute("EnemySizeClass", "Small")
+	model:SetAttribute("EnemyDefense", 0)
+	model:SetAttribute("EnemyState", "Chase")
+	model:SetAttribute("EnemyAnim", "Ston_Idle")
+	model:SetAttribute("EnemyAnimSpeed", 1.0)
+	model:SetAttribute("EnemyAnimLoop", true)
+	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
+	return model, hum, hrp
+end
+
+local function setStonAnim(st: StonMinion, animName: string, speed: number, loop: boolean)
+	if st.model and st.model.Parent then
+		st.model:SetAttribute("EnemyAnim", animName)
+		st.model:SetAttribute("EnemyAnimSpeed", speed)
+		st.model:SetAttribute("EnemyAnimLoop", loop)
+		st.model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
+	end
+end
+
+local function spawnThreeStonMinions(originPos: Vector3)
+	clearAllStonMinions()
+	local arena = getArena()
+	local folder = getOrCreateEnemiesFolder()
+	local eruptPositions: { Vector3 } = {}
+
+	for i = 1, 3 do
+		local ang = ((i - 1) / 3) * math.pi * 2 + 0.55
+		local rad = 9.5
+		local px = originPos.X + math.cos(ang) * rad
+		local pz = originPos.Z + math.sin(ang) * rad
+		-- Clamp safely inside arena floor
+		local rel = Vector3.new(px - arena.center.X, 0, pz - arena.center.Z)
+		if rel.Magnitude > arena.radius - 7.5 then
+			local cl = arena.center + rel.Unit * (arena.radius - 7.5)
+			px, pz = cl.X, cl.Z
+		end
+		local pos = Vector3.new(px, arena.center.Y + 3.0, pz)
+		local fDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+		local m, hum, hrp = buildStonMinionModel(pos, fDir)
+		m.Parent = folder
+		pcall(function()
+			hrp:SetNetworkOwner(nil)
+		end)
+		table.insert(eruptPositions, Vector3.new(px, arena.center.Y, pz))
+		table.insert(stonMinions, {
+			model = m,
+			hum = hum,
+			root = hrp,
+			state = "Chase",
+			stateUntil = 0,
+			atkStartedAt = 0,
+			atkHitDone = false,
+			atkDir = fDir,
+			punchToggle = (i % 2 == 0),
+			deadAt = 0,
+		})
+	end
+
+	bossEvent:FireAllClients("StonErupt", { positions = eruptPositions })
+end
+
+local function stepStonMinions(now: number, alivePlayers: { Player })
+	local i = 1
+	while i <= #stonMinions do
+		local st = stonMinions[i]
+		if not (st.model and st.model.Parent and st.root and st.root.Parent and st.hum) then
+			table.remove(stonMinions, i)
+			continue
+		end
+		if st.hum.Health <= 0 then
+			if st.state ~= "Dead" then
+				st.state = "Dead"
+				st.deadAt = now
+				st.model:SetAttribute("EnemyState", "Dead")
+				st.hum:MoveTo(st.root.Position)
+			elseif now - st.deadAt >= 0.45 then
+				st.model:Destroy()
+				table.remove(stonMinions, i)
+				continue
+			end
+			i += 1
+			continue
+		end
+
+		if st.state == "Staggered" then
+			st.hum:MoveTo(st.root.Position)
+			if now >= st.stateUntil then
+				st.state = "Chase"
+				st.model:SetAttribute("EnemyState", "Chase")
+				setStonAnim(st, "Ston_Idle", 1.0, true)
+			end
+			i += 1
+			continue
+		end
+
+		-- Find nearest alive player in arena
+		local bestRoot: BasePart? = nil
+		local bestDist = math.huge
+		for _, p in alivePlayers do
+			local char = p.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if hrp and hrp:IsA("BasePart") then
+				local d = (hrp.Position - st.root.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestRoot = hrp
+				end
+			end
+		end
+
+		if st.state == "Attack" then
+			local elapsed = now - st.atkStartedAt
+			faceFlat(st.root, st.atkDir)
+			if not st.atkHitDone and elapsed >= 0.44 then
+				st.atkHitDone = true
+				local originCF = CFrame.lookAt(st.root.Position, st.root.Position + st.atkDir)
+				for _, p in alivePlayers do
+					local char = p.Character
+					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+					if char and pHrp and pHrp:IsA("BasePart") then
+						if isTargetInCone(originCF, pHrp.Position, 6.4, 82, 6.0) then
+							DamageService.ApplyDamage(char, 9, st.model, st.atkDir, 12, false)
+							if st.state ~= "Attack" then
+								break
+							end
+						end
+					end
+				end
+			end
+			if elapsed >= 0.84 then
+				st.state = "Chase"
+				st.stateUntil = now + 0.35
+				st.model:SetAttribute("EnemyState", "Chase")
+				setStonAnim(st, "Ston_Idle", 1.0, true)
+			end
+			i += 1
+			continue
+		end
+
+		-- Chase & Bare-Fist Punch!
+		if bestRoot then
+			local flat = Vector3.new(bestRoot.Position.X - st.root.Position.X, 0, bestRoot.Position.Z - st.root.Position.Z)
+			local dist = flat.Magnitude
+			local dir = if dist > 1e-4 then flat.Unit else Vector3.new(0, 0, 1)
+			faceFlat(st.root, dir)
+			if dist <= 6.0 and now >= st.stateUntil then
+				st.state = "Attack"
+				st.atkStartedAt = now
+				st.atkHitDone = false
+				st.atkDir = dir
+				st.punchToggle = not st.punchToggle
+				st.hum:MoveTo(st.root.Position)
+				st.model:SetAttribute("EnemyState", "Attack")
+				setStonAnim(st, if st.punchToggle then "Ston_Punch1" else "Ston_Punch2", 1.15, false)
+			else
+				st.hum:MoveTo(bestRoot.Position)
+				if st.model:GetAttribute("EnemyAnim") ~= "Ston_Run" then
+					setStonAnim(st, "Ston_Run", 1.05, true)
+				end
+			end
+		end
+		i += 1
+	end
+end
+
+-- Spawn the Bandit King's detached Iron Right Arm (116825315775313) on the arena floor as a collectible Quest Relic!
+local function spawnDroppedIronArm(dropOrigin: Vector3)
+	clearDroppedIronArm()
+	local arena = getArena()
+	local floorY = arena.center.Y + 0.95
+	local startPos = Vector3.new(dropOrigin.X, math.max(floorY + 2.4, dropOrigin.Y), dropOrigin.Z)
+	local landCF = CFrame.new(dropOrigin.X, floorY, dropOrigin.Z) * CFrame.Angles(math.rad(86), math.rad(35), math.rad(14))
+
+	local pickupModel = Instance.new("Model")
+	pickupModel.Name = "DroppedIronRightArm"
+
+	local armPart: BasePart
+	if cachedIronArmAcc then
+		local cl = cachedIronArmAcc:Clone()
+		local h = cl:FindFirstChild("Handle")
+		if h and h:IsA("BasePart") then
+			for _, sc in h:GetDescendants() do
+				if sc:IsA("BaseScript") or sc:IsA("Weld") or sc:IsA("WeldConstraint") then
+					sc:Destroy()
+				end
+			end
+			h.Name = "IronArmRelic"
+			h.Size = h.Size * 1.18
+			h.Anchored = true
+			h.CanCollide = false
+			h.CanQuery = true
+			h.CanTouch = false
+			h.CFrame = CFrame.new(startPos) * CFrame.Angles(math.rad(25), 0, math.rad(15))
+			h.Parent = pickupModel
+			armPart = h
+		else
+			armPart = makePart("IronArmRelic", Vector3.new(1.1, 2.3, 1.1), Color3.fromRGB(72, 76, 84), Enum.Material.Metal, false)
+			armPart.Anchored = true
+			armPart.CFrame = CFrame.new(startPos)
+			armPart.Parent = pickupModel
+		end
+		cl:Destroy()
+	else
+		armPart = makePart("IronArmRelic", Vector3.new(1.1, 2.3, 1.1), Color3.fromRGB(72, 76, 84), Enum.Material.Metal, false)
+		armPart.Anchored = true
+		armPart.CFrame = CFrame.new(startPos)
+		armPart.Parent = pickupModel
+	end
+
+	pickupModel.PrimaryPart = armPart
+	pickupModel.Parent = workspace
+	droppedIronArmModel = pickupModel
+
+	-- Gentle shimmer glow + soft warm rising sparkles + gold outline Highlight so it gleams cleanly on the stone floor!
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 212, 128)
+	light.Brightness = 1.6
+	light.Range = 12
+	light.Parent = armPart
+
+	local hl = Instance.new("Highlight")
+	hl.Name = "RelicGleam"
+	hl.FillColor = Color3.fromRGB(255, 218, 120)
+	hl.FillTransparency = 0.84
+	hl.OutlineColor = Color3.fromRGB(255, 226, 146)
+	hl.OutlineTransparency = 0.25
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.Parent = pickupModel
+
+	local sparkles = Instance.new("ParticleEmitter")
+	sparkles.Name = "RelicShimmer"
+	sparkles.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 186)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(246, 174, 72)),
+	})
+	sparkles.LightEmission = 0.75
+	sparkles.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.16),
+		NumberSequenceKeypoint.new(0.5, 0.28),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	sparkles.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	sparkles.Lifetime = NumberRange.new(0.7, 1.2)
+	sparkles.Rate = 10
+	sparkles.Speed = NumberRange.new(1.2, 2.6)
+	sparkles.SpreadAngle = Vector2.new(35, 35)
+	sparkles.Parent = armPart
+
+	-- Smooth metallic fall from Boss's leap spot down onto the cavern floor (~0.32s)
+	task.spawn(function()
+		local t0 = os.clock()
+		local dur = 0.32
+		while armPart.Parent do
+			local u = math.clamp((os.clock() - t0) / dur, 0, 1)
+			local fallU = u * u
+			local pos = startPos:Lerp(landCF.Position, fallU)
+			local rot = CFrame.Angles(math.rad(25 + 61 * u), math.rad(35 * u), math.rad(15 - u))
+			armPart.CFrame = CFrame.new(pos) * rot
+			if u >= 1 then
+				armPart.CFrame = landCF
+				bossEvent:FireAllClients("IronArmDropped", { pos = landCF.Position })
+				break
+			end
+			task.wait()
+		end
+	end)
+
+	-- ProximityPrompt for players to pick up the fallen Iron Right Arm as the Quest Relic!
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "PickUpIronArmPrompt"
+	prompt.ActionText = "Pick Up"
+	prompt.ObjectText = "Bandit King's Iron Arm (Quest Relic)"
+	prompt.HoldDuration = 0.65
+	prompt.MaxActivationDistance = 11
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = armPart
+
+	prompt.Triggered:Connect(function(player: Player)
+		if droppedArmPickedBy[player] or not armPart.Parent then
+			return
+		end
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		if not (char and hrp and hrp:IsA("BasePart") and hum and hum.Health > 0) then
+			return
+		end
+		if (hrp.Position - armPart.Position).Magnitude > 16 then
+			return
+		end
+		droppedArmPickedBy[player] = true
+		QuestDialogueService.OnIronArmPickedUp(player)
+		rewardNotify:FireClient(player, "QuestItem", {
+			itemId = "iron_arm_relic",
+			itemName = "Bandit King's Iron Arm",
+			rarity = "Quest Relic",
+		})
+		-- If every participant has picked it up (typical solo fight -> immediately!), remove the dropped arm cleanly!
+		local anyLeft = false
+		for p in participants do
+			if p.Parent and not droppedArmPickedBy[p] then
+				anyLeft = true
+				break
+			end
+		end
+		if not anyLeft then
+			clearDroppedIronArm()
+		end
+	end)
+end
+
 local function resetArenaToDormant(broadcastReset: boolean)
+	setArenaPlayersSlowMo(nil)
 	clearBossDashMover()
+	clearAllStonMinions()
+	clearDroppedIronArm()
 	if bossModel and bossModel.Parent then
 		bossModel:Destroy()
 	end
@@ -920,6 +1379,9 @@ local function resetArenaToDormant(broadcastReset: boolean)
 	pendingBarrage = nil
 	activeTarget = nil
 	escapeLeaped = false
+	bossEnraged = false
+	enragedSummoned = false
+	summonSpawnedMinions = false
 	table.clear(attackQueue)
 	table.clear(participants)
 	phase = "Dormant"
@@ -992,8 +1454,8 @@ local function tryStartBossMobility(kind: BossDashKind, moveVec: Vector3, faceVe
 	dashSpeed = if isRoll then 48 else 50
 	local dashDur = if hasFullClear then (if isRoll then 0.38 else 0.36) else 0.26
 	activeDashKind = kind
-	-- Frequent agile Boss mobility cooldown (1.6-2.5s) while preserving Recover punish windows!
-	dashCdUntil = now + rng:NextNumber(1.6, 2.5)
+	-- Frequent agile Boss mobility cooldown (even snappier when Enraged <50% HP!)
+	dashCdUntil = now + (if bossEnraged then rng:NextNumber(1.2, 1.9) else rng:NextNumber(1.6, 2.5))
 	combatState = "Dash"
 	subStateUntil = now + dashDur
 	hum:MoveTo(root.Position)
@@ -1163,11 +1625,12 @@ local function startBossAttackStep(stepId: string, targetRoot: BasePart?, now: n
 	setBossEnemyState("Attack")
 	hum:MoveTo(root.Position)
 
+	local cdMult = if bossEnraged then 0.82 else 1.0
 	if spec.heavy then
-		heavyCdUntil = now + spec.duration + spec.cooldown
+		heavyCdUntil = now + spec.duration + spec.cooldown * cdMult
 	end
 	if spec.unparryable then
-		unparryCdUntil = now + spec.duration + spec.cooldown
+		unparryCdUntil = now + spec.duration + spec.cooldown * cdMult
 	end
 
 	if targetRoot then
@@ -1230,6 +1693,16 @@ local function isGreatswordComboStep(atk: BossAttackSpec?): boolean
 end
 
 local function onBossParried(targetModel: Model, _duration: number, fromPos: Vector3?, isHeavyAttack: boolean?)
+	-- Also support parrying summoned "Ston" minions (brief stagger on Parry!)
+	for _, st in stonMinions do
+		if st.model == targetModel and st.state ~= "Dead" then
+			st.state = "Staggered"
+			st.stateUntil = os.clock() + 1.15
+			st.model:SetAttribute("EnemyState", "Staggered")
+			setStonAnim(st, "Ston_Stagger", 1.0, true)
+			return
+		end
+	end
 	if targetModel ~= bossModel or phase ~= "Combat" or not (bossModel and bossRoot and bossHum) then
 		return
 	end
@@ -1344,7 +1817,9 @@ local function beginBossEscape()
 	if phase ~= "Combat" then
 		return
 	end
+	setArenaPlayersSlowMo(nil)
 	clearBossDashMover()
+	clearAllStonMinions()
 	local arena = getArena()
 	phase = "Escaping"
 	phaseStartedAt = os.clock()
@@ -1513,6 +1988,49 @@ local function stepBossCombat(dt: number, now: number)
 	if combatState ~= "Staggered" and bossPoise < BOSS_POISE_MAX and (now - lastPoiseHitAt) >= BOSS_POISE_DECAY_DELAY then
 		bossPoise = BOSS_POISE_MAX
 		model:SetAttribute("EnemyPoise", bossPoise)
+	end
+
+	-- Step any active summoned "Ston" minions alongside Boss!
+	if #stonMinions > 0 then
+		stepStonMinions(now, alivePlayers)
+	end
+
+	-- 0. HP < 50% One-Time Enrage + Iron-Arm Slam Summoning 3 "Ston" Minions!
+	if not enragedSummoned and hum.Health <= hum.MaxHealth * 0.50 and combatState ~= "Staggered" and combatState ~= "SummonSton" then
+		enragedSummoned = true
+		bossEnraged = true
+		summonSpawnedMinions = false
+		summonStartedAt = now
+		stopBossHorizontalMomentum(root, hum)
+		activeAtk = nil
+		pendingBarrage = nil
+		table.clear(attackQueue)
+		clearBossTelegraph()
+		combatState = "SummonSton"
+		subStateUntil = now + 1.05
+		setBossEnemyState("Attack")
+		setBossAnim("IronGroundSlam", 1.35)
+		bossEvent:FireAllClients("BossEnrageSummon", {
+			bossModel = model,
+			pos = root.Position,
+			dialogue = "Rise, Stons!",
+		})
+		return
+	end
+
+	if combatState == "SummonSton" then
+		root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, root.AssemblyLinearVelocity.Y), 0)
+		root.AssemblyAngularVelocity = Vector3.zero
+		if not summonSpawnedMinions and (now - summonStartedAt) >= 0.52 then
+			summonSpawnedMinions = true
+			spawnThreeStonMinions(root.Position)
+		end
+		if now >= subStateUntil then
+			combatState = "Chase"
+			setBossEnemyState("Chase")
+			setBossAnim("Idle", 1.0)
+		end
+		return
 	end
 
 	-- 1. Staggered / ParryRecoil / Recover timers (with active post-recovery Boss Dash/Roll decision!)
@@ -1751,9 +2269,9 @@ local function stepBossCombat(dt: number, now: number)
 			table.clear(attackQueue)
 			activeAtk = nil
 			pendingBarrage = nil
-			-- Generous Early-Boss recovery window (1.15 - 1.40s) so players can win cleanly via dodge & spacing!
+			-- Recovery punish window (slightly tighter & more aggressive once Enraged <50% HP!)
 			combatState = "Recover"
-			subStateUntil = now + rng:NextNumber(1.15, 1.40)
+			subStateUntil = now + (if bossEnraged then rng:NextNumber(0.88, 1.10) else rng:NextNumber(1.15, 1.40))
 			setBossEnemyState("Recover")
 			setBossAnim("Idle", 1.0)
 		end
@@ -1808,7 +2326,7 @@ local function stepBossCombat(dt: number, now: number)
 		end
 
 		faceFlat(root, toTarget)
-		hum.WalkSpeed = BOSS_WALK_SPEED
+		hum.WalkSpeed = if bossEnraged then (BOSS_WALK_SPEED * 1.12) else BOSS_WALK_SPEED
 		hum:MoveTo(bestRoot.Position)
 		if model:GetAttribute("BossAnim") ~= "Run" then
 			setBossAnim("Run", 1.0)
@@ -1872,11 +2390,12 @@ function BanditKingBossService.Start()
 				end
 			end
 		elseif phase == "CutsceneLookup" then
-			if now - phaseStartedAt >= 0.68 then
-				-- V2 ULTRAKILL CEILING BREACH + BRIEF SLOW-MO AERIAL PLUNGE!
+			if now - phaseStartedAt >= 0.42 then
+				-- V2 ULTRAKILL CEILING BREACH + BRIEF SLOW-MO (~0.62s) FOR BOTH BOSS AND PLAYER (NO CAMERA TAKEOVER!)
 				phase = "CutscenePlunge"
 				phaseStartedAt = now
 				BanditMineBuilder.SetCeilingBreached(true)
+				setArenaPlayersSlowMo(0.28)
 
 				local breachPos = Vector3.new(arena.center.X, arena.ceilingY + 5.5, arena.center.Z)
 				local faceDir = Vector3.new(0, 0, 1) -- face South toward entering player!
@@ -1897,11 +2416,11 @@ function BanditKingBossService.Start()
 					bossModel = m,
 					breachPos = Vector3.new(arena.center.X, arena.ceilingY, arena.center.Z),
 					landPos = arena.center,
-					slowMoDur = 0.78,
+					slowMoDur = 0.62,
 				})
 			end
 		elseif phase == "CutscenePlunge" then
-			local u = math.clamp((now - phaseStartedAt) / 0.78, 0, 1)
+			local u = math.clamp((now - phaseStartedAt) / 0.62, 0, 1)
 			-- V2 ULTRAKILL plunge timing: explosive smash through ceiling -> crisp slow-mo mid-air hang -> sudden 100% impact snap!
 			local slowCurve: number
 			if u < 0.22 then
@@ -1933,7 +2452,8 @@ function BanditKingBossService.Start()
 			end
 
 			if u >= 1 then
-				-- INSTANT 100% SPEED IMPACT -> V2 Crouch -> Slow Stand -> Iron Arm Gesture + "Looking for this?"
+				-- INSTANT SNAP BACK TO 100% SPEED FOR BOTH BOSS & PLAYER ON IMPACT!
+				setArenaPlayersSlowMo(nil)
 				phase = "CutsceneLand"
 				phaseStartedAt = now
 				setBossAnim("HeroLand", 1.0)
@@ -1945,7 +2465,7 @@ function BanditKingBossService.Start()
 				})
 			end
 		elseif phase == "CutsceneLand" then
-			if now - phaseStartedAt >= 1.65 then
+			if now - phaseStartedAt >= 1.25 then
 				-- Boss uses his Iron Right Arm to slam the Stone & Iron Arena Gate shut!
 				phase = "CutsceneGateSeal"
 				phaseStartedAt = now
@@ -1958,7 +2478,7 @@ function BanditKingBossService.Start()
 				})
 			end
 		elseif phase == "CutsceneGateSeal" then
-			if now - phaseStartedAt >= 0.78 then
+			if now - phaseStartedAt >= 0.68 then
 				-- Fight Begins! Unanchor Boss, take Server network ownership, enable Boss HUD & Music!
 				phase = "Combat"
 				phaseStartedAt = now
@@ -1992,6 +2512,18 @@ function BanditKingBossService.Start()
 				if bossRoot and bossRoot.Parent then
 					escapeStartPos = bossRoot.Position
 				end
+				-- Detach Iron Right Arm (116825315775313) from Boss & drop it to the arena floor as a collectible Quest Relic!
+				if bossModel and bossModel.Parent then
+					local ironMesh = bossModel:FindFirstChild("IronRightArmMesh")
+					if ironMesh then
+						ironMesh:Destroy()
+					end
+					local rArm = bossModel:FindFirstChild("Right Arm")
+					if rArm and rArm:IsA("BasePart") then
+						rArm.Transparency = 0
+					end
+				end
+				spawnDroppedIronArm(escapeStartPos)
 				bossEvent:FireAllClients("BossEscapeLeap", {
 					bossModel = bossModel,
 					fromPos = escapeStartPos,
@@ -2019,6 +2551,8 @@ function BanditKingBossService.Start()
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		participants[player] = nil
+		slowMoPlayers[player] = nil
+		droppedArmPickedBy[player] = nil
 	end)
 end
 

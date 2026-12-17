@@ -85,19 +85,25 @@ function PlayerSpeed.Compute(
 	end
 
 	-- Priority order: Stun/GuardBreak -> Block -> Swing Slowdown -> Sprint -> Normal Walk
+	local computed: number
 	if guardBroken or hitstunned then
-		return CombatConfig.StunWalkSpeed
+		computed = CombatConfig.StunWalkSpeed
+	elseif blocking then
+		computed = CombatConfig.BlockWalkSpeed
+	elseif swinging then
+		computed = math.max(10.5, base * CombatConfig.SwingWalkSpeedMult)
+	elseif sprinting then
+		computed = base * MovementConfig.SprintMultiplier
+	else
+		computed = base
 	end
-	if blocking then
-		return CombatConfig.BlockWalkSpeed
+
+	-- Brief cinematic Boss Entrance slow-mo (e.g. 0.28x during ceiling plunge -> instant 100% snap on impact!)
+	local slowMo = getNumberAttr(character, player, "BossSlowMoScale")
+	if slowMo > 0.05 and slowMo < 1.0 then
+		computed = math.max(2.5, computed * slowMo)
 	end
-	if swinging then
-		return math.max(10.5, base * CombatConfig.SwingWalkSpeedMult)
-	end
-	if sprinting then
-		return base * MovementConfig.SprintMultiplier
-	end
-	return base
+	return computed
 end
 
 function PlayerSpeed.Apply(

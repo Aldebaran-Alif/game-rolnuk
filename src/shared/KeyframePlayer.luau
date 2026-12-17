@@ -385,6 +385,7 @@ type Rig = {
 local rigs: { [Model]: Rig } = {}
 local seqCounter = 0
 local pending: { { any } } = {}
+local globalTimeScale = 1.0
 
 local function watchMotor(r: Rig, d: Instance)
 	if not d:IsA("Motor6D") or r.jointConns[d] then
@@ -838,7 +839,7 @@ if RunService:IsClient() then
 				r.rate = lodRate(r, camPos)
 			end
 			local write = (r.rate ~= 0 and (frame + r.phase) % r.rate == 0) or #r.tracks == 0
-			stepRig(r, dt, write)
+			stepRig(r, dt * globalTimeScale, write)
 		end
 		local list = pending
 		pending = {}
@@ -869,6 +870,14 @@ function KeyframePlayer.MarkDirty(model: Model)
 	if r then
 		r.dirty = true
 	end
+end
+
+function KeyframePlayer.SetGlobalTimeScale(scale: number)
+	globalTimeScale = math.clamp(scale, 0.05, 2.0)
+end
+
+function KeyframePlayer.GetGlobalTimeScale(): number
+	return globalTimeScale
 end
 
 return KeyframePlayer

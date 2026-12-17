@@ -1074,7 +1074,56 @@ function QuestDialogueService.OnBossDefeated(player: Player, bossId: string)
 		return
 	end
 
-	-- 1. Complete "The Stolen Iron Relic" if active (or mark completed so the ceiling-patch follow-up unlocks seamlessly!)
+	-- 1. If "The Stolen Iron Relic" is active, prompt player to pick up the Boss's fallen Iron Right Arm!
+	local relicEntry = slot.quests.active["stolen_iron_relic"]
+	if relicEntry then
+		relicEntry.progress = 1
+		QuestDialogueService.NotifyQuestBanner(
+			player,
+			"Updated",
+			"The Stolen Iron Relic",
+			"Pick up the fallen Iron Arm on the arena floor!",
+			true
+		)
+	end
+
+	-- 2. Immediately unlock follow-up quest "Patch the Den Ceiling" (queued cleanly via NotifyQuestBanner!)
+	local patchDone = (slot.quests.completed["patch_den_ceiling"] or 0) > 0
+	if not patchDone and not slot.quests.active["patch_den_ceiling"] then
+		slot.quests.active["patch_den_ceiling"] = {
+			state = "Active",
+			progress = 0,
+		}
+		QuestDialogueService.NotifyQuestBanner(
+			player,
+			"Started",
+			"Patch the Den Ceiling",
+			"Patch the smashed ceiling hole & report to Captain Bram"
+		)
+	end
+
+	PlayerDataService.MarkDirty(player)
+	PlayerDataService.PushProfileState(player)
+	pushQuestSnapshot(player, slot)
+end
+
+-- Called server-side by BanditKingBossService when a player picks up the Bandit King's fallen Iron Right Arm!
+function QuestDialogueService.OnIronArmPickedUp(player: Player)
+	if not PlayerDataService.CanMutate(player) then
+		return
+	end
+	local slot = PlayerDataService.GetActiveSlot(player)
+	if not slot then
+		return
+	end
+
+	if type(slot.materials) ~= "table" then
+		slot.materials = {} :: any
+	end
+	local mats = slot.materials :: { [string]: number }
+	mats["iron_arm_relic"] = (mats["iron_arm_relic"] or 0) + 1
+	player:SetAttribute("Mat_IronArmRelic", mats["iron_arm_relic"])
+
 	local relicEntry = slot.quests.active["stolen_iron_relic"]
 	if relicEntry then
 		slot.quests.active["stolen_iron_relic"] = nil
@@ -1083,13 +1132,18 @@ function QuestDialogueService.OnBossDefeated(player: Player, bossId: string)
 			player,
 			"Completed",
 			"The Stolen Iron Relic",
-			"The Bandit King fled with the Iron Relic!"
+			"Recovered the Bandit King's Iron Arm!"
 		)
 	else
 		slot.quests.completed["stolen_iron_relic"] = math.max(1, slot.quests.completed["stolen_iron_relic"] or 0)
+		QuestDialogueService.NotifyQuestBanner(
+			player,
+			"Completed",
+			"Bandit King's Iron Arm",
+			"Quest relic secured in your inventory!"
+		)
 	end
 
-	-- 2. Immediately transition into follow-up quest "Patch the Den Ceiling" (queued cleanly via NotifyQuestBanner!)
 	local patchDone = (slot.quests.completed["patch_den_ceiling"] or 0) > 0
 	if not patchDone and not slot.quests.active["patch_den_ceiling"] then
 		slot.quests.active["patch_den_ceiling"] = {

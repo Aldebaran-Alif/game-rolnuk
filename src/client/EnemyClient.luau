@@ -919,6 +919,16 @@ local function trackEnemy(model: Instance)
 				phaseOffset = math.random() * math.pi * 2,
 			}
 		end
+	elseif archetype == "Ston" then
+		-- Bare-handed stone R6 minion summoned by The Bandit King (<50% HP): clean unarmed locomotion + fist punches!
+		tracks = {
+			Ston_Idle = KeyframePlayer.Load(model, R6Clips.Get("Idle")),
+			Ston_Run = KeyframePlayer.Load(model, R6Clips.Get("Run")),
+			Ston_Punch1 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo1")),
+			Ston_Punch2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
+			Ston_Stagger = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Stagger")),
+			Ston_HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
+		}
 	else
 		tracks = {
 			Thief_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
@@ -941,7 +951,7 @@ local function trackEnemy(model: Instance)
 			tr.Enabled = enabled
 		end
 	end
-	if archetype ~= "Mossbud" and archetype ~= "Pebble" and archetype ~= "LivingRock" then
+	if archetype ~= "Mossbud" and archetype ~= "Pebble" and archetype ~= "LivingRock" and archetype ~= "Ston" then
 		local activeTrailOwner: any? = nil
 		for _, swingTr in { tracks.Thief_Combo1, tracks.Thief_Combo2, tracks.Thief_Combo3, tracks.Thief_SpinSlash } do
 			swingTr:GetMarkerReachedSignal("TrailOn"):Connect(function()
@@ -1029,7 +1039,7 @@ local function trackEnemy(model: Instance)
 			st.golemRig.flinchUntil = os.clock() + 0.16
 			return
 		end
-		local flinch = st.tracks.Thief_HitFlinch
+		local flinch = st.tracks.Thief_HitFlinch or st.tracks.Ston_HitFlinch
 		if flinch then
 			flinch.Looped = false
 			flinch:Stop(0)

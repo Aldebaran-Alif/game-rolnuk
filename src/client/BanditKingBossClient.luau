@@ -19,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local KeyframePlayer = require(Shared:WaitForChild("KeyframePlayer"))
 local Net = require(Shared:WaitForChild("Net"))
+local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 local R6BossClips = require(Shared:WaitForChild("R6BossClips"))
 local R6Clips = require(Shared:WaitForChild("R6Clips"))
 local R6EnemyClips = require(Shared:WaitForChild("R6EnemyClips"))
@@ -59,16 +60,12 @@ type BossRigState = {
 local activeBoss: BossRigState? = nil
 local bossFightActive = false
 
--- Cutscene state
-type CutsceneStage = "None" | "Lookup" | "Plunge" | "Land" | "GateSeal"
-local cutsceneStage: CutsceneStage = "None"
-local cutsceneStageAt = 0
+-- Entrance slow-mo state (NO camera takeover — CameraType stays Custom freely controllable by player!)
 local cutsceneCenter = Vector3.new(362, -42, -628)
 local cutsceneCeilingY = -16.6
 local cutsceneGateZ = -566.5
-local cutsceneCamFrom = CFrame.identity
 local cutsceneSlowMo = 1.0
-local origFov = 70
+local slowMoToken = 0
 
 -- Falling ceiling boulders (simulated with slow-mo time scale -> snaps to 100% speed on Boss impact!)
 type FallingBoulder = {
@@ -1081,7 +1078,7 @@ local function stepBossCloak(dt: number, now: number)
 end
 
 -- ============================================================================
--- V2 ENTRANCE CUTSCENE CAMERA & LIFECYCLE
+-- V2 ENTRANCE SLOW-MO (NO CAMERA TAKEOVER — FREE CUSTOM CAMERA FOR PLAYER!)
 -- ============================================================================
 local function isLocalPlayerNearArena(): boolean
 	local char = LocalPlayer.Character
@@ -1093,75 +1090,36 @@ local function isLocalPlayerNearArena(): boolean
 	return d <= 92
 end
 
-local function releaseCutsceneCamera()
-	cutsceneStage = "None"
-	cutsceneSlowMo = 1.0
-	LocalPlayer:SetAttribute("BossCutsceneActive", false)
-	local cam = workspace.CurrentCamera
-	if cam then
-		cam.CameraType = Enum.CameraType.Custom
-		cam.FieldOfView = origFov
+local function applyPlayerAndBossSlowMo(scale: number)
+	cutsceneSlowMo = math.clamp(scale, 0.15, 1.0)
+	-- Slows BOTH Player R6 animations AND Boss R6 animations together via KeyframePlayer!
+	KeyframePlayer.SetGlobalTimeScale(cutsceneSlowMo)
+
+	local char = LocalPlayer.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if char and hum then
+		if cutsceneSlowMo < 0.99 then
+			LocalPlayer:SetAttribute("BossSlowMoScale", cutsceneSlowMo)
+			char:SetAttribute("BossSlowMoScale", cutsceneSlowMo)
+		else
+			LocalPlayer:SetAttribute("BossSlowMoScale", nil)
+			char:SetAttribute("BossSlowMoScale", nil)
+		end
+		PlayerSpeed.Apply(LocalPlayer, char, hum)
+		-- Also slow/restore any Roblox Animator tracks on LocalPlayer if present
+		local anim = hum:FindFirstChildOfClass("Animator")
+		if anim then
+			for _, tr in anim:GetPlayingAnimationTracks() do
+				tr:AdjustSpeed(cutsceneSlowMo)
+			end
+		end
 	end
 end
 
-local function stepCutsceneCamera(dt: number, now: number)
-	if cutsceneStage == "None" then
-		return
-	end
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return
-	end
-	local reduced = GuiService.ReducedMotionEnabled or (LocalPlayer:GetAttribute("SettingReducedMotion") == true)
-	local elapsed = now - cutsceneStageAt
-
-	-- Keep player character safely anchored/still only visually; never touch physics
-	cam.CameraType = Enum.CameraType.Scriptable
-
-	if cutsceneStage == "Lookup" then
-		-- V2 Video 00:00-00:03: Wide hall framing looking straight ahead -> smooth tilt UP to ceiling crack!
-		local t = math.clamp(elapsed / 0.62, 0, 1)
-		local ease = if reduced then 1 else (t * t * (3 - 2 * t))
-		local standPos = cutsceneCenter + Vector3.new(0, 6.2, 30.0)
-		local forwardTarget = cutsceneCenter + Vector3.new(0, 5.5, -16.0)
-		local ceilTarget = Vector3.new(cutsceneCenter.X, cutsceneCeilingY + 1.5, cutsceneCenter.Z)
-		local lookTarget = forwardTarget:Lerp(ceilTarget, ease)
-		local goalCF = CFrame.lookAt(standPos, lookTarget)
-		cam.CFrame = cutsceneCamFrom:Lerp(goalCF, math.clamp(elapsed / 0.25, 0, 1))
-		cam.FieldOfView = origFov - 4 * ease
-	elseif cutsceneStage == "Plunge" then
-		-- V2 Video 00:04-00:05: Tight slow-mo tracking shot as Boss smashes through ceiling & hangs mid-air!
-		local bossPos = if activeBoss and activeBoss.root.Parent
-			then activeBoss.root.Position
-			else Vector3.new(cutsceneCenter.X, cutsceneCeilingY - 8, cutsceneCenter.Z)
-		local camPos = cutsceneCenter + Vector3.new(9.0, 5.2, 23.5)
-		local goalCF = CFrame.lookAt(camPos, bossPos + Vector3.new(0, 0.8, 0))
-		cam.CFrame = cam.CFrame:Lerp(goalCF, math.min(1, dt * 13))
-		local targetFov = if reduced then origFov else 56
-		cam.FieldOfView = cam.FieldOfView + (targetFov - cam.FieldOfView) * math.min(1, dt * 9)
-	elseif cutsceneStage == "Land" then
-		-- V2 Video 00:05-00:09: Instant 100% speed crater crouch -> slow stand -> dramatic low-angle Iron Arm gesture ("Looking for this?")
-		local bossPos = if activeBoss and activeBoss.root.Parent
-			then activeBoss.root.Position
-			else (cutsceneCenter + Vector3.new(0, 4.0, 0))
-		local pushIn = math.clamp((elapsed - 0.55) / 0.80, 0, 1)
-		local camPos = cutsceneCenter + Vector3.new(6.2 - 1.8 * pushIn, 3.2 + 0.8 * pushIn, 18.0 - 4.2 * pushIn)
-		local goalCF = CFrame.lookAt(camPos, bossPos + Vector3.new(0, 1.5, 0))
-		cam.CFrame = cam.CFrame:Lerp(goalCF, math.min(1, dt * 10))
-		local targetFov = if reduced then origFov else (72 - 8 * pushIn)
-		cam.FieldOfView = cam.FieldOfView + (targetFov - cam.FieldOfView) * math.min(1, dt * 10)
-	elseif cutsceneStage == "GateSeal" then
-		-- Brief dramatic angle framing Boss's Iron Right Arm + the slamming Stone/Iron Arena Gate!
-		local gateMid = Vector3.new(cutsceneCenter.X, cutsceneCenter.Y + 8.5, cutsceneGateZ)
-		local bossPos = if activeBoss and activeBoss.root.Parent
-			then activeBoss.root.Position
-			else (cutsceneCenter + Vector3.new(0, 4.0, 0))
-		local camPos = cutsceneCenter + Vector3.new(18.0, 8.5, 16.0)
-		local focus = bossPos:Lerp(gateMid, 0.45)
-		local goalCF = CFrame.lookAt(camPos, focus)
-		cam.CFrame = cam.CFrame:Lerp(goalCF, math.min(1, dt * 8))
-		cam.FieldOfView = cam.FieldOfView + (origFov - cam.FieldOfView) * math.min(1, dt * 6)
-	end
+local function clearBossSlowMo()
+	slowMoToken += 1
+	LocalPlayer:SetAttribute("BossCutsceneActive", false)
+	applyPlayerAndBossSlowMo(1.0)
 end
 
 local function stepBossHudBars(dt: number)
@@ -1195,7 +1153,7 @@ end
 local started = false
 
 function BanditKingBossClient.IsCutsceneActive(): boolean
-	return cutsceneStage ~= "None"
+	return false -- Free Custom camera always (zero camera takeover!)
 end
 
 function BanditKingBossClient.Start()
@@ -1205,11 +1163,9 @@ function BanditKingBossClient.Start()
 	started = true
 	buildBossHud()
 
-	-- Always restore camera cleanly if player respawns during cutscene
+	-- Always ensure slow-mo resets cleanly if player respawns
 	LocalPlayer.CharacterAdded:Connect(function()
-		if cutsceneStage ~= "None" then
-			releaseCutsceneCamera()
-		end
+		clearBossSlowMo()
 	end)
 
 	-- Track Boss model automatically if already spawned or added to workspace.Enemies
@@ -1242,18 +1198,8 @@ function BanditKingBossClient.Start()
 			if typeof(data.ceilingY) == "number" then cutsceneCeilingY = data.ceilingY end
 			if typeof(data.gateZ) == "number" then cutsceneGateZ = data.gateZ end
 
+			-- NO camera takeover (CameraType stays Custom!) — ceiling tremor & dust trickling down!
 			if isLocalPlayerNearArena() then
-				local cam = workspace.CurrentCamera
-				if cam then
-					origFov = cam.FieldOfView
-					cutsceneCamFrom = cam.CFrame
-				end
-				cutsceneStage = "Lookup"
-				cutsceneStageAt = now
-				cutsceneSlowMo = 1.0
-				LocalPlayer:SetAttribute("BossCutsceneActive", true)
-
-				-- Ceiling tremor & dust trickling down right before he smashes through!
 				local breachTop = Vector3.new(cutsceneCenter.X, cutsceneCeilingY, cutsceneCenter.Z)
 				PilgrammedVFX.PlayRockAmbushWarn(breachTop, true)
 				SfxController.Play("LivingRockCrack", nil, { isLocal = true, volumeMult = 1.15, pitchMult = 0.78 })
@@ -1267,38 +1213,66 @@ function BanditKingBossClient.Start()
 				then data.breachPos
 				else Vector3.new(cutsceneCenter.X, cutsceneCeilingY, cutsceneCenter.Z)
 			local landPos = if typeof(data.landPos) == "Vector3" then data.landPos else cutsceneCenter
+			local slowDur = tonumber(data.slowMoDur) or 0.62
 
 			if isLocalPlayerNearArena() then
-				cutsceneStage = "Plunge"
-				cutsceneStageAt = now
-				-- Iconic V2 ULTRAKILL slow-mo while plunging through shattered ceiling debris + bright plunge air-streak!
-				cutsceneSlowMo = 0.22
+				-- Brief ULTRAKILL slow-mo (~0.62s) applied to BOTH Boss AND Player (WalkSpeed + Animations), free camera!
+				slowMoToken += 1
+				local myTok = slowMoToken
+				applyPlayerAndBossSlowMo(0.24)
 				spawnCeilingBreachDebris(breachPos, 20)
-				spawnPlungeAirStreak(breachPos + Vector3.new(0, 4, 0), landPos + Vector3.new(0, 2, 0), 0.72)
+				spawnPlungeAirStreak(breachPos + Vector3.new(0, 4, 0), landPos + Vector3.new(0, 2, 0), slowDur)
 				PilgrammedVFX.PlayRockAmbushWarn(breachPos, true)
 				SfxController.Play("LivingRockCrack", nil, { isLocal = true, volumeMult = 1.32, pitchMult = 0.62 })
 				PilgrammedVfxAssets.TriggerCameraShake(0.48, breachPos, 120)
+				-- Hard safety restore cap so player can NEVER get stuck slow if BossLand packet is delayed!
+				task.delay(math.min(1.15, slowDur + 0.35), function()
+					if slowMoToken == myTok then
+						clearBossSlowMo()
+					end
+				end)
 			end
 		elseif kind == "BossLand" then
 			if typeof(data.bossModel) == "Instance" and data.bossModel:IsA("Model") then
 				attachBossRig(data.bossModel)
 			end
 			local landPos = if typeof(data.landPos) == "Vector3" then data.landPos else cutsceneCenter
-			-- INSTANT SNAP BACK TO 100% SPEED ON IMPACT!
-			cutsceneSlowMo = 1.0
+			-- INSTANT SNAP BACK TO 100% SPEED FOR BOTH BOSS & PLAYER ON IMPACT!
+			clearBossSlowMo()
 
 			if isLocalPlayerNearArena() then
-				cutsceneStage = "Land"
-				cutsceneStageAt = now
 				PilgrammedVFX.PlayRockSlamImpact(landPos, 19.0)
 				SfxController.Play("BossCeilingCrash", nil, { isLocal = true })
 				PilgrammedVfxAssets.TriggerCameraShake(0.92, landPos, 140)
 
-				-- Show "Looking for this?" right as Boss finishes slow rise & raises his Iron Right Arm (~0.92s after land)!
 				local line = if typeof(data.dialogue) == "string" then data.dialogue else "Looking for this?"
-				task.delay(0.88, function()
+				task.delay(0.32, function()
 					showBossDialogueLine(line, 2.30)
 				end)
+			end
+		elseif kind == "BossEnrageSummon" then
+			if isLocalPlayerNearArena() then
+				local slamPos = if typeof(data.pos) == "Vector3" then data.pos else cutsceneCenter
+				local line = if typeof(data.dialogue) == "string" then data.dialogue else "Rise, Stons!"
+				showBossDialogueLine(line, 2.10)
+				PilgrammedVFX.PlayRockSlamImpact(slamPos, 16.0)
+				SfxController.Play("LivingRockSlam", nil, { isLocal = true, volumeMult = 1.10, pitchMult = 0.85 })
+				PilgrammedVfxAssets.TriggerCameraShake(0.75, slamPos, 130)
+			end
+		elseif kind == "StonErupt" then
+			if isLocalPlayerNearArena() and typeof(data.positions) == "table" then
+				for _, pos in data.positions do
+					if typeof(pos) == "Vector3" then
+						PilgrammedVFX.PlayRockSlamImpact(pos, 7.0)
+					end
+				end
+				SfxController.Play("LivingRockCrack", nil, { isLocal = true, volumeMult = 1.0, pitchMult = 0.92 })
+			end
+		elseif kind == "IronArmDropped" then
+			if isLocalPlayerNearArena() then
+				local dropPos = if typeof(data.pos) == "Vector3" then data.pos else cutsceneCenter
+				PilgrammedVFX.PlayBlockSparks(dropPos + Vector3.new(0, 1.0, 0), true)
+				SfxController.Play("BlockClank", nil, { isLocal = true, volumeMult = 1.05, pitchMult = 0.72 })
 			end
 		elseif kind == "BossDash" then
 			local m = data.bossModel
@@ -1357,8 +1331,6 @@ function BanditKingBossClient.Start()
 				then data.gatePos
 				else Vector3.new(cutsceneCenter.X, cutsceneCenter.Y, cutsceneGateZ)
 			if isLocalPlayerNearArena() then
-				cutsceneStage = "GateSeal"
-				cutsceneStageAt = now
 				PilgrammedVFX.PlayRockSlamImpact(gatePos, 14.5)
 				SfxController.Play("BossGateSeal", nil, { isLocal = true })
 				PilgrammedVfxAssets.TriggerCameraShake(0.62, gatePos, 130)
@@ -1367,7 +1339,7 @@ function BanditKingBossClient.Start()
 			if typeof(data.bossModel) == "Instance" and data.bossModel:IsA("Model") then
 				attachBossRig(data.bossModel)
 			end
-			releaseCutsceneCamera()
+			clearBossSlowMo()
 			if isLocalPlayerNearArena() then
 				bossFightActive = true
 				showBossHud(
@@ -1381,7 +1353,7 @@ function BanditKingBossClient.Start()
 				ZoneAudioController.SetBossMusicOverride(ZoneAudioConfig.BossTracks.bandit_king, 0.70)
 			end
 		elseif kind == "BossDefeated" then
-			releaseCutsceneCamera()
+			clearBossSlowMo()
 			bossFightActive = false
 			hideBossHud()
 			ZoneAudioController.SetBossMusicOverride(nil, 1.60)
@@ -1391,10 +1363,10 @@ function BanditKingBossClient.Start()
 				local gatePos = if typeof(data.gatePos) == "Vector3" then data.gatePos else Vector3.new(cutsceneCenter.X, cutsceneCenter.Y, cutsceneGateZ)
 				PilgrammedVFX.PlayRockSlamImpact(gatePos, 14.0)
 				SfxController.Play("BossGateSeal", nil, { isLocal = true, pitchMult = 0.85, volumeMult = 0.80 })
-				showVictoryBanner(string.format("%s Driven Off! (+%dG, Old Greatsword, Heavyweight Soul)", bName, gold))
+				showVictoryBanner(string.format("%s Driven Off! (+%dG, Old Greatsword, Heavyweight Soul — Pick up his Iron Arm!)", bName, gold))
 			end
 		elseif kind == "FightReset" then
-			releaseCutsceneCamera()
+			clearBossSlowMo()
 			bossFightActive = false
 			hideBossHud()
 			ZoneAudioController.SetBossMusicOverride(nil, 1.20)
@@ -1406,12 +1378,11 @@ function BanditKingBossClient.Start()
 		stepBossCloak(dt, os.clock())
 	end)
 
-	-- Unified 60 FPS RenderStepped loop: Cutscene camera + Falling boulders + Sans Barrage warns + Boss HUD!
+	-- Unified 60 FPS RenderStepped loop: Falling boulders + Sans Barrage warns + Boss HUD (FREE player camera!)
 	RunService.RenderStepped:Connect(function(dt: number)
 		local now = os.clock()
 		stepFallingBoulders(dt)
 		stepBarrageWarns(now)
-		stepCutsceneCamera(dt, now)
 		stepBossHudBars(dt)
 	end)
 end
