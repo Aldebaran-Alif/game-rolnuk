@@ -19,6 +19,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EnemyConfig = require(Shared:WaitForChild("EnemyConfig"))
+local MeleeWeaponModels = require(Shared:WaitForChild("MeleeWeaponModels"))
 local Net = require(Shared:WaitForChild("Net"))
 
 local CombatService = require(script.Parent:WaitForChild("CombatService"))
@@ -556,119 +557,23 @@ local function attachExecutionerCloak(model: Model, torso: BasePart, s: number)
 	end
 end
 
--- Build Proportional 1.35x Rugged Old Greatsword mounted strictly AFTER Iron Right Arm (116825315775313)!
--- Uses canonical R6 "Handle" Motor6D (Part0 = Right Arm, Part1 = Handle, -Z forward) so KeyframePlayer
--- & R6BossClips animate every swing cleanly with glowing SwordTrail ribbon!
+-- Build Proportional 1.35x Remodeled Faceted Old Greatsword mounted strictly AFTER Iron Right Arm (116825315775313)!
+-- Reuses the exact unified Pilgrammed low-poly faceted OldGreatsword from MeleeWeaponModels scaled 1.35x
+-- with canonical R6 "Handle" Motor6D (-Z forward) and full guard-root -> tip SwordTrail!
 local function attachOldGreatsword(model: Model, rightArm: BasePart, s: number): BasePart
 	local swordFolder = Instance.new("Folder")
 	swordFolder.Name = "OldGreatsword"
 	swordFolder.Parent = model
 
-	-- Leather-wrapped long two-handed grip (named "Handle" so KeyframePlayer automatically drives wrist pose!)
-	-- CRITICAL: Position Handle at exact Right Arm grip world CFrame BEFORE creating any WeldConstraints
-	-- so Roblox NEVER locks child blade/guard welds 700+ studs away at world origin!
 	local gripC0 = CFrame.new(0, -1.0 * s, -0.08 * s)
-	local handle = makePart("Handle", Vector3.new(0.28 * s, 0.28 * s, 1.56 * s), SWORD_LEATHER, Enum.Material.Leather, false)
-	handle.CFrame = rightArm.CFrame * gripC0
-	handle.Massless = true
-	handle.CanQuery = false
-	handle.Parent = swordFolder
+	local built = MeleeWeaponModels.BuildInto("OldGreatsword", swordFolder, rightArm.CFrame * gripC0, s)
+	local handle = built.handle
+	local blade = built.blade
+	-- Parent SwordBlade directly under Boss model so PlayBladeGlint / SwordTrail lookup finds "SwordBlade" cleanly!
+	blade.Parent = model
 
-	local wrap = makePart("SwordWrap", Vector3.new(0.32 * s, 0.32 * s, 0.60 * s), Color3.fromRGB(118, 82, 54), Enum.Material.Fabric, false)
-	wrap.Parent = swordFolder
-	weldPart(handle, wrap, CFrame.new(0, 0, -0.08 * s))
-
-	-- Heavy forged octagonal iron pommel
-	local pommel = makePart("SwordPommel", Vector3.new(0.52 * s, 0.50 * s, 0.44 * s), SWORD_IRON, Enum.Material.Metal, false)
-	pommel.Parent = swordFolder
-	weldPart(handle, pommel, CFrame.new(0, 0, 0.88 * s) * CFrame.Angles(0, 0, math.rad(45)))
-
-	-- Chunky weathered dark-iron crossguard (oriented vertically in Y-plane matching R6 sword grip!)
-	local guard = makePart("SwordGuard", Vector3.new(0.42 * s, 2.02 * s, 0.42 * s), SWORD_IRON, Enum.Material.Metal, false)
-	guard.Parent = swordFolder
-	weldPart(handle, guard, CFrame.new(0, 0, -0.84 * s))
-
-	local guardBolt = makePart("GuardBolt", Vector3.new(0.48 * s, 0.58 * s, 0.48 * s), SWORD_RUST, Enum.Material.CorrodedMetal, false)
-	guardBolt.Parent = swordFolder
-	weldPart(guard, guardBolt, CFrame.identity)
-
-	-- Massive broad corroded steel greatsword main blade (wide in Y, thin in X, extending forward along -Z!)
-	-- Matches exact orientation of MeleeWeaponModels.OldGreatsword scaled 1.35x (~6.2 studs blade past guard!)
-	local blade = makePart("SwordBlade", Vector3.new(0.20 * s, 0.90 * s, 4.55 * s), SWORD_STEEL, Enum.Material.CorrodedMetal, false)
-	blade.Reflectance = 0.14
-	blade.Parent = model -- directly under model so PlayBladeGlint / SwordTrail lookup finds "SwordBlade" cleanly!
-	weldPart(handle, blade, CFrame.new(0, 0, -3.26 * s))
-
-	-- Gleaming steel outer cutting edge so blade silhouette pops crisply inside dark caverns!
-	local edge = makePart("BladeEdge", Vector3.new(0.13 * s, 0.98 * s, 4.38 * s), SWORD_EDGE, Enum.Material.Metal, false)
-	edge.Reflectance = 0.18
-	edge.Parent = swordFolder
-	weldPart(blade, edge, CFrame.new(0, 0, -0.02 * s))
-
-	-- Dark recessed central fuller spine & oxidized rust accent band
-	local fuller = makePart("BladeFuller", Vector3.new(0.24 * s, 0.28 * s, 3.85 * s), SWORD_IRON, Enum.Material.Metal, false)
-	fuller.Parent = swordFolder
-	weldPart(blade, fuller, CFrame.new(0, 0, 0.22 * s))
-
-	local rustPatch = makePart("BladeRustPatch", Vector3.new(0.22 * s, 0.84 * s, 1.15 * s), SWORD_RUST, Enum.Material.CorrodedMetal, false)
-	rustPatch.Parent = swordFolder
-	weldPart(blade, rustPatch, CFrame.new(0, 0.02 * s, 1.00 * s))
-
-	-- Sharp tapered greatsword tip extending forward along -Z
-	local tipA = makePart("BladeTipA", Vector3.new(0.17 * s, 0.58 * s, 0.78 * s), SWORD_STEEL, Enum.Material.CorrodedMetal, false)
-	tipA.Parent = swordFolder
-	weldPart(blade, tipA, CFrame.new(0, 0, -2.58 * s))
-
-	local tipB = makePart("BladeTipB", Vector3.new(0.13 * s, 0.30 * s, 0.48 * s), SWORD_EDGE, Enum.Material.Metal, false)
-	tipB.Parent = swordFolder
-	weldPart(blade, tipB, CFrame.new(0, 0, -3.08 * s))
-
-	-- Glowing steel-amber SwordTrail driven by KeyframePlayer TrailOn / TrailOff markers!
-	local baseAtt = Instance.new("Attachment")
-	baseAtt.Name = "BladeBase"
-	baseAtt.Position = Vector3.new(0, 0, 2.05 * s)
-	baseAtt.Parent = blade
-
-	local tipAtt = Instance.new("Attachment")
-	tipAtt.Name = "BladeTip"
-	tipAtt.Position = Vector3.new(0, 0, -3.25 * s)
-	tipAtt.Parent = blade
-
-	local trail = Instance.new("Trail")
-	trail.Name = "SwordTrail"
-	trail.Attachment0 = baseAtt
-	trail.Attachment1 = tipAtt
-	trail.Enabled = false
-	trail.FaceCamera = false
-	trail.Lifetime = 0.22
-	trail.MinLength = 0.04
-	trail.MaxLength = 0
-	trail.LightEmission = 0.45
-	trail.LightInfluence = 0.20
-	trail.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 226, 174)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(192, 126, 70)),
-	})
-	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.10),
-		NumberSequenceKeypoint.new(0.55, 0.45),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	trail.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.96),
-		NumberSequenceKeypoint.new(0.7, 0.80),
-		NumberSequenceKeypoint.new(1, 0.14),
-	})
-	trail.Parent = blade
-
-	-- Canonical R6 Handle Motor6D at bottom of Iron Right Fist (identical to MeleeWeaponModels!)
-	makeMotor(
-		"Handle",
-		rightArm,
-		handle,
-		gripC0,
-		CFrame.identity
-	)
+	-- Canonical R6 Handle Motor6D at bottom of Iron Right Fist (identical to Player & Thief!)
+	makeMotor("Handle", rightArm, handle, gripC0, CFrame.identity)
 	assert((blade.Position - handle.Position).Magnitude < 10 * s, "BanditKing OldGreatsword blade detached from Handle!")
 	return blade
 end
