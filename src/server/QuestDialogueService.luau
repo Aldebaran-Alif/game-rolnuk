@@ -886,17 +886,20 @@ local function buildCaptainBramDialogue(slot: PlayerDataService.SaveSlotData, to
 			end
 			local turnInText = if qid == "patch_den_ceiling"
 				then "He bolted our stolen Iron Relic straight onto his own arm AND smashed his way out through the roof?! At least you patched the ceiling before the whole shaft caved in. Take this bounty — and keep that Old Greatsword & Boss Soul sharp!"
-				elseif qid == "stolen_iron_relic" then "So the Bandit King really forged the stolen Iron Relic into his right arm... At least you drove him off! Here's your pay."
+				elseif qid == "stolen_iron_relic" then "You actually tore the stolen Iron Relic right off the Bandit King's arm and brought it back? Look how it hums with power in your grip... You can keep it."
 				else string.format(
 					"Well fought! Those %d Thieves won't trouble Havenbrook anytime soon. Here is your reward!",
 					def.requiredAmount
 				)
+			local claimLabel = if qid == "stolen_iron_relic"
+				then string.format("Keep Iron Arm Relic (+%dG, +%d EXP)", def.goldReward, def.expReward)
+				else string.format("Claim Reward (+%dG, +%d EXP)", def.goldReward, def.expReward)
 			return {
 				sessionToken = token,
 				speaker = spk,
 				text = turnInText,
 				choices = {
-					{ id = "turnin:" .. qid, label = string.format("Claim Reward (+%dG, +%d EXP)", def.goldReward, def.expReward) },
+					{ id = "turnin:" .. qid, label = claimLabel },
 					{ id = "close", label = "Later" },
 				},
 			}
@@ -1124,37 +1127,31 @@ function QuestDialogueService.OnIronArmPickedUp(player: Player)
 	mats["iron_arm_relic"] = (mats["iron_arm_relic"] or 0) + 1
 	player:SetAttribute("Mat_IronArmRelic", mats["iron_arm_relic"])
 
-	local relicEntry = slot.quests.active["stolen_iron_relic"]
-	if relicEntry then
-		slot.quests.active["stolen_iron_relic"] = nil
-		slot.quests.completed["stolen_iron_relic"] = (slot.quests.completed["stolen_iron_relic"] or 0) + 1
-		QuestDialogueService.NotifyQuestBanner(
-			player,
-			"Completed",
-			"The Stolen Iron Relic",
-			"Recovered the Bandit King's Iron Arm!"
-		)
-	else
-		slot.quests.completed["stolen_iron_relic"] = math.max(1, slot.quests.completed["stolen_iron_relic"] or 0)
-		QuestDialogueService.NotifyQuestBanner(
-			player,
-			"Completed",
-			"Bandit King's Iron Arm",
-			"Quest relic secured in your inventory!"
-		)
-	end
-
-	local patchDone = (slot.quests.completed["patch_den_ceiling"] or 0) > 0
-	if not patchDone and not slot.quests.active["patch_den_ceiling"] then
-		slot.quests.active["patch_den_ceiling"] = {
-			state = "Active",
-			progress = 0,
+	-- Mark "The Stolen Iron Relic" ReadyToTurnIn so player brings the fallen Iron Arm back to Captain Bram ("You can keep it.")!
+	local alreadyDone = (slot.quests.completed["stolen_iron_relic"] or 0) > 0
+	if not alreadyDone then
+		slot.quests.active["stolen_iron_relic"] = {
+			state = "ReadyToTurnIn",
+			progress = 1,
 		}
 		QuestDialogueService.NotifyQuestBanner(
 			player,
-			"Started",
-			"Patch the Den Ceiling",
-			"Patch the smashed ceiling hole & report to Captain Bram"
+			"Updated",
+			"The Stolen Iron Relic",
+			"Return the Iron Arm to Captain Bram!",
+			true
+		)
+	else
+		-- If quest was already completed before, grant IronArmRelic directly if player doesn't own it yet
+		if not table.find(slot.ownedWeapons, "IronArmRelic") then
+			CombatService.GrantWeapon(player, "IronArmRelic")
+		end
+		QuestDialogueService.NotifyQuestBanner(
+			player,
+			"Updated",
+			"Bandit King's Iron Arm",
+			"Iron Arm Relic secured!",
+			true
 		)
 	end
 
@@ -1467,15 +1464,40 @@ function QuestDialogueService.Start()
 				end
 			end
 
+			-- Turning in "The Stolen Iron Relic": Captain Bram lets the player permanently keep the Iron Arm Relic!
+			local grantedIronArm = false
+			if qid == "stolen_iron_relic" then
+				grantedIronArm = true
+				local granted = CombatService.GrantWeapon(player, "IronArmRelic")
+				if not granted and not table.find(slot.ownedWeapons, "IronArmRelic") then
+					table.insert(slot.ownedWeapons, "IronArmRelic")
+				end
+				local patchDone = (slot.quests.completed["patch_den_ceiling"] or 0) > 0
+				if not patchDone and not slot.quests.active["patch_den_ceiling"] then
+					slot.quests.active["patch_den_ceiling"] = {
+						state = "Active",
+						progress = 0,
+					}
+				end
+			end
+
 			PlayerDataService.MarkDirty(player)
 			PlayerDataService.PushProfileState(player)
 			pushQuestSnapshot(player, slot)
 
-			local rewardSub = if chosenWeaponName
-				then string.format("+%dG  •  +%d EXP  •  %s", def.goldReward, def.expReward, chosenWeaponName)
+			local rewardSub = if grantedIronArm
+				then string.format("\"You can keep it.\"  •  Iron Arm Relic  •  +%dG", def.goldReward)
+				elseif chosenWeaponName then string.format("+%dG  •  +%d EXP  •  %s", def.goldReward, def.expReward, chosenWeaponName)
 				else string.format("+%dG  •  +%d EXP", def.goldReward, def.expReward)
 			QuestDialogueService.NotifyQuestBanner(player, "Completed", def.title, rewardSub)
 			ProgressionService.GrantReward(player, def.goldReward, def.expReward, "Quest: " .. def.title)
+			if grantedIronArm then
+				rewardNotify:FireClient(player, "WeaponDrop", {
+					weaponId = "IronArmRelic",
+					weaponName = "Iron Arm Relic",
+					rarity = "Boss Relic",
+				})
+			end
 
 			if chosenWeaponName then
 				-- Brief story beat hinting at the upcoming dark cave & boss quest

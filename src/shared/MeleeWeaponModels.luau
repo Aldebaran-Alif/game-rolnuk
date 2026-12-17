@@ -572,6 +572,33 @@ local function buildHandwraps(container: Instance, baseCFrame: CFrame?): BuiltMe
 	return { handle = handle, blade = blade, trail = trail }
 end
 
+local function buildIronArmRelic(container: Instance, baseCFrame: CFrame?): BuiltMeleeModel
+	-- Hidden compact fist anchor (the bolted prosthetic Right Arm 116825315775313 is welded directly to Right Arm in CombatService!)
+	local handle = makePart("Handle", Vector3.new(0.42, 0.42, 0.42), Color3.fromRGB(74, 78, 86), Enum.Material.Metal)
+	handle.Transparency = 1
+	handle.CastShadow = false
+	if baseCFrame then
+		handle.CFrame = baseCFrame
+	end
+	handle.Parent = container
+
+	local blade = makePart("SwordBlade", Vector3.new(0.55, 0.55, 0.55), Color3.fromRGB(74, 78, 86), Enum.Material.Metal)
+	blade.Transparency = 1
+	blade.CastShadow = false
+	blade.Parent = container
+	weldTo(handle, blade, CFrame.new(0, 0, -0.35))
+
+	local trail = attachTrail(
+		blade,
+		0.32,
+		-0.48,
+		Color3.fromRGB(255, 224, 152),
+		Color3.fromRGB(204, 138, 66),
+		0.14
+	)
+	return { handle = handle, blade = blade, trail = trail }
+end
+
 local function buildOldGreatsword(container: Instance, baseCFrame: CFrame?, scaleOpt: number?): BuiltMeleeModel
 	return buildFacetedSword(SWORD_SPECS.OldGreatsword, container, baseCFrame, scaleOpt)
 end
@@ -588,6 +615,8 @@ function MeleeWeaponModels.BuildInto(
 ): BuiltMeleeModel
 	if weaponId == "OldGreatsword" then
 		return buildOldGreatsword(container, baseCFrame, scaleOpt)
+	elseif weaponId == "IronArmRelic" then
+		return buildIronArmRelic(container, baseCFrame)
 	elseif weaponId == "WoodenDagger" then
 		return buildWoodenDagger(container, baseCFrame)
 	elseif weaponId == "CopperSword" then

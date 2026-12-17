@@ -326,9 +326,10 @@ local function attachNameplate(model: Model, head: BasePart, hum: Humanoid): Bil
 	bs.Thickness = 1.6
 	bs.Parent = barBg
 
+	local isFriendlyMinion = model:GetAttribute("IsPlayerMinion") == true
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.fromScale(1, 1)
-	fill.BackgroundColor3 = Color3.fromRGB(224, 52, 52)
+	fill.BackgroundColor3 = if isFriendlyMinion then Color3.fromRGB(78, 214, 128) else Color3.fromRGB(224, 52, 52)
 	fill.BorderSizePixel = 0
 	fill.Parent = barBg
 
@@ -1409,6 +1410,26 @@ function EnemyClient.Start()
 		folder.ChildAdded:Connect(trackEnemy)
 		for _, child in folder:GetChildren() do
 			task.spawn(trackEnemy, child)
+		end
+	end)
+
+	-- Track player-summoned Iron Arm minions (Ston / Turf / Frost / etc.) for smooth bare-fist R6 animations & friendly nameplate!
+	task.spawn(function()
+		local function bindMinions(folder: Instance)
+			folder.ChildAdded:Connect(trackEnemy)
+			for _, child in folder:GetChildren() do
+				task.spawn(trackEnemy, child)
+			end
+		end
+		local existing = workspace:FindFirstChild("PlayerMinions")
+		if existing then
+			bindMinions(existing)
+		else
+			workspace.ChildAdded:Connect(function(ch: Instance)
+				if ch.Name == "PlayerMinions" and ch:IsA("Folder") then
+					bindMinions(ch)
+				end
+			end)
 		end
 	end)
 
