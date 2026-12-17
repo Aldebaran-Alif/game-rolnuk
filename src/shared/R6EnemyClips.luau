@@ -636,6 +636,151 @@ local function createSlimeHitFlinch(): KeyframeSequence
 	end)
 end
 
+-- ==================== ULTRAKILL FILTH-STYLE ARMLESS MINION CLIPS ====================
+-- Hunched forward armless posture (Torso, Head, Left Leg, Right Leg; missing arms safely skipped by KeyframePlayer).
+local function createFilthIdle(): KeyframeSequence
+	local TOTAL = 60
+	return buildBaked("Filth_Idle", true, Enum.AnimationPriority.Idle, TOTAL, function(f: number): FramePose
+		local t = f / TOTAL
+		local breath = math.sin(t * TWO_PI)
+		local twitch = math.sin(t * TWO_PI * 2 + 0.6) * 2.5
+		return {
+			Torso = { -24 + breath * 2.5, twitch * 0.4, 0, 0, -0.22 + breath * 0.04, -0.10 },
+			Head = { 22 - breath * 2.0, -twitch * 1.4, twitch * 0.5 },
+			["Left Leg"] = { 12 - breath * 1.5, 4, -4 },
+			["Right Leg"] = { -14 + breath * 1.5, -4, 4 },
+		}
+	end)
+end
+
+local function createFilthRun(): KeyframeSequence
+	local TOTAL = 26
+	return buildBaked("Filth_Run", true, Enum.AnimationPriority.Movement, TOTAL, function(f: number): FramePose
+		local t = f / TOTAL
+		local s = math.sin(t * TWO_PI)
+		local bounce = math.abs(math.sin(t * TWO_PI))
+		return {
+			Torso = { -35 + bounce * 4.5, s * 6, 0, 0, -0.26 + bounce * 0.16, -0.18 },
+			Head = { 30 - bounce * 3.5, -s * 5, 0 },
+			["Right Leg"] = { s * 46, 0, 0 },
+			["Left Leg"] = { -s * 46, 0, 0 },
+		}
+	end)
+end
+
+local function createFilthPounceWindup(): KeyframeSequence
+	local TOTAL = 18
+	local xs = { 0, 6, 14, 18 }
+	local es: { EaseName } = { "quad_out", "sine_inout", "quad_in" }
+	local tPitch = { -26, -46, -50, -44 }
+	local tPy = { -0.22, -0.64, -0.74, -0.58 }
+	local tPz = { -0.10, 0.22, 0.34, 0.20 }
+	local hPitch = { 22, 34, 40, 36 }
+	local lLeg = { 12, 34, 42, 32 }
+	local rLeg = { -12, 26, 36, 26 }
+	return buildBaked("Filth_PounceWindup", false, Enum.AnimationPriority.Action2, TOTAL, function(f: number): FramePose
+		return {
+			Torso = {
+				evalEased(xs, tPitch, es, f),
+				0,
+				0,
+				0,
+				evalEased(xs, tPy, es, f),
+				evalEased(xs, tPz, es, f),
+			},
+			Head = { evalEased(xs, hPitch, es, f), 0, 0 },
+			["Left Leg"] = { evalEased(xs, lLeg, es, f), 0, -5 },
+			["Right Leg"] = { evalEased(xs, rLeg, es, f), 0, 5 },
+		}
+	end)
+end
+
+local function createFilthPounceLeap(): KeyframeSequence
+	local TOTAL = 22
+	local xs = { 0, 4, 12, 18, 22 }
+	local es: { EaseName } = { "cubic_out", "sine_inout", "quad_in", "quad_out" }
+	local tPitch = { -44, -64, -66, -54, -40 }
+	local tPy = { -0.40, 0.56, 0.62, 0.14, -0.26 }
+	local tPz = { 0.16, -0.34, -0.44, -0.28, -0.12 }
+	local hPitch = { 34, 52, 56, 40, 26 }
+	local lLeg = { 26, -44, -48, -24, 6 }
+	local rLeg = { 20, -34, -40, -16, -6 }
+	return buildBaked("Filth_PounceLeap", false, Enum.AnimationPriority.Action3, TOTAL, function(f: number): FramePose
+		return {
+			Torso = {
+				evalEased(xs, tPitch, es, f),
+				0,
+				0,
+				0,
+				evalEased(xs, tPy, es, f),
+				evalEased(xs, tPz, es, f),
+			},
+			Head = { evalEased(xs, hPitch, es, f), 0, 0 },
+			["Left Leg"] = { evalEased(xs, lLeg, es, f), 0, -4 },
+			["Right Leg"] = { evalEased(xs, rLeg, es, f), 0, 4 },
+		}
+	end)
+end
+
+local function createFilthPounceRecover(): KeyframeSequence
+	local TOTAL = 40
+	local xs = { 0, 7, 22, 32, 40 }
+	local es: { EaseName } = { "quad_out", "sine_inout", "quad_out", "sine_inout" }
+	local tPitch = { -46, -58, -52, -34, -24 }
+	local tPy = { -0.26, -0.62, -0.54, -0.32, -0.22 }
+	local tPz = { -0.18, -0.30, -0.18, -0.10, -0.10 }
+	local hPitch = { 28, 12, 16, 20, 22 }
+	local hYaw = { 0, -14, 14, -6, 0 }
+	local lLeg = { -16, 26, 22, 14, 12 }
+	local rLeg = { 12, -24, -18, -14, -14 }
+	return buildBaked("Filth_PounceRecover", false, Enum.AnimationPriority.Action2, TOTAL, function(f: number): FramePose
+		return {
+			Torso = {
+				evalEased(xs, tPitch, es, f),
+				0,
+				0,
+				0,
+				evalEased(xs, tPy, es, f),
+				evalEased(xs, tPz, es, f),
+			},
+			Head = { evalEased(xs, hPitch, es, f), evalEased(xs, hYaw, es, f), 0 },
+			["Left Leg"] = { evalEased(xs, lLeg, es, f), 0, -5 },
+			["Right Leg"] = { evalEased(xs, rLeg, es, f), 0, 5 },
+		}
+	end)
+end
+
+local function createFilthStagger(): KeyframeSequence
+	local TOTAL = 48
+	return buildBaked("Filth_Stagger", true, Enum.AnimationPriority.Action4, TOTAL, function(f: number): FramePose
+		local t = f / TOTAL
+		local sway = math.sin(t * TWO_PI)
+		return {
+			Torso = { 10 + math.sin(t * TWO_PI * 2) * 4, sway * 10, sway * 8, 0, -0.30, 0.14 },
+			Head = { -16, -sway * 16, -sway * 10 },
+			["Left Leg"] = { 16, 0, -8 },
+			["Right Leg"] = { -12, 0, 8 },
+		}
+	end)
+end
+
+local function createFilthHitFlinch(): KeyframeSequence
+	local TOTAL = 16
+	local xs = { 0, 3, 9, 16 }
+	local es: { EaseName } = { "quad_out", "cubic_out", "sine_inout" }
+	local tPitch = { -24, 16, -6, -24 }
+	local tPy = { -0.22, -0.34, -0.26, -0.22 }
+	local tPz = { -0.10, 0.28, 0.08, -0.10 }
+	return buildBaked("Filth_HitFlinch", false, Enum.AnimationPriority.Action3, TOTAL, function(f: number): FramePose
+		return {
+			Torso = { evalEased(xs, tPitch, es, f), 0, 0, 0, evalEased(xs, tPy, es, f), evalEased(xs, tPz, es, f) },
+			Head = { -evalEased(xs, tPitch, es, f) * 0.6, 0, 0 },
+			["Left Leg"] = { 12, 0, -4 },
+			["Right Leg"] = { -12, 0, 4 },
+		}
+	end)
+end
+
 export type EnemyClipName =
 	"Thief_Idle"
 	| "Thief_Run"
@@ -651,6 +796,13 @@ export type EnemyClipName =
 	| "Slime_SlimeJumpSlam"
 	| "Slime_Stagger"
 	| "Slime_HitFlinch"
+	| "Filth_Idle"
+	| "Filth_Run"
+	| "Filth_PounceWindup"
+	| "Filth_PounceLeap"
+	| "Filth_PounceRecover"
+	| "Filth_Stagger"
+	| "Filth_HitFlinch"
 
 local R6EnemyClips = {}
 local cache: { [EnemyClipName]: KeyframeSequence } = {}
@@ -698,6 +850,20 @@ function R6EnemyClips.Get(name: EnemyClipName): KeyframeSequence
 		ks = createSlimeJumpSlam()
 	elseif name == "Slime_Stagger" then
 		ks = createSlimeStagger()
+	elseif name == "Filth_Idle" then
+		ks = createFilthIdle()
+	elseif name == "Filth_Run" then
+		ks = createFilthRun()
+	elseif name == "Filth_PounceWindup" then
+		ks = createFilthPounceWindup()
+	elseif name == "Filth_PounceLeap" then
+		ks = createFilthPounceLeap()
+	elseif name == "Filth_PounceRecover" then
+		ks = createFilthPounceRecover()
+	elseif name == "Filth_Stagger" then
+		ks = createFilthStagger()
+	elseif name == "Filth_HitFlinch" then
+		ks = createFilthHitFlinch()
 	else
 		ks = createSlimeHitFlinch()
 	end
@@ -721,6 +887,13 @@ function R6EnemyClips.PreloadAll()
 	R6EnemyClips.Get("Slime_SlimeJumpSlam")
 	R6EnemyClips.Get("Slime_Stagger")
 	R6EnemyClips.Get("Slime_HitFlinch")
+	R6EnemyClips.Get("Filth_Idle")
+	R6EnemyClips.Get("Filth_Run")
+	R6EnemyClips.Get("Filth_PounceWindup")
+	R6EnemyClips.Get("Filth_PounceLeap")
+	R6EnemyClips.Get("Filth_PounceRecover")
+	R6EnemyClips.Get("Filth_Stagger")
+	R6EnemyClips.Get("Filth_HitFlinch")
 end
 
 return R6EnemyClips

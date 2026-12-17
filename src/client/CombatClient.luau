@@ -75,6 +75,7 @@ local heavyCooldownEnd = 0
 local branchNextM1At = 0
 local branchCastIndex = 0
 local branchHeavyCooldownEnd = 0
+local ironArmCooldownEnd = 0
 
 -- Shared action locks
 local attackLockEnd = 0
@@ -1151,6 +1152,7 @@ local function bindLocalCharacter(char: Model)
 	branchNextM1At = 0
 	branchCastIndex = 0
 	branchHeavyCooldownEnd = 0
+	ironArmCooldownEnd = 0
 	attackLockEnd = 0
 	localParryReadyAt = 0
 
@@ -1270,6 +1272,13 @@ local function bindLocalCharacter(char: Model)
 		local rem = srvEnd - workspace:GetServerTimeNow()
 		if rem > 0 then
 			comboCooldownEnd = math.max(comboCooldownEnd, os.clock() + rem)
+		end
+	end)
+	LocalPlayer:GetAttributeChangedSignal(CombatConfig.AttrIronArmCooldownUntil):Connect(function()
+		local srvEnd = (LocalPlayer:GetAttribute(CombatConfig.AttrIronArmCooldownUntil) :: number?) or 0
+		local rem = srvEnd - workspace:GetServerTimeNow()
+		if rem > 0 then
+			ironArmCooldownEnd = math.max(ironArmCooldownEnd, os.clock() + rem)
 		end
 	end)
 end
@@ -1413,6 +1422,42 @@ function CombatClient.Start()
 		if input.KeyCode == CombatConfig.BlockParryKey then
 			blockKeyHeld = true
 			startLocalBlock(char, hum, now)
+			return
+		end
+
+		-- Iron Arm Accessory [C]: ground-slam summon 2 floor-material Filth minions (works with ANY weapon or unarmed!)
+		if input.KeyCode == CombatConfig.IronArmKey then
+			if LocalPlayer:GetAttribute("HasIronArmAccessory") ~= true then
+				return
+			end
+			if isGuardBroken(char) or isHitstunned(char) or now < ironArmCooldownEnd or now < attackLockEnd - 0.10 then
+				return
+			end
+			local curMana = (LocalPlayer:GetAttribute("Mana") :: number?) or 0
+			if curMana < 22 then
+				if combatAction then
+					combatAction:FireServer("IronArmSummon")
+				end
+				return
+			end
+			stopLocalBlock(true)
+			attackLockEnd = now + 0.52
+			swingSlowEnd = math.max(swingSlowEnd, now + 0.52)
+			ironArmCooldownEnd = now + 6.5
+			local trs = getOrLoadTracks(char)
+			if trs then
+				if activeSwingTrack and activeSwingTrack ~= trs.Combo3 and activeSwingTrack.IsPlaying then
+					activeSwingTrack:Stop(0.06)
+				end
+				trs.Combo3.Looped = false
+				trs.Combo3:Stop(0)
+				trs.Combo3:Play(0.04, 1, 1.0)
+				activeSwingTrack = trs.Combo3
+			end
+			SfxController.Play("SwordSwing", root, { isLocal = true, pitchMult = 0.78 })
+			if combatAction then
+				combatAction:FireServer("IronArmSummon")
+			end
 			return
 		end
 

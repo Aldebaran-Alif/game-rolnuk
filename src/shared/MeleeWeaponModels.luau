@@ -615,8 +615,6 @@ function MeleeWeaponModels.BuildInto(
 ): BuiltMeleeModel
 	if weaponId == "OldGreatsword" then
 		return buildOldGreatsword(container, baseCFrame, scaleOpt)
-	elseif weaponId == "IronArmRelic" then
-		return buildIronArmRelic(container, baseCFrame)
 	elseif weaponId == "WoodenDagger" then
 		return buildWoodenDagger(container, baseCFrame)
 	elseif weaponId == "CopperSword" then

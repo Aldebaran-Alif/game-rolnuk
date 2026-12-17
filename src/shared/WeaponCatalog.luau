@@ -6,7 +6,6 @@
 export type WeaponId =
 	"OldSword"
 	| "OldGreatsword"
-	| "IronArmRelic"
 	| "OldPickaxe"
 	| "IronSword"
 	| "Handwraps"
@@ -52,7 +51,6 @@ WeaponCatalog.OrderedIds = {
 	"WoodenDagger",
 	"CopperSword",
 	"OldGreatsword",
-	"IronArmRelic",
 } :: { WeaponId }
 
 WeaponCatalog.Defs = {
@@ -100,29 +98,6 @@ WeaponCatalog.Defs = {
 		dropWeight = 0,
 		dropChance = 0,
 		thiefWalkSpeed = 12.5,
-		hitstunOnLight = false,
-	},
-	IronArmRelic = {
-		id = "IronArmRelic",
-		displayName = "Iron Arm Relic",
-		shortLabel = "Iron Arm",
-		kind = "Melee",
-		classLabel = "Relic Gauntlet",
-		scaling = "Strength",
-		element = "Earth",
-		elementColor = Color3.fromRGB(238, 186, 102),
-		rarity = "Boss Relic",
-		rarityTier = 3,
-		rarityColor = Color3.fromRGB(246, 198, 96),
-		lore = "\"You can keep it.\" — Captain Bram. Forged from the Bandit King's fallen prosthetic right arm.",
-		description = "Slam the ground ([R] or click) to summon a minion shaped by the floor material beneath you (22 Mana, max 2 active, 25s). Rock→Ston, Grass→Turf, Snow/Ice→Frost!",
-		damageMult = 1.15,
-		speedMult = 1.08,
-		reachMult = 0.86,
-		knockbackMult = 1.25,
-		dropWeight = 0,
-		dropChance = 0,
-		thiefWalkSpeed = 14.5,
 		hitstunOnLight = false,
 	},
 	WoodenDagger = {

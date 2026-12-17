@@ -22,6 +22,7 @@ local CombatService = require(script.Parent:WaitForChild("CombatService"))
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
+local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
 local WorldTravelService = require(script.Parent:WaitForChild("WorldTravelService"))
 local BanditMineBuilder = require(script.Parent:WaitForChild("World"):WaitForChild("BanditMineBuilder"))
 
@@ -1464,14 +1465,11 @@ function QuestDialogueService.Start()
 				end
 			end
 
-			-- Turning in "The Stolen Iron Relic": Captain Bram lets the player permanently keep the Iron Arm Relic!
+			-- Turning in "The Stolen Iron Relic": Captain Bram lets the player permanently keep the Iron Arm Accessory ([C] Summon 2 Filth)!
 			local grantedIronArm = false
 			if qid == "stolen_iron_relic" then
 				grantedIronArm = true
-				local granted = CombatService.GrantWeapon(player, "IronArmRelic")
-				if not granted and not table.find(slot.ownedWeapons, "IronArmRelic") then
-					table.insert(slot.ownedWeapons, "IronArmRelic")
-				end
+				StatEquipmentService.GrantAndAutoEquipAccessory(player, "iron_arm")
 				local patchDone = (slot.quests.completed["patch_den_ceiling"] or 0) > 0
 				if not patchDone and not slot.quests.active["patch_den_ceiling"] then
 					slot.quests.active["patch_den_ceiling"] = {
@@ -1486,15 +1484,15 @@ function QuestDialogueService.Start()
 			pushQuestSnapshot(player, slot)
 
 			local rewardSub = if grantedIronArm
-				then string.format("\"You can keep it.\"  •  Iron Arm Relic  •  +%dG", def.goldReward)
+				then string.format("\"You can keep it.\"  •  Iron Arm Accessory [C]  •  +%dG", def.goldReward)
 				elseif chosenWeaponName then string.format("+%dG  •  +%d EXP  •  %s", def.goldReward, def.expReward, chosenWeaponName)
 				else string.format("+%dG  •  +%d EXP", def.goldReward, def.expReward)
 			QuestDialogueService.NotifyQuestBanner(player, "Completed", def.title, rewardSub)
 			ProgressionService.GrantReward(player, def.goldReward, def.expReward, "Quest: " .. def.title)
 			if grantedIronArm then
 				rewardNotify:FireClient(player, "WeaponDrop", {
-					weaponId = "IronArmRelic",
-					weaponName = "Iron Arm Relic",
+					weaponId = "iron_arm",
+					weaponName = "Iron Arm (Accessory [C])",
 					rarity = "Boss Relic",
 				})
 			end

@@ -844,6 +844,10 @@ local function applyEnemyAnim(st: TrackedEnemy)
 		local dashDir = if typeof(dirAttr) == "Vector3" and dirAttr.Magnitude > 0.1 then dirAttr.Unit else st.root.CFrame.LookVector
 		PilgrammedVFX.PlayRollDash(m, st.root, dashDir, false)
 		SfxController.Play("DashWhoosh", st.root, { isLocal = false, pitchMult = 1.04 })
+	elseif animName == "Filth_PounceLeap" then
+		local pounceDir = st.root.CFrame.LookVector
+		PilgrammedVFX.PlayRollDash(m, st.root, pounceDir, false)
+		SfxController.Play("DashWhoosh", st.root, { isLocal = false, pitchMult = 1.24 })
 	end
 end
 
@@ -920,15 +924,28 @@ local function trackEnemy(model: Instance)
 				phaseOffset = math.random() * math.pi * 2,
 			}
 		end
-	elseif archetype == "Ston" then
-		-- Bare-handed stone R6 minion summoned by The Bandit King (<50% HP): clean unarmed locomotion + fist punches!
+	elseif archetype == "Ston" or archetype == "Filth" then
+		-- ULTRAKILL Filth-style armless hunched minion (both Boss Stons and Player floor-material summons!)
+		local filthIdle = KeyframePlayer.Load(model, R6EnemyClips.Get("Filth_Idle"))
+		local filthRun = KeyframePlayer.Load(model, R6EnemyClips.Get("Filth_Run"))
+		local filthWindup = KeyframePlayer.Load(model, R6EnemyClips.Get("Filth_PounceWindup"))
+		local filthLeap = KeyframePlayer.Load(model, R6EnemyClips.Get("Filth_PounceLeap"))
+		local filthRecover = KeyframePlayer.Load(model, R6EnemyClips.Get("Filth_PounceRecover"))
+		local filthStagger = KeyframePlayer.Load(model, R6EnemyClips.Get("Filth_Stagger"))
+		local filthFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Filth_HitFlinch"))
 		tracks = {
-			Ston_Idle = KeyframePlayer.Load(model, R6Clips.Get("Idle")),
-			Ston_Run = KeyframePlayer.Load(model, R6Clips.Get("Run")),
-			Ston_Punch1 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo1")),
-			Ston_Punch2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
-			Ston_Stagger = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Stagger")),
-			Ston_HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
+			Filth_Idle = filthIdle,
+			Filth_Run = filthRun,
+			Filth_PounceWindup = filthWindup,
+			Filth_PounceLeap = filthLeap,
+			Filth_PounceRecover = filthRecover,
+			Filth_Stagger = filthStagger,
+			Filth_HitFlinch = filthFlinch,
+			-- Safe legacy aliases
+			Ston_Idle = filthIdle,
+			Ston_Run = filthRun,
+			Ston_Stagger = filthStagger,
+			Ston_HitFlinch = filthFlinch,
 		}
 	else
 		tracks = {

@@ -4,7 +4,6 @@
 --   Mage weapon (Magic Branch): Mana-consuming bolts + heavy pushing explosion orb
 --   Unarmed & Armed Block/Parry (F) protects player & resets parry window on perfect parry (Small/Medium recoil/stagger; Big = Unstoppable).
 
-local InsertService = game:GetService("InsertService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -22,28 +21,6 @@ local DamageService = require(script.Parent:WaitForChild("DamageService"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local PlayerMinionService = require(script.Parent:WaitForChild("PlayerMinionService"))
 local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
-
-local IRON_ARM_ACCESSORY_ID = 116825315775313
-local cachedIronArmAcc: Accessory? = nil
-local ironArmLoading = false
-
-local function preloadIronArmRelicAsset()
-	if ironArmLoading then
-		return
-	end
-	ironArmLoading = true
-	task.spawn(function()
-		local ok, m = pcall(InsertService.LoadAsset, InsertService, IRON_ARM_ACCESSORY_ID)
-		if ok and m then
-			local acc = m:FindFirstChildOfClass("Accessory")
-			if acc then
-				acc.Parent = nil
-				cachedIronArmAcc = acc
-			end
-			m:Destroy()
-		end
-	end)
-end
 
 local combatAction = Net.GetOrCreateCombatActionEvent()
 local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
@@ -63,6 +40,7 @@ type PlayerCombatState = {
 	branchNextM1At: number,
 	branchCastIndex: number,
 	branchHeavyCooldownUntil: number,
+	ironArmCooldownUntil: number,
 	attackLockUntil: number,
 	lastAerialAt: number,
 	aerialUsedInAir: boolean,
@@ -109,6 +87,7 @@ local ALLOWED_ACTIONS: { [string]: boolean } = {
 	HeavySpin = true,
 	MagicM1 = true,
 	MagicHeavy = true,
+	IronArmSummon = true,
 	UsePotion = true,
 	BlockStart = true,
 	BlockEnd = true,
@@ -154,6 +133,7 @@ local function getState(player: Player): PlayerCombatState
 		branchNextM1At = 0,
 		branchCastIndex = 0,
 		branchHeavyCooldownUntil = 0,
+		ironArmCooldownUntil = 0,
 		attackLockUntil = 0,
 		lastAerialAt = -math.huge,
 		aerialUsedInAir = false,
@@ -267,28 +247,12 @@ local function buildMeleeTool(weaponId: string, slotIndex: number): Tool
 
 	-- Attach animated Handle Motor6D directly on Right Arm (method by fwjelaa)
 	local activeMotor: Motor6D? = nil
-	local activeIronArmMesh: BasePart? = nil
-	local hiddenRightArm: BasePart? = nil
-
-	local function destroyIronArmVisual()
-		if activeIronArmMesh then
-			if activeIronArmMesh.Parent then
-				activeIronArmMesh:Destroy()
-			end
-			activeIronArmMesh = nil
-		end
-		if hiddenRightArm and hiddenRightArm.Parent then
-			hiddenRightArm.Transparency = 0
-			hiddenRightArm = nil
-		end
-	end
 
 	local function destroyMotor()
 		if activeMotor then
 			activeMotor:Destroy()
 			activeMotor = nil
 		end
-		destroyIronArmVisual()
 	end
 
 	tool.Equipped:Connect(function()
@@ -317,41 +281,6 @@ local function buildMeleeTool(weaponId: string, slotIndex: number): Tool
 		m.C1 = CFrame.identity
 		m.Parent = rightArm
 		activeMotor = m
-
-		-- When Iron Arm Relic is equipped, mount the Bandit King's bolted Iron Right Arm (116825315775313) onto player's Right Arm!
-		if spec.id == "IronArmRelic" then
-			local armMesh: BasePart? = nil
-			if cachedIronArmAcc then
-				local cl = cachedIronArmAcc:Clone()
-				local h = cl:FindFirstChild("Handle")
-				if h and h:IsA("BasePart") then
-					for _, sc in h:GetDescendants() do
-						if sc:IsA("BaseScript") or sc:IsA("Weld") or sc:IsA("WeldConstraint") then
-							sc:Destroy()
-						end
-					end
-					h.Name = "IronArmRelicMesh"
-					h.Anchored = false
-					h.CanCollide = false
-					h.CanQuery = false
-					h.CanTouch = false
-					h.Massless = true
-					h.Parent = char
-					weldTo(rightArm, h, CFrame.Angles(0, math.pi, 0))
-					armMesh = h
-				end
-				cl:Destroy()
-			end
-			if not armMesh then
-				local fallbackArm = makeWeaponPart("IronArmRelicMesh", rightArm.Size * 1.04, Color3.fromRGB(68, 72, 80), Enum.Material.Metal)
-				fallbackArm.Parent = char
-				weldTo(rightArm, fallbackArm, CFrame.identity)
-				armMesh = fallbackArm
-			end
-			activeIronArmMesh = armMesh
-			hiddenRightArm = rightArm
-			rightArm.Transparency = 1
-		end
 	end)
 
 	tool.Unequipped:Connect(function()
@@ -1042,7 +971,6 @@ function CombatService.Start()
 		return
 	end
 	started = true
-	preloadIronArmRelicAsset()
 
 	DamageService.RegisterParryResetHandler(function(player: Player)
 		local state = playerStates[player]
@@ -1244,6 +1172,57 @@ function CombatService.Start()
 			return
 		end
 
+		-- ==================== IRON ARM ACCESSORY [C] GROUND-SLAM SUMMON (WORKS WITH ANY WEAPON OR UNARMED!) ====================
+		if action == "IronArmSummon" then
+			if payload ~= nil then
+				return
+			end
+			if not StatEquipmentService.HasAccessoryEquipped(player, "iron_arm") then
+				return
+			end
+			if isClimbing or isDiving or now < state.guardBrokenUntil or now < state.hitstunUntil then
+				return
+			end
+			if now < state.ironArmCooldownUntil - CombatConfig.ServerPacingTolerance then
+				return
+			end
+			if now < state.attackLockUntil - 0.12 then
+				return
+			end
+			if character:GetAttribute(CombatConfig.AttrBlocking) == true then
+				clearBlock(player, character, hum)
+			end
+			local cost = PlayerMinionService.ManaCost
+			if state.mana < cost then
+				combatFeedback:FireClient(player, "LowMana", character, nil, cost)
+				return
+			end
+			state.mana = math.max(0, state.mana - cost)
+			state.lastManaSpendAt = now
+			syncManaAttrs(player, state, true)
+
+			local serverNow = workspace:GetServerTimeNow()
+			state.comboStep = 0
+			state.ironArmCooldownUntil = now + PlayerMinionService.Cooldown
+			state.attackLockUntil = now + 0.52
+			applySwingSlow(player, character, hum, 0.52)
+			player:SetAttribute(CombatConfig.AttrIronArmCooldownUntil, serverNow + PlayerMinionService.Cooldown)
+
+			broadcastCombatClip(character, state, "Sword_Combo3")
+			state.attackToken += 1
+			local token = state.attackToken
+			task.delay(0.20, function()
+				if state.attackToken ~= token or not player.Parent or not character.Parent or hum.Health <= 0 then
+					return
+				end
+				local ok, variantName, count = PlayerMinionService.SummonPairForPlayer(player, character, root)
+				if ok and variantName then
+					rewardNotify:FireClient(player, "Quest", { text = string.format("Summoned %dx %s!", count, variantName) })
+				end
+			end)
+			return
+		end
+
 		local equippedId = getEquippedWeaponId(player)
 		if equippedId == "" then
 			return
@@ -1289,56 +1268,9 @@ function CombatService.Start()
 			return
 		end
 
-		-- ==================== IRON ARM RELIC GROUND-SLAM SUMMON ABILITY ====================
-		local function tryIronArmSummon(showLowManaPopup: boolean): boolean
-			if now < state.heavyCooldownUntil - CombatConfig.ServerPacingTolerance then
-				return false
-			end
-			if now < state.attackLockUntil - 0.12 then
-				return false
-			end
-			local cost = PlayerMinionService.ManaCost
-			if state.mana < cost then
-				if showLowManaPopup then
-					combatFeedback:FireClient(player, "LowMana", character, nil, cost)
-				end
-				return false
-			end
-			state.mana = math.max(0, state.mana - cost)
-			state.lastManaSpendAt = now
-			syncManaAttrs(player, state, true)
-
-			state.comboStep = 0
-			state.heavyCooldownUntil = now + PlayerMinionService.Cooldown
-			state.attackLockUntil = now + 0.56
-			applySwingSlow(player, character, hum, 0.56)
-			player:SetAttribute(CombatConfig.AttrHeavyCooldownUntil, serverNow + PlayerMinionService.Cooldown)
-
-			broadcastCombatClip(character, state, "Sword_Combo3")
-			state.attackToken += 1
-			local token = state.attackToken
-			task.delay(0.22, function()
-				if state.attackToken ~= token or not player.Parent or not character.Parent or hum.Health <= 0 then
-					return
-				end
-				local ok, variantName = PlayerMinionService.SummonForPlayer(player, character, root)
-				if ok and variantName then
-					rewardNotify:FireClient(player, "Quest", { text = string.format("Summoned %s!", variantName) })
-				end
-			end)
-			return true
-		end
-
-		-- ==================== MELEE WEAPON ACTIONS (OldSword, IronSword, CopperSword, OldGreatsword, IronArmRelic) ====================
+		-- ==================== MELEE WEAPON ACTIONS (OldSword, IronSword, CopperSword, OldGreatsword) ====================
 		if action == "M1" then
 			if not weaponSpec or weaponSpec.kind ~= "Melee" then
-				return
-			end
-			-- Iron Arm Relic: clicking triggers Ground-Slam Minion Summon when ready & below cap, otherwise throws heavy Iron Fist punches!
-			if equippedId == "IronArmRelic"
-				and PlayerMinionService.GetActiveCount(player) < PlayerMinionService.MaxPerPlayer
-				and tryIronArmSummon(false)
-			then
 				return
 			end
 			if now < state.nextSwingAt - CombatConfig.ServerPacingTolerance then
@@ -1456,11 +1388,6 @@ function CombatService.Start()
 			end)
 		elseif action == "HeavySpin" then
 			if not weaponSpec or weaponSpec.kind ~= "Melee" then
-				return
-			end
-			-- Iron Arm Relic [R]: ALWAYS triggers floor-material Ground-Slam Minion Summon (with Mana + Cooldown check)!
-			if equippedId == "IronArmRelic" then
-				tryIronArmSummon(true)
 				return
 			end
 			local heavyDef = CombatConfig.HeavySpin

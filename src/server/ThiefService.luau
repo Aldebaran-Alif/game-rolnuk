@@ -80,6 +80,7 @@ type ThiefAgent = {
 	state: EnemyState,
 	stateEnteredAt: number,
 	target: Player?,
+	minionTarget: Model?,
 	hasToken: boolean,
 	attackById: { [string]: EnemyConfig.AttackDef },
 	attackQueue: { EnemyConfig.AttackId },
@@ -94,6 +95,7 @@ type ThiefAgent = {
 	rollLaunched: boolean,
 	rollStopped: boolean,
 	rollHitPlayers: { [Player]: boolean },
+	rollHitModels: { [Model]: boolean },
 	hitIndex: number,
 	recoverUntil: number,
 	backstepCooldownUntil: number,
@@ -1392,6 +1394,42 @@ local function faceFlat(root: BasePart, dir: Vector3)
 	end
 end
 
+local function collectAlivePlayerMinions(): { Model }
+	local out: { Model } = {}
+	local folder = workspace:FindFirstChild("PlayerMinions")
+	if not folder then
+		return out
+	end
+	for _, ch in folder:GetChildren() do
+		if ch:IsA("Model") then
+			local hum = ch:FindFirstChildOfClass("Humanoid")
+			local hrp = ch:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and hrp and hrp:IsA("BasePart") then
+				table.insert(out, ch)
+			end
+		end
+	end
+	return out
+end
+
+local function findNearestPlayerMinion(agent: ThiefAgent): (Model?, number)
+	local bestMinion: Model? = nil
+	local bestDist = math.huge
+	local refPos = if agent.def.archetype == "LivingRock" and agent.state == "Burrowed" then agent.homePos else agent.root.Position
+	for _, m in collectAlivePlayerMinions() do
+		local hrp = m:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") and not WorldZones.IsSafePosition(hrp.Position) then
+			local d = (hrp.Position - refPos).Magnitude
+			local fromHome = (hrp.Position - agent.homePos).Magnitude
+			if d <= agent.def.aggroRange and fromHome <= agent.def.leashRange and d < bestDist then
+				bestDist = d
+				bestMinion = m
+			end
+		end
+	end
+	return bestMinion, bestDist
+end
+
 local function buildEnvRaycastParams(): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -1400,6 +1438,10 @@ local function buildEnvRaycastParams(): RaycastParams
 	local enemiesFolder = workspace:FindFirstChild(EnemyConfig.FolderName)
 	if enemiesFolder then
 		table.insert(exclude, enemiesFolder)
+	end
+	local minionsFolder = workspace:FindFirstChild("PlayerMinions")
+	if minionsFolder then
+		table.insert(exclude, minionsFolder)
 	end
 	for _, p in Players:GetPlayers() do
 		if p.Character then
@@ -1549,6 +1591,7 @@ local function startAttackStep(agent: ThiefAgent, stepId: EnemyConfig.AttackId, 
 	agent.rollLaunched = false
 	agent.rollStopped = false
 	table.clear(agent.rollHitPlayers)
+	table.clear(agent.rollHitModels)
 	agent.hitIndex = 0
 	if atk.heavy then
 		agent.heavyCooldownUntil = now + atk.duration + agent.def.heavyCooldown
@@ -2054,6 +2097,7 @@ local function spawnEnemy(
 		state = initState,
 		stateEnteredAt = os.clock(),
 		target = nil,
+		minionTarget = nil,
 		hasToken = false,
 		attackById = byId,
 		attackQueue = {},
@@ -2068,6 +2112,7 @@ local function spawnEnemy(
 		rollLaunched = false,
 		rollStopped = false,
 		rollHitPlayers = {},
+		rollHitModels = {},
 		hitIndex = 0,
 		recoverUntil = 0,
 		backstepCooldownUntil = os.clock() + rng:NextNumber(1.4, 2.8),
@@ -2098,6 +2143,7 @@ local function spawnEnemy(
 	hum.Died:Connect(function()
 		releaseToken(agent)
 		agent.target = nil
+		agent.minionTarget = nil
 		agent.activeAttack = nil
 		table.clear(agent.attackQueue)
 		setEnemyState(agent, "Dead")
@@ -2166,19 +2212,30 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 	local root = agent.root
 	local hum = agent.humanoid
 
-	-- Validate current target
-	local targetRoot: BasePart? = nil
+	-- Validate current target (supports both Players AND player-summoned Filth minions as real decoys/tanks!)
+	local playerRoot: BasePart? = nil
 	if agent.target then
 		local tChar = agent.target.Character
 		local tHum = if tChar then tChar:FindFirstChildOfClass("Humanoid") else nil
 		local tHrp = if tChar then tChar:FindFirstChild("HumanoidRootPart") else nil
 		if tHum and tHum.Health > 0 and tHrp and tHrp:IsA("BasePart") and agent.target.Parent then
-			targetRoot = tHrp
+			playerRoot = tHrp
 		else
 			releaseToken(agent)
 			agent.target = nil
 		end
 	end
+	local minionRoot: BasePart? = nil
+	if agent.minionTarget then
+		local mHum = if agent.minionTarget.Parent then agent.minionTarget:FindFirstChildOfClass("Humanoid") else nil
+		local mHrp = if agent.minionTarget.Parent then agent.minionTarget:FindFirstChild("HumanoidRootPart") else nil
+		if mHum and mHum.Health > 0 and mHrp and mHrp:IsA("BasePart") then
+			minionRoot = mHrp
+		else
+			agent.minionTarget = nil
+		end
+	end
+	local targetRoot: BasePart? = minionRoot or playerRoot
 
 	-- Passive Poise regeneration when enemy has not taken Poise damage for poiseDecayDelay seconds
 	if agent.state ~= "Staggered" and agent.poise < agent.poiseMax and (now - agent.lastPoiseDamageAt) >= agent.def.poiseDecayDelay then
@@ -2212,7 +2269,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 			agent.nextMoveCmdAt = 0
 			agent.lastChasePos = root.Position
 			agent.chaseStallTime = 0
-			if agent.target and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
+			if (agent.target or agent.minionTarget) and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
 				setEnemyState(agent, "Chase")
 				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 			else
@@ -2230,7 +2287,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 			agent.nextMoveCmdAt = 0
 			agent.lastChasePos = root.Position
 			agent.chaseStallTime = 0
-			if agent.target and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
+			if (agent.target or agent.minionTarget) and targetRoot and not WorldZones.IsSafePosition(targetRoot.Position) then
 				setEnemyState(agent, "Chase")
 				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 			else
@@ -2348,7 +2405,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 					hum.WalkSpeed = agent.def.walkSpeed
 					hum.AutoRotate = true
 					combatFeedback:FireAllClients("RockAmbushSlam", agent.model, agent.homePos, 1)
-					-- Fair dodgeable/parryable ceiling crash AoE if player stayed directly beneath!
+					-- Fair dodgeable/parryable ceiling crash AoE if player OR player minion stayed directly beneath!
 					for _, p in Players:GetPlayers() do
 						local char = p.Character
 						local pHum = if char then char:FindFirstChildOfClass("Humanoid") else nil
@@ -2359,6 +2416,17 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 							if math.abs(off.Y) <= 6.5 and flatD <= 9.2 then
 								local kb = if flatD > 1e-4 then Vector3.new(off.X, 0, off.Z).Unit else Vector3.new(0, 0, 1)
 								DamageService.ApplyDamage(char, 18, agent.model, kb, 20, true)
+							end
+						end
+					end
+					for _, pm in collectAlivePlayerMinions() do
+						local mHrp = pm:FindFirstChild("HumanoidRootPart")
+						if mHrp and mHrp:IsA("BasePart") then
+							local off = mHrp.Position - agent.homePos
+							local flatD = Vector3.new(off.X, 0, off.Z).Magnitude
+							if math.abs(off.Y) <= 6.5 and flatD <= 9.2 then
+								local kb = if flatD > 1e-4 then Vector3.new(off.X, 0, off.Z).Unit else Vector3.new(0, 0, 1)
+								DamageService.ApplyDamage(pm, 18, agent.model, kb, 20, true)
 							end
 						end
 					end
@@ -2423,6 +2491,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 					agent.rollLaunched = true
 					agent.model:SetAttribute("EnemyTelegraph", "")
 					table.clear(agent.rollHitPlayers)
+					table.clear(agent.rollHitModels)
 					local rollDur = math.max(0.2, rollEnd - atk.windup)
 					combatFeedback:FireAllClients("MossRollStart", agent.model, nil, math.floor(rollDur * 10 + 0.5))
 				end
@@ -2476,6 +2545,20 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 										root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
 										return
 									end
+								end
+							end
+						end
+						for _, pm in collectAlivePlayerMinions() do
+							if agent.rollHitModels[pm] then
+								continue
+							end
+							local mHrp = pm:FindFirstChild("HumanoidRootPart")
+							if mHrp and mHrp:IsA("BasePart") then
+								local offset = mHrp.Position - root.Position
+								local flatDist = Vector3.new(offset.X, 0, offset.Z).Magnitude
+								if math.abs(offset.Y) <= atk.heightTol and flatDist <= atk.reach + 1.4 then
+									agent.rollHitModels[pm] = true
+									DamageService.ApplyDamage(pm, atk.damage, agent.model, agent.attackDir, atk.knockback, atk.heavy)
 								end
 							end
 						end
@@ -2554,6 +2637,23 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 						end
 					end
 				end
+				if agent.state == "Attack" then
+					for _, pm in collectAlivePlayerMinions() do
+						local mHrp = pm:FindFirstChild("HumanoidRootPart")
+						if mHrp and mHrp:IsA("BasePart") then
+							if isTargetInCone(originCF, mHrp.Position, atk.reach, atk.halfAngleDeg, atk.heightTol, 1.6) then
+								local kbDir = agent.attackDir
+								if atk.halfAngleDeg >= 180 then
+									local radial = Vector3.new(mHrp.Position.X - root.Position.X, 0, mHrp.Position.Z - root.Position.Z)
+									if radial.Magnitude > 1e-4 then
+										kbDir = radial.Unit
+									end
+								end
+								DamageService.ApplyDamage(pm, tickDmg, agent.model, kbDir, tickKb, tickHeavy)
+							end
+						end
+					end
+				end
 				if agent.state ~= "Attack" then
 					return
 				end
@@ -2610,7 +2710,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 
 	if agent.state == "Recover" then
 		if now >= agent.recoverUntil then
-			if agent.target then
+			if agent.target or agent.minionTarget then
 				setEnemyState(agent, "Chase")
 				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 			else
@@ -2626,7 +2726,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 			faceFlat(root, targetRoot.Position - root.Position)
 		end
 		if now - agent.stateEnteredAt >= 0.24 then
-			if agent.target then
+			if agent.target or agent.minionTarget then
 				setEnemyState(agent, "Chase")
 				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
 			else
@@ -2737,10 +2837,15 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 			)
 			hum:MoveTo(retGoal)
 		end
-		-- Re-aggro if a player steps close while returning (Neutral mobs stay peaceful once disengaged!)
+		-- Re-aggro if a player OR player minion steps close while returning (Neutral mobs stay peaceful once disengaged!)
 		if not agent.def.isNeutral then
 			local nearP, nearD = findNearestTarget(agent)
-			if nearP and nearD <= agent.def.aggroRange * 0.75 then
+			local nearM, nearMD = findNearestPlayerMinion(agent)
+			if nearM and nearMD <= agent.def.aggroRange * 0.75 and nearMD <= nearD then
+				agent.minionTarget = nearM
+				setEnemyState(agent, "Chase")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
+			elseif nearP and nearD <= agent.def.aggroRange * 0.75 then
 				agent.target = nearP
 				setEnemyState(agent, "Chase")
 				setEnemyAnim(agent.model, agent.animPrefix .. "Run", 1, true)
@@ -2756,8 +2861,14 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 			return
 		end
 		if not agent.def.isNeutral then
-			local nearP = findNearestTarget(agent)
-			if nearP then
+			local nearP, nearPD = findNearestTarget(agent)
+			local nearM, nearMD = findNearestPlayerMinion(agent)
+			if nearM and nearMD <= nearPD then
+				agent.minionTarget = nearM
+				setEnemyState(agent, "Alert")
+				setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1.15, true)
+				return
+			elseif nearP then
 				agent.target = nearP
 				setEnemyState(agent, "Alert")
 				setEnemyAnim(agent.model, agent.animPrefix .. "Idle", 1.15, true)
@@ -2812,6 +2923,21 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 
 	-- Chase state
 	if agent.state == "Chase" then
+		-- Allow nearby player-summoned Filth minions to draw decoy/tank aggro when closer than the player!
+		if not agent.minionTarget then
+			local nearM, nearMD = findNearestPlayerMinion(agent)
+			if nearM then
+				local pDist = if playerRoot then (playerRoot.Position - root.Position).Magnitude else math.huge
+				if nearMD <= 24.0 and nearMD + 2.5 < pDist then
+					agent.minionTarget = nearM
+					local mHrp = nearM:FindFirstChild("HumanoidRootPart")
+					if mHrp and mHrp:IsA("BasePart") then
+						targetRoot = mHrp
+					end
+				end
+			end
+		end
+
 		local distFromHome = (root.Position - agent.homePos).Magnitude
 		local targetFromHome = if targetRoot then (targetRoot.Position - agent.homePos).Magnitude else math.huge
 		local prairieOut = (not agent.def.isCaveEnemy) and root.Position.X < 56
@@ -2824,6 +2950,7 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 		then
 			releaseToken(agent)
 			agent.target = nil
+			agent.minionTarget = nil
 			setEnemyState(agent, "Return")
 			setEnemyAnim(agent.model, agent.animPrefix .. "Run", 0.9, true)
 			return
@@ -2833,7 +2960,8 @@ local function stepAgent(agent: ThiefAgent, now: number, dt: number)
 		local flatDist = Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude
 
 		local chosenPat = pickPattern(agent, flatDist, now)
-		if chosenPat and agent.target and tryAcquireToken(agent, agent.target) then
+		local canAttackTarget = (agent.minionTarget ~= nil) or (agent.target ~= nil and tryAcquireToken(agent, agent.target))
+		if chosenPat and canAttackTarget then
 			agent.lastPatternId = chosenPat.id
 			agent.comboStep = 1
 			agent.model:SetAttribute("EnemyComboStep", 1)

@@ -101,6 +101,7 @@ local CombatConfig = {
 	-- Controls (Pilgrammed standard)
 	HeavyKey = Enum.KeyCode.R,
 	BlockParryKey = Enum.KeyCode.F,
+	IronArmKey = Enum.KeyCode.C,
 
 	-- M1 1-2-3 Combo pacing & brief cooldown after 3rd hit (works for both tap and hold LMB)
 	ComboWindow = 1.05,
@@ -248,6 +249,7 @@ local CombatConfig = {
 	AttrComboCooldownUntil = "ComboCooldownUntil",
 	AttrHeavyCooldownUntil = "HeavyCooldownUntil",
 	AttrBranchHeavyCooldownUntil = "BranchHeavyCooldownUntil",
+	AttrIronArmCooldownUntil = "IronArmCooldownUntil",
 	AttrCombatClip = "CombatActionClip",
 	AttrCombatSeq = "CombatActionSeq",
 }

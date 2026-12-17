@@ -26,6 +26,7 @@ local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 local CombatService = require(script.Parent:WaitForChild("CombatService"))
 local DamageService = require(script.Parent:WaitForChild("DamageService"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+local PlayerMinionService = require(script.Parent:WaitForChild("PlayerMinionService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 local QuestDialogueService = require(script.Parent:WaitForChild("QuestDialogueService"))
 local SoulService = require(script.Parent:WaitForChild("SoulService"))
@@ -763,17 +764,17 @@ local enragedSummoned = false
 local summonSpawnedMinions = false
 local summonStartedAt = 0
 
--- Summoned "Ston" R6 bare-fist stone minions (<50% HP, 3 minions once per fight, dies in 2-3 hits!)
+-- Summoned "Ston" ULTRAKILL Filth-style armless stone minions (<50% HP, 3 minions once per fight, dies in 2-3 hits!)
 type StonMinion = {
 	model: Model,
 	hum: Humanoid,
 	root: BasePart,
-	state: "Chase" | "Attack" | "Staggered" | "Dead",
+	state: "Chase" | "PounceWindup" | "PounceLeap" | "PounceRecover" | "Staggered" | "Dead",
+	stateStartedAt: number,
+	stateDuration: number,
 	stateUntil: number,
-	atkStartedAt: number,
-	atkHitDone: boolean,
+	pounceHitDone: boolean,
 	atkDir: Vector3,
-	punchToggle: boolean,
 	deadAt: number,
 }
 local stonMinions: { StonMinion } = {}
@@ -982,7 +983,7 @@ local function clearDroppedIronArm()
 	table.clear(droppedArmPickedBy)
 end
 
--- Build plain faceless stone R6 brawler minion "Ston" (Rock/Slate skin, zero clothes/face/accessories, thin HP = 2-3 hits!)
+-- Build armless ULTRAKILL Filth-style stone R6 minion "Ston" (Rock/Slate skin, Face ID 630598, ZERO arms, thin HP = 2-3 hits!)
 local function buildStonMinionModel(spawnPos: Vector3, faceDir: Vector3): (Model, Humanoid, BasePart)
 	local s = 0.92
 	local rockCol = Color3.fromRGB(108, 104, 100)
@@ -1002,23 +1003,11 @@ local function buildStonMinionModel(spawnPos: Vector3, faceDir: Vector3): (Model
 	torso.CFrame = spawnCF
 	torso.Parent = model
 
-	-- Faceless plain stone Head (ZERO face decal, ZERO hair, ZERO accessories!)
-	local head = makePart("Head", Vector3.new(2, 1, 1) * s, rockCol, Enum.Material.Rock, false)
-	head.CFrame = spawnCF * CFrame.new(0, 1.5 * s, 0)
+	-- Stone Head using Bundle 630598 (Classic Zombie Drakobloxxer) tinted to match cave rock!
+	local head = PlayerMinionService.CreateFilthHead(s, rockCol, Enum.Material.Rock, spawnCF * CFrame.new(0, 1.5 * s, 0))
 	head.Parent = model
-	local headMesh = Instance.new("SpecialMesh")
-	headMesh.MeshType = Enum.MeshType.Head
-	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
-	headMesh.Parent = head
 
-	local leftArm = makePart("Left Arm", Vector3.new(1, 2, 1) * s, slateCol, Enum.Material.Slate, false)
-	leftArm.CFrame = spawnCF * CFrame.new(-1.5 * s, 0, 0)
-	leftArm.Parent = model
-
-	local rightArm = makePart("Right Arm", Vector3.new(1, 2, 1) * s, slateCol, Enum.Material.Slate, false)
-	rightArm.CFrame = spawnCF * CFrame.new(1.5 * s, 0, 0)
-	rightArm.Parent = model
-
+	-- COMPLETELY ARMLESS (no Left Arm, no Right Arm, no Shoulders!)
 	local leftLeg = makePart("Left Leg", Vector3.new(1, 2, 1) * s, slateCol, Enum.Material.Slate, false)
 	leftLeg.CFrame = spawnCF * CFrame.new(-0.5 * s, -2.0 * s, 0)
 	leftLeg.Parent = model
@@ -1032,8 +1021,6 @@ local function buildStonMinionModel(spawnPos: Vector3, faceDir: Vector3): (Model
 	local R6_L = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
 	makeMotor("RootJoint", hrp, torso, R6_ROOT, R6_ROOT)
 	makeMotor("Neck", torso, head, CFrame.new(0, 1 * s, 0) * R6_ROOT, CFrame.new(0, -0.5 * s, 0) * R6_ROOT)
-	makeMotor("Left Shoulder", torso, leftArm, CFrame.new(-1 * s, 0.5 * s, 0) * R6_L, CFrame.new(0.5 * s, 0.5 * s, 0) * R6_L)
-	makeMotor("Right Shoulder", torso, rightArm, CFrame.new(1 * s, 0.5 * s, 0) * R6_R, CFrame.new(-0.5 * s, 0.5 * s, 0) * R6_R)
 	makeMotor("Left Hip", torso, leftLeg, CFrame.new(-1 * s, -1 * s, 0) * R6_L, CFrame.new(-0.5 * s, 1 * s, 0) * R6_L)
 	makeMotor("Right Hip", torso, rightLeg, CFrame.new(1 * s, -1 * s, 0) * R6_R, CFrame.new(0.5 * s, 1 * s, 0) * R6_R)
 
@@ -1041,7 +1028,7 @@ local function buildStonMinionModel(spawnPos: Vector3, faceDir: Vector3): (Model
 	hum.RigType = Enum.HumanoidRigType.R6
 	hum.MaxHealth = 45 -- Thin fair minion HP: dies cleanly in 2-3 hits!
 	hum.Health = 45
-	hum.WalkSpeed = 14.5
+	hum.WalkSpeed = 17.5 -- Fast hunched Filth chase speed!
 	hum.JumpPower = 0
 	hum.AutoRotate = false
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -1053,7 +1040,7 @@ local function buildStonMinionModel(spawnPos: Vector3, faceDir: Vector3): (Model
 	model:SetAttribute("EnemySizeClass", "Small")
 	model:SetAttribute("EnemyDefense", 0)
 	model:SetAttribute("EnemyState", "Chase")
-	model:SetAttribute("EnemyAnim", "Ston_Idle")
+	model:SetAttribute("EnemyAnim", "Filth_Idle")
 	model:SetAttribute("EnemyAnimSpeed", 1.0)
 	model:SetAttribute("EnemyAnimLoop", true)
 	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
@@ -1069,11 +1056,34 @@ local function setStonAnim(st: StonMinion, animName: string, speed: number, loop
 	end
 end
 
+local function collectAlivePlayerMinionsInArena(): { Model }
+	local out: { Model } = {}
+	local folder = workspace:FindFirstChild(PlayerMinionService.FolderName)
+	if not folder then
+		return out
+	end
+	local arena = getArena()
+	for _, ch in folder:GetChildren() do
+		if ch:IsA("Model") then
+			local hum = ch:FindFirstChildOfClass("Humanoid")
+			local hrp = ch:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and hrp and hrp:IsA("BasePart") then
+				local flatD = Vector3.new(hrp.Position.X - arena.center.X, 0, hrp.Position.Z - arena.center.Z).Magnitude
+				if flatD <= arena.radius + 3.0 and math.abs(hrp.Position.Y - arena.center.Y) <= 22.0 then
+					table.insert(out, ch)
+				end
+			end
+		end
+	end
+	return out
+end
+
 local function spawnThreeStonMinions(originPos: Vector3)
 	clearAllStonMinions()
 	local arena = getArena()
 	local folder = getOrCreateEnemiesFolder()
 	local eruptPositions: { Vector3 } = {}
+	local now = os.clock()
 
 	for i = 1, 3 do
 		local ang = ((i - 1) / 3) * math.pi * 2 + 0.55
@@ -1099,11 +1109,11 @@ local function spawnThreeStonMinions(originPos: Vector3)
 			hum = hum,
 			root = hrp,
 			state = "Chase",
-			stateUntil = 0,
-			atkStartedAt = 0,
-			atkHitDone = false,
+			stateStartedAt = now,
+			stateDuration = 0,
+			stateUntil = now + 0.35 + (i - 1) * 0.2,
+			pounceHitDone = false,
 			atkDir = fDir,
-			punchToggle = (i % 2 == 0),
 			deadAt = 0,
 		})
 	end
@@ -1111,7 +1121,16 @@ local function spawnThreeStonMinions(originPos: Vector3)
 	bossEvent:FireAllClients("StonErupt", { positions = eruptPositions })
 end
 
-local function stepStonMinions(now: number, alivePlayers: { Player })
+local STON_POUNCE_RANGE = 13.0
+local STON_POUNCE_WINDUP = 0.28
+local STON_POUNCE_LEAP = 0.30
+local STON_POUNCE_SPEED = 45.0
+local STON_POUNCE_MISS_RECOVER = 0.70
+local STON_POUNCE_HIT_SETTLE = 0.40
+
+local function stepStonMinions(now: number, dt: number, alivePlayers: { Player }, arenaMinions: { Model })
+	local arena = getArena()
+	local stepDt = math.min(dt, 0.05)
 	local i = 1
 	while i <= #stonMinions do
 		local st = stonMinions[i]
@@ -1136,16 +1155,17 @@ local function stepStonMinions(now: number, alivePlayers: { Player })
 
 		if st.state == "Staggered" then
 			st.hum:MoveTo(st.root.Position)
+			st.root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, st.root.AssemblyLinearVelocity.Y), 0)
 			if now >= st.stateUntil then
 				st.state = "Chase"
 				st.model:SetAttribute("EnemyState", "Chase")
-				setStonAnim(st, "Ston_Idle", 1.0, true)
+				setStonAnim(st, "Filth_Idle", 1.0, true)
 			end
 			i += 1
 			continue
 		end
 
-		-- Find nearest alive player in arena
+		-- Find nearest alive player OR player-summoned minion inside arena
 		local bestRoot: BasePart? = nil
 		local bestDist = math.huge
 		for _, p in alivePlayers do
@@ -1159,55 +1179,146 @@ local function stepStonMinions(now: number, alivePlayers: { Player })
 				end
 			end
 		end
+		for _, pm in arenaMinions do
+			local hrp = pm:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") then
+				local d = (hrp.Position - st.root.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestRoot = hrp
+				end
+			end
+		end
 
-		if st.state == "Attack" then
-			local elapsed = now - st.atkStartedAt
+		-- 1. Pounce Windup (brief feral crouch telegraph before leaping forward!)
+		if st.state == "PounceWindup" then
+			local elapsed = now - st.stateStartedAt
+			st.hum:MoveTo(st.root.Position)
+			if elapsed < STON_POUNCE_WINDUP * 0.62 and bestRoot then
+				local flat = Vector3.new(bestRoot.Position.X - st.root.Position.X, 0, bestRoot.Position.Z - st.root.Position.Z)
+				if flat.Magnitude > 1e-4 then
+					st.atkDir = flat.Unit
+				end
+			end
 			faceFlat(st.root, st.atkDir)
-			if not st.atkHitDone and elapsed >= 0.44 then
-				st.atkHitDone = true
-				local originCF = CFrame.lookAt(st.root.Position, st.root.Position + st.atkDir)
+			st.root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, st.root.AssemblyLinearVelocity.Y), 0)
+			if elapsed >= STON_POUNCE_WINDUP then
+				st.state = "PounceLeap"
+				st.stateStartedAt = now
+				st.stateDuration = STON_POUNCE_LEAP
+				st.pounceHitDone = false
+				st.model:SetAttribute("EnemyState", "Attack")
+				setStonAnim(st, "Filth_PounceLeap", 1.12, false)
+			end
+			i += 1
+			continue
+		end
+
+		-- 2. Pounce Leap (fast diving bite lunge; parryable by players, grounded miss recovery!)
+		if st.state == "PounceLeap" then
+			local elapsed = now - st.stateStartedAt
+			local u = math.clamp(elapsed / STON_POUNCE_LEAP, 0, 1)
+			local stepDist = STON_POUNCE_SPEED * (1.10 - 0.35 * u) * stepDt
+			faceFlat(st.root, st.atkDir)
+
+			local cand = st.root.Position + st.atkDir * stepDist
+			local rel = Vector3.new(cand.X - arena.center.X, 0, cand.Z - arena.center.Z)
+			if rel.Magnitude <= arena.radius - 4.2 then
+				local nextPos = Vector3.new(cand.X, arena.center.Y + 2.9, cand.Z)
+				st.root.CFrame = CFrame.lookAt(nextPos, nextPos + st.atkDir)
+			end
+			st.root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, st.root.AssemblyLinearVelocity.Y), 0)
+			st.root.AssemblyAngularVelocity = Vector3.zero
+
+			if not st.pounceHitDone then
+				local biteCenter = st.root.Position + st.atkDir * 1.4
+				-- Check players
 				for _, p in alivePlayers do
 					local char = p.Character
 					local pHrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 					if char and pHrp and pHrp:IsA("BasePart") then
-						if isTargetInCone(originCF, pHrp.Position, 6.4, 82, 6.0) then
-							DamageService.ApplyDamage(char, 9, st.model, st.atkDir, 12, false)
-							if st.state ~= "Attack" then
+						local off = pHrp.Position - biteCenter
+						if math.abs(off.Y) <= 5.2 and Vector3.new(off.X, 0, off.Z).Magnitude <= 4.4 then
+							st.pounceHitDone = true
+							DamageService.ApplyDamage(char, 10, st.model, st.atkDir, 14, false)
+							if st.state == "PounceLeap" then
+								st.state = "PounceRecover"
+								st.stateStartedAt = now
+								st.stateDuration = STON_POUNCE_HIT_SETTLE
+								st.stateUntil = now + 0.95
+								st.model:SetAttribute("EnemyState", "Recover")
+								setStonAnim(st, "Filth_Idle", 1.0, true)
+							end
+							break
+						end
+					end
+				end
+				-- Check player-summoned minions
+				if not st.pounceHitDone and st.state == "PounceLeap" then
+					for _, pm in arenaMinions do
+						local mHrp = pm:FindFirstChild("HumanoidRootPart")
+						if mHrp and mHrp:IsA("BasePart") then
+							local off = mHrp.Position - biteCenter
+							if math.abs(off.Y) <= 5.2 and Vector3.new(off.X, 0, off.Z).Magnitude <= 4.4 then
+								st.pounceHitDone = true
+								DamageService.ApplyDamage(pm, 10, st.model, st.atkDir, 14, false)
+								st.state = "PounceRecover"
+								st.stateStartedAt = now
+								st.stateDuration = STON_POUNCE_HIT_SETTLE
+								st.stateUntil = now + 0.95
+								st.model:SetAttribute("EnemyState", "Recover")
+								setStonAnim(st, "Filth_Idle", 1.0, true)
 								break
 							end
 						end
 					end
 				end
 			end
-			if elapsed >= 0.84 then
-				st.state = "Chase"
-				st.stateUntil = now + 0.35
-				st.model:SetAttribute("EnemyState", "Chase")
-				setStonAnim(st, "Ston_Idle", 1.0, true)
+
+			if st.state == "PounceLeap" and elapsed >= STON_POUNCE_LEAP then
+				st.state = "PounceRecover"
+				st.stateStartedAt = now
+				st.stateDuration = STON_POUNCE_MISS_RECOVER
+				st.stateUntil = now + 1.15
+				st.model:SetAttribute("EnemyState", "Recover")
+				setStonAnim(st, "Filth_PounceRecover", 1.0, false)
 			end
 			i += 1
 			continue
 		end
 
-		-- Chase & Bare-Fist Punch!
+		-- 3. Pounce Recover (grounded pause on miss / settle on hit)
+		if st.state == "PounceRecover" then
+			st.hum:MoveTo(st.root.Position)
+			st.root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, st.root.AssemblyLinearVelocity.Y), 0)
+			if (now - st.stateStartedAt) >= st.stateDuration then
+				st.state = "Chase"
+				st.model:SetAttribute("EnemyState", "Chase")
+				setStonAnim(st, "Filth_Idle", 1.0, true)
+			end
+			i += 1
+			continue
+		end
+
+		-- 4. Hunched Chase & Pounce Bite!
 		if bestRoot then
 			local flat = Vector3.new(bestRoot.Position.X - st.root.Position.X, 0, bestRoot.Position.Z - st.root.Position.Z)
 			local dist = flat.Magnitude
 			local dir = if dist > 1e-4 then flat.Unit else Vector3.new(0, 0, 1)
 			faceFlat(st.root, dir)
-			if dist <= 6.0 and now >= st.stateUntil then
-				st.state = "Attack"
-				st.atkStartedAt = now
-				st.atkHitDone = false
+			if dist <= STON_POUNCE_RANGE and now >= st.stateUntil then
+				st.state = "PounceWindup"
+				st.stateStartedAt = now
+				st.stateDuration = STON_POUNCE_WINDUP
+				st.pounceHitDone = false
 				st.atkDir = dir
-				st.punchToggle = not st.punchToggle
 				st.hum:MoveTo(st.root.Position)
 				st.model:SetAttribute("EnemyState", "Attack")
-				setStonAnim(st, if st.punchToggle then "Ston_Punch1" else "Ston_Punch2", 1.15, false)
+				setStonAnim(st, "Filth_PounceWindup", 1.08, false)
 			else
 				st.hum:MoveTo(bestRoot.Position)
-				if st.model:GetAttribute("EnemyAnim") ~= "Ston_Run" then
-					setStonAnim(st, "Ston_Run", 1.05, true)
+				if st.model:GetAttribute("EnemyAnim") ~= "Filth_Run" then
+					setStonAnim(st, "Filth_Run", 1.15, true)
 				end
 			end
 		end
@@ -1693,13 +1804,13 @@ local function isGreatswordComboStep(atk: BossAttackSpec?): boolean
 end
 
 local function onBossParried(targetModel: Model, _duration: number, fromPos: Vector3?, isHeavyAttack: boolean?)
-	-- Also support parrying summoned "Ston" minions (brief stagger on Parry!)
+	-- Also support parrying summoned "Ston" Filth minions (brief stagger on Parry!)
 	for _, st in stonMinions do
 		if st.model == targetModel and st.state ~= "Dead" then
 			st.state = "Staggered"
 			st.stateUntil = os.clock() + 1.15
 			st.model:SetAttribute("EnemyState", "Staggered")
-			setStonAnim(st, "Ston_Stagger", 1.0, true)
+			setStonAnim(st, "Filth_Stagger", 1.0, true)
 			return
 		end
 	end
@@ -1966,7 +2077,8 @@ local function stepBossCombat(dt: number, now: number)
 		participants[p] = true
 	end
 
-	-- Pick closest alive player inside arena
+	-- Pick closest alive player OR player-summoned minion inside arena (minions act as real decoys/tanks!)
+	local arenaMinions = collectAlivePlayerMinionsInArena()
 	local bestPlayer: Player? = nil
 	local bestRoot: BasePart? = nil
 	local bestDist = math.huge
@@ -1982,6 +2094,16 @@ local function stepBossCombat(dt: number, now: number)
 			end
 		end
 	end
+	for _, pm in arenaMinions do
+		local hrp = pm:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") then
+			local d = (hrp.Position - root.Position).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestRoot = hrp
+			end
+		end
+	end
 	activeTarget = bestPlayer
 
 	-- Poise regeneration after decay delay (Pilgrammed rule)
@@ -1990,9 +2112,9 @@ local function stepBossCombat(dt: number, now: number)
 		model:SetAttribute("EnemyPoise", bossPoise)
 	end
 
-	-- Step any active summoned "Ston" minions alongside Boss!
+	-- Step any active summoned "Ston" Filth minions alongside Boss!
 	if #stonMinions > 0 then
-		stepStonMinions(now, alivePlayers)
+		stepStonMinions(now, dt, alivePlayers, arenaMinions)
 	end
 
 	-- 0. HP < 50% One-Time Enrage + Iron-Arm Slam Summoning 3 "Ston" Minions!
@@ -2219,6 +2341,12 @@ local function stepBossCombat(dt: number, now: number)
 						end
 					end
 				end
+				for _, pm in arenaMinions do
+					local mHrp = pm:FindFirstChild("HumanoidRootPart")
+					if mHrp and mHrp:IsA("BasePart") and isPointInZone(bar.zoneCF, bar.zoneSize, mHrp.Position) then
+						DamageService.ApplyDamage(pm, spec.damage, model, bar.kbDir, spec.knockback, true)
+					end
+				end
 			else
 				if spec.id == "IronGroundSlam" then
 					combatFeedback:FireAllClients("GolemSlam", model, root.Position, math.floor(spec.reach * 10 + 0.5))
@@ -2254,6 +2382,19 @@ local function stepBossCombat(dt: number, now: number)
 								return
 							end
 						end
+					end
+				end
+				for _, pm in arenaMinions do
+					local mHrp = pm:FindFirstChild("HumanoidRootPart")
+					if mHrp and mHrp:IsA("BasePart") and isTargetInCone(originCF, mHrp.Position, spec.reach, spec.halfAngleDeg, spec.heightTol) then
+						local kb = atkDir
+						if spec.halfAngleDeg >= 180 then
+							local rad = Vector3.new(mHrp.Position.X - root.Position.X, 0, mHrp.Position.Z - root.Position.Z)
+							if rad.Magnitude > 1e-4 then
+								kb = rad.Unit
+							end
+						end
+						DamageService.ApplyDamage(pm, spec.damage, model, kb, spec.knockback, spec.heavy)
 					end
 				end
 			end

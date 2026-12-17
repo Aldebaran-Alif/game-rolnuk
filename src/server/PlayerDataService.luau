@@ -319,6 +319,32 @@ local function reconcileSlot(raw: any): SaveSlotData
 				table.insert(weapons, "OldPickaxe")
 			end
 		end
+		-- Migrate legacy hotbar "IronArmRelic" weapon -> permanent "iron_arm" Accessory!
+		local ironIdx = table.find(weapons, "IronArmRelic")
+		if ironIdx then
+			table.remove(weapons, ironIdx)
+			s.ownedGear["iron_arm"] = true
+			local alreadyEq = false
+			for _, accId in s.equipped.accessories do
+				if accId == "iron_arm" then
+					alreadyEq = true
+					break
+				end
+			end
+			if not alreadyEq then
+				local openKey: string? = nil
+				for i = 1, 3 do
+					local ks = tostring(i)
+					if not s.equipped.accessories[ks] then
+						openKey = ks
+						break
+					end
+				end
+				if openKey then
+					s.equipped.accessories[openKey] = "iron_arm"
+				end
+			end
+		end
 	end
 	if type(s.unlockedMirrors) ~= "table" then
 		s.unlockedMirrors = { havenbrook_plaza_mirror = true }

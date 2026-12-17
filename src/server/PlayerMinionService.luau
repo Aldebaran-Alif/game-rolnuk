@@ -1,12 +1,14 @@
 --!strict
--- Server-Authoritative Player Minion Summon Service (Iron Arm Relic Ability):
+-- Server-Authoritative Player Minion Summon Service (Iron Arm Accessory [C] Ability):
 --   - Raycasts straight down beneath player's feet (Terrain AND BasePart) to read floor Material & Color
---   - Summons plain faceless R6 bare-fist minions shaped by the ground material:
---       * Rock/Slate/Cobblestone/etc.  -> "Ston"  (higher HP & DEF tank brawler)
---       * Grass/LeafyGrass/Ground/Mud  -> "Turf"  (faster movement & rapid punches)
---       * Snow/Ice/Glacier             -> "Frost" (chilling punches slow hit enemies)
+--   - Summons 2 armless ULTRAKILL Filth-style hunched minions shaped by the ground material:
+--       * Rock/Slate/Cobblestone/etc.  -> "Ston"   (higher HP & DEF tank)
+--       * Grass/LeafyGrass/Ground/Mud  -> "Turf"   (faster sprint & pounce cadence)
+--       * Snow/Ice/Glacier             -> "Frost"  (chilling bites slow hit enemies)
 --       * Sand/Wood/Metal/Other        -> matches exact floor material & color naturally!
---   - Max 2 active minions per player, 25s lifetime, automatically chases & punches nearest enemies.
+--   - Face Decal ID 630598 on Head, completely armless (no Left/Right Arm), hunched Idle/Run,
+--     and Pounce Bite attack (fast chase -> crouch telegraph -> forward diving bite -> ground recovery on miss).
+--   - Minions have real HP & DEF and can be targeted, attacked, and destroyed by nearby enemies & Boss!
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,18 +25,55 @@ local combatFeedback = Net.GetOrCreateCombatFeedbackEvent()
 local PlayerMinionService = {}
 
 PlayerMinionService.ManaCost = 22
-PlayerMinionService.Cooldown = 5.5
+PlayerMinionService.Cooldown = 6.5
 PlayerMinionService.MaxPerPlayer = 2
+PlayerMinionService.SummonCount = 2
 PlayerMinionService.LifetimeSec = 25.0
 PlayerMinionService.FolderName = "PlayerMinions"
+-- Bundle 630598 ("Classic Zombie Drakobloxxer" Dynamic Head -> Face Texture 97200250919023 with full alpha transparency!)
+PlayerMinionService.FilthFaceTexture = "rbxassetid://97200250919023"
+
+-- Builds R6 Filth Head using Bundle 630598 face decal (97200250919023) with full alpha so Rock/Grass/Snow/Sand shows through cleanly!
+function PlayerMinionService.CreateFilthHead(s: number, col: Color3, mat: Enum.Material, headCF: CFrame): BasePart
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(2, 1, 1) * s
+	head.Color = col
+	head.Material = mat
+	head.Anchored = false
+	head.CanCollide = false
+	head.CanQuery = false
+	head.CanTouch = false
+	head.TopSurface = Enum.SurfaceType.Smooth
+	head.BottomSurface = Enum.SurfaceType.Smooth
+	head.CFrame = headCF
+
+	local headMesh = Instance.new("SpecialMesh")
+	headMesh.MeshType = Enum.MeshType.Head
+	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	headMesh.Parent = head
+
+	local face = Instance.new("Decal")
+	face.Name = "face"
+	face.Face = Enum.NormalId.Front
+	face.Texture = PlayerMinionService.FilthFaceTexture
+	face.Parent = head
+
+	return head
+end
+
+function PlayerMinionService.GetFilthFaceTexture(): string
+	return PlayerMinionService.FilthFaceTexture
+end
 
 type MinionVariantSpec = {
 	name: string,
 	maxHp: number,
 	defense: number,
 	walkSpeed: number,
-	punchDamage: number,
-	punchInterval: number,
+	biteDamage: number,
+	pounceSpeed: number,
+	pounceCooldown: number,
 	torsoMat: Enum.Material,
 	limbMat: Enum.Material,
 	torsoColor: Color3,
@@ -42,6 +81,8 @@ type MinionVariantSpec = {
 	particleColor: Color3,
 	appliesFrostSlow: boolean,
 }
+
+type MinionState = "Chase" | "PounceWindup" | "PounceLeap" | "PounceRecover" | "Dead"
 
 type ActiveMinion = {
 	owner: Player,
@@ -51,12 +92,13 @@ type ActiveMinion = {
 	spec: MinionVariantSpec,
 	spawnedAt: number,
 	expiresAt: number,
-	state: "Chase" | "Attack" | "Dead",
-	nextPunchAt: number,
-	atkStartedAt: number,
-	atkHitDone: boolean,
-	atkDir: Vector3,
-	punchToggle: boolean,
+	state: MinionState,
+	stateStartedAt: number,
+	stateDuration: number,
+	nextPounceAt: number,
+	pounceDir: Vector3,
+	pounceHitDone: boolean,
+	lastHealth: number,
 	deadAt: number,
 }
 
@@ -69,6 +111,13 @@ type FrostedEnemy = {
 
 local activeMinions: { ActiveMinion } = {}
 local frostedEnemies: { [Model]: FrostedEnemy } = {}
+
+local POUNCE_TRIGGER_RANGE = 13.0
+local POUNCE_WINDUP_DUR = 0.26
+local POUNCE_LEAP_DUR = 0.30
+local POUNCE_MISS_RECOVER_DUR = 0.68
+local POUNCE_HIT_SETTLE_DUR = 0.36
+local POUNCE_BITE_RADIUS = 4.6
 
 local ROCK_MATS: { [Enum.Material]: boolean } = {
 	[Enum.Material.Rock] = true,
@@ -147,8 +196,11 @@ local function darken(c: Color3, mult: number): Color3
 	return Color3.new(math.clamp(c.R * mult, 0, 1), math.clamp(c.G * mult, 0, 1), math.clamp(c.B * mult, 0, 1))
 end
 
-local function sampleFloorMaterial(character: Model, root: BasePart): (Enum.Material, Color3, number)
-	local exclude: { Instance } = { character }
+local function buildEnvRaycastParams(excludeExtra: Instance?): RaycastParams
+	local exclude: { Instance } = {}
+	if excludeExtra then
+		table.insert(exclude, excludeExtra)
+	end
 	local enemies = workspace:FindFirstChild(EnemyConfig.FolderName)
 	if enemies then
 		table.insert(exclude, enemies)
@@ -158,16 +210,19 @@ local function sampleFloorMaterial(character: Model, root: BasePart): (Enum.Mate
 		table.insert(exclude, minions)
 	end
 	for _, p in Players:GetPlayers() do
-		if p.Character and p.Character ~= character then
+		if p.Character then
 			table.insert(exclude, p.Character)
 		end
 	end
-
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	rp.FilterDescendantsInstances = exclude
 	rp.IgnoreWater = true
+	return rp
+end
 
+local function sampleFloorMaterial(character: Model, root: BasePart): (Enum.Material, Color3, number)
+	local rp = buildEnvRaycastParams(character)
 	local hit = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), Vector3.new(0, -11, 0), rp)
 	if hit then
 		local mat = hit.Material
@@ -192,11 +247,12 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 		-- Batu -> Ston (HP & DEF lebih tebal!)
 		return {
 			name = "Ston",
-			maxHp = 140,
+			maxHp = 135,
 			defense = 5,
-			walkSpeed = 14.0,
-			punchDamage = 13,
-			punchInterval = 0.92,
+			walkSpeed = 16.0,
+			biteDamage = 14,
+			pounceSpeed = 44.0,
+			pounceCooldown = 1.05,
 			torsoMat = Enum.Material.Rock,
 			limbMat = Enum.Material.Slate,
 			torsoColor = Color3.fromRGB(108, 104, 100),
@@ -205,14 +261,15 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			appliesFrostSlow = false,
 		}
 	elseif GRASS_MATS[mat] then
-		-- Rumput / Tanah -> Turf (gerak & pukulan lebih cepat / lincah!)
+		-- Rumput / Tanah -> Turf (sprint & pounce paling cepat & agresif!)
 		return {
 			name = "Turf",
 			maxHp = 85,
 			defense = 1,
-			walkSpeed = 20.5,
-			punchDamage = 11,
-			punchInterval = 0.58,
+			walkSpeed = 22.0,
+			biteDamage = 12,
+			pounceSpeed = 52.0,
+			pounceCooldown = 0.72,
 			torsoMat = Enum.Material.Grass,
 			limbMat = Enum.Material.Ground,
 			torsoColor = Color3.fromRGB(86, 138, 66),
@@ -221,14 +278,15 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			appliesFrostSlow = false,
 		}
 	elseif FROST_MATS[mat] then
-		-- Salju / Es -> Frost (pukulan sedikit memperlambat musuh!)
+		-- Salju / Es -> Frost (gigitan memperlambat musuh!)
 		return {
 			name = "Frost",
 			maxHp = 95,
 			defense = 2,
-			walkSpeed = 16.0,
-			punchDamage = 12,
-			punchInterval = 0.78,
+			walkSpeed = 18.0,
+			biteDamage = 13,
+			pounceSpeed = 46.0,
+			pounceCooldown = 0.90,
 			torsoMat = Enum.Material.Ice,
 			limbMat = Enum.Material.Snow,
 			torsoColor = Color3.fromRGB(168, 224, 246),
@@ -241,9 +299,10 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			name = "Sand",
 			maxHp = 95,
 			defense = 2,
-			walkSpeed = 17.5,
-			punchDamage = 12,
-			punchInterval = 0.74,
+			walkSpeed = 19.5,
+			biteDamage = 13,
+			pounceSpeed = 48.0,
+			pounceCooldown = 0.85,
 			torsoMat = Enum.Material.Sand,
 			limbMat = Enum.Material.Sandstone,
 			torsoColor = floorCol,
@@ -256,9 +315,10 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			name = "Timber",
 			maxHp = 105,
 			defense = 2,
-			walkSpeed = 16.5,
-			punchDamage = 12,
-			punchInterval = 0.78,
+			walkSpeed = 18.5,
+			biteDamage = 13,
+			pounceSpeed = 46.0,
+			pounceCooldown = 0.90,
 			torsoMat = mat,
 			limbMat = Enum.Material.Wood,
 			torsoColor = floorCol,
@@ -267,7 +327,6 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			appliesFrostSlow = false,
 		}
 	else
-		-- Pasir / Kayu / Metal / Lainnya -> otomatis mengikuti warna & material lantai secara alami!
 		local displayName = if mat == Enum.Material.Metal or mat == Enum.Material.DiamondPlate or mat == Enum.Material.CorrodedMetal
 			then "Alloy"
 			else "Golem"
@@ -275,9 +334,10 @@ local function resolveMinionVariant(mat: Enum.Material, floorCol: Color3): Minio
 			name = displayName,
 			maxHp = 100,
 			defense = 2,
-			walkSpeed = 16.5,
-			punchDamage = 12,
-			punchInterval = 0.78,
+			walkSpeed = 18.5,
+			biteDamage = 13,
+			pounceSpeed = 46.0,
+			pounceCooldown = 0.90,
 			torsoMat = mat,
 			limbMat = mat,
 			torsoColor = floorCol,
@@ -330,8 +390,9 @@ local function applyFrostChill(targetModel: Model, now: number)
 	}
 end
 
+-- Build armless ULTRAKILL Filth-style R6 minion (ZERO arms, hunched posture, Face ID 630598, floor material & color!)
 local function buildPlayerMinionModel(owner: Player, spec: MinionVariantSpec, spawnPos: Vector3, faceDir: Vector3): (Model, Humanoid, BasePart)
-	local s = 0.90
+	local s = 0.92
 	local spawnCF = CFrame.lookAt(spawnPos, spawnPos + faceDir)
 
 	local model = Instance.new("Model")
@@ -347,23 +408,11 @@ local function buildPlayerMinionModel(owner: Player, spec: MinionVariantSpec, sp
 	torso.CFrame = spawnCF
 	torso.Parent = model
 
-	-- Faceless plain R6 Head (ZERO face decal, ZERO hair, ZERO accessories!)
-	local head = makePart("Head", Vector3.new(2, 1, 1) * s, spec.torsoColor, spec.torsoMat, false)
-	head.CFrame = spawnCF * CFrame.new(0, 1.5 * s, 0)
+	-- Head using Bundle 630598 (Classic Zombie Drakobloxxer) tinted to match summoned floor material & color!
+	local head = PlayerMinionService.CreateFilthHead(s, spec.torsoColor, spec.torsoMat, spawnCF * CFrame.new(0, 1.5 * s, 0))
 	head.Parent = model
-	local headMesh = Instance.new("SpecialMesh")
-	headMesh.MeshType = Enum.MeshType.Head
-	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
-	headMesh.Parent = head
 
-	local leftArm = makePart("Left Arm", Vector3.new(1, 2, 1) * s, spec.limbColor, spec.limbMat, false)
-	leftArm.CFrame = spawnCF * CFrame.new(-1.5 * s, 0, 0)
-	leftArm.Parent = model
-
-	local rightArm = makePart("Right Arm", Vector3.new(1, 2, 1) * s, spec.limbColor, spec.limbMat, false)
-	rightArm.CFrame = spawnCF * CFrame.new(1.5 * s, 0, 0)
-	rightArm.Parent = model
-
+	-- COMPLETELY ARMLESS (no Left Arm, no Right Arm, no Shoulders!)
 	local leftLeg = makePart("Left Leg", Vector3.new(1, 2, 1) * s, spec.limbColor, spec.limbMat, false)
 	leftLeg.CFrame = spawnCF * CFrame.new(-0.5 * s, -2.0 * s, 0)
 	leftLeg.Parent = model
@@ -377,12 +426,10 @@ local function buildPlayerMinionModel(owner: Player, spec: MinionVariantSpec, sp
 	local R6_L = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0)
 	makeMotor("RootJoint", hrp, torso, R6_ROOT, R6_ROOT)
 	makeMotor("Neck", torso, head, CFrame.new(0, 1 * s, 0) * R6_ROOT, CFrame.new(0, -0.5 * s, 0) * R6_ROOT)
-	makeMotor("Left Shoulder", torso, leftArm, CFrame.new(-1 * s, 0.5 * s, 0) * R6_L, CFrame.new(0.5 * s, 0.5 * s, 0) * R6_L)
-	makeMotor("Right Shoulder", torso, rightArm, CFrame.new(1 * s, 0.5 * s, 0) * R6_R, CFrame.new(-0.5 * s, 0.5 * s, 0) * R6_R)
 	makeMotor("Left Hip", torso, leftLeg, CFrame.new(-1 * s, -1 * s, 0) * R6_L, CFrame.new(-0.5 * s, 1 * s, 0) * R6_L)
 	makeMotor("Right Hip", torso, rightLeg, CFrame.new(1 * s, -1 * s, 0) * R6_R, CFrame.new(0.5 * s, 1 * s, 0) * R6_R)
 
-	-- Subtle elemental aura wisps matching the floor material (gentle, clean, non-cluttering!)
+	-- Subtle floor-material elemental aura wisps
 	local pfx = Instance.new("ParticleEmitter")
 	pfx.Name = "MinionElementAura"
 	pfx.Color = ColorSequence.new(spec.particleColor)
@@ -415,11 +462,12 @@ local function buildPlayerMinionModel(owner: Player, spec: MinionVariantSpec, sp
 	model:SetAttribute("IsPlayerMinion", true)
 	model:SetAttribute("MinionOwnerUserId", owner.UserId)
 	model:SetAttribute("MinionVariant", spec.name)
-	model:SetAttribute("EnemyArchetype", "Ston") -- reuses clean bare-handed R6 locomotion & fist punch clips in EnemyClient!
+	model:SetAttribute("EnemyArchetype", "Ston") -- loads Filth_* hunched armless animations in EnemyClient!
 	model:SetAttribute("EnemyDisplayName", spec.name)
+	model:SetAttribute("EnemySizeClass", "Small")
 	model:SetAttribute("EnemyDefense", spec.defense)
 	model:SetAttribute("EnemyState", "Chase")
-	model:SetAttribute("EnemyAnim", "Ston_Idle")
+	model:SetAttribute("EnemyAnim", "Filth_Idle")
 	model:SetAttribute("EnemyAnimSpeed", 1.0)
 	model:SetAttribute("EnemyAnimLoop", true)
 	model:SetAttribute("EnemyAnimT", workspace:GetServerTimeNow())
@@ -437,61 +485,6 @@ function PlayerMinionService.GetActiveCount(player: Player): number
 	return count
 end
 
-function PlayerMinionService.SummonForPlayer(player: Player, character: Model, root: BasePart): (boolean, string?)
-	local mat, floorCol, floorY = sampleFloorMaterial(character, root)
-	local spec = resolveMinionVariant(mat, floorCol)
-
-	-- Enforce max 2 active minions per player (cleanly replace oldest if at cap!)
-	local owned: { ActiveMinion } = {}
-	for _, m in activeMinions do
-		if m.owner == player and m.state ~= "Dead" and m.model.Parent then
-			table.insert(owned, m)
-		end
-	end
-	while #owned >= PlayerMinionService.MaxPerPlayer do
-		local oldest = table.remove(owned, 1)
-		if oldest then
-			oldest.state = "Dead"
-			if oldest.model.Parent then
-				oldest.model:Destroy()
-			end
-		end
-	end
-
-	local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-	local fDir = if look.Magnitude > 1e-4 then look.Unit else Vector3.new(0, 0, 1)
-	local sideOff = if (#owned % 2 == 0) then root.CFrame.RightVector * 3.0 else -root.CFrame.RightVector * 3.0
-	local spawnPos = Vector3.new(root.Position.X + fDir.X * 5.2 + sideOff.X, floorY + 3.0, root.Position.Z + fDir.Z * 5.2 + sideOff.Z)
-
-	local model, hum, hrp = buildPlayerMinionModel(player, spec, spawnPos, fDir)
-	model.Parent = getOrCreateMinionsFolder()
-	pcall(function()
-		hrp:SetNetworkOwner(nil)
-	end)
-
-	local now = os.clock()
-	table.insert(activeMinions, {
-		owner = player,
-		model = model,
-		hum = hum,
-		root = hrp,
-		spec = spec,
-		spawnedAt = now,
-		expiresAt = now + PlayerMinionService.LifetimeSec,
-		state = "Chase",
-		nextPunchAt = 0,
-		atkStartedAt = 0,
-		atkHitDone = false,
-		atkDir = fDir,
-		punchToggle = false,
-		deadAt = 0,
-	})
-
-	-- Play crisp earth-slam eruption feedback at summon point!
-	combatFeedback:FireAllClients("GolemSlam", character, Vector3.new(spawnPos.X, floorY, spawnPos.Z), 65)
-	return true, spec.name
-end
-
 local function clearOwnerMinions(player: Player)
 	local i = 1
 	while i <= #activeMinions do
@@ -507,6 +500,82 @@ local function clearOwnerMinions(player: Player)
 	end
 end
 
+-- Summons 2 Filth-style floor-material minions side-by-side ahead of player (Iron Arm Accessory [C] ability!)
+function PlayerMinionService.SummonPairForPlayer(player: Player, character: Model, root: BasePart): (boolean, string?, number)
+	local mat, floorCol, floorY = sampleFloorMaterial(character, root)
+	local spec = resolveMinionVariant(mat, floorCol)
+
+	-- Cleanly replace previous active minions of this player so max active stays 2
+	clearOwnerMinions(player)
+
+	local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	local fDir = if look.Magnitude > 1e-4 then look.Unit else Vector3.new(0, 0, 1)
+	local rDir = Vector3.new(-fDir.Z, 0, fDir.X)
+	local folder = getOrCreateMinionsFolder()
+	local rp = buildEnvRaycastParams(character)
+	local now = os.clock()
+
+	local sideOffsets = { -3.6, 3.6 }
+	local spawnedCount = 0
+	for idx, sideDist in sideOffsets do
+		local candXZ = Vector3.new(
+			root.Position.X + fDir.X * 5.2 + rDir.X * sideDist,
+			root.Position.Y + 2.0,
+			root.Position.Z + fDir.Z * 5.2 + rDir.Z * sideDist
+		)
+		local spawnY = floorY + 2.9
+		-- Clamp if a wall blocks one side offset
+		local wallHit = workspace:Raycast(root.Position + Vector3.new(0, 0.6, 0), Vector3.new(candXZ.X - root.Position.X, 0, candXZ.Z - root.Position.Z), rp)
+		if wallHit then
+			candXZ = Vector3.new(
+				root.Position.X + fDir.X * 2.5 + rDir.X * (sideDist * 0.35),
+				root.Position.Y + 2.0,
+				root.Position.Z + fDir.Z * 2.5 + rDir.Z * (sideDist * 0.35)
+			)
+		end
+		local groundHit = workspace:Raycast(candXZ + Vector3.new(0, 2.5, 0), Vector3.new(0, -12.0, 0), rp)
+		if groundHit then
+			spawnY = groundHit.Position.Y + 2.9
+		end
+		local spawnPos = Vector3.new(candXZ.X, spawnY, candXZ.Z)
+
+		local model, hum, hrp = buildPlayerMinionModel(player, spec, spawnPos, fDir)
+		model.Parent = folder
+		pcall(function()
+			hrp:SetNetworkOwner(nil)
+		end)
+
+		table.insert(activeMinions, {
+			owner = player,
+			model = model,
+			hum = hum,
+			root = hrp,
+			spec = spec,
+			spawnedAt = now,
+			expiresAt = now + PlayerMinionService.LifetimeSec,
+			state = "Chase",
+			stateStartedAt = now,
+			stateDuration = 0,
+			nextPounceAt = now + 0.25 + (idx - 1) * 0.22,
+			pounceDir = fDir,
+			pounceHitDone = false,
+			lastHealth = spec.maxHp,
+			deadAt = 0,
+		})
+		spawnedCount += 1
+	end
+
+	-- Crisp earth-slam eruption feedback at player's slam point!
+	local slamPos = Vector3.new(root.Position.X + fDir.X * 4.5, floorY, root.Position.Z + fDir.Z * 4.5)
+	combatFeedback:FireAllClients("GolemSlam", character, slamPos, 72)
+	return true, spec.name, spawnedCount
+end
+
+function PlayerMinionService.SummonForPlayer(player: Player, character: Model, root: BasePart): (boolean, string?)
+	local ok, name = PlayerMinionService.SummonPairForPlayer(player, character, root)
+	return ok, name
+end
+
 local function findNearestEnemyTarget(originPos: Vector3, ownerPos: Vector3): (Model?, BasePart?)
 	local folder = workspace:FindFirstChild(EnemyConfig.FolderName)
 	if not folder then
@@ -514,7 +583,7 @@ local function findNearestEnemyTarget(originPos: Vector3, ownerPos: Vector3): (M
 	end
 	local bestModel: Model? = nil
 	local bestRoot: BasePart? = nil
-	local bestDist = 54.0
+	local bestDist = 56.0
 
 	for _, ch in folder:GetChildren() do
 		if not ch:IsA("Model") then
@@ -530,7 +599,7 @@ local function findNearestEnemyTarget(originPos: Vector3, ownerPos: Vector3): (M
 			continue
 		end
 		local dOwner = (hrp.Position - ownerPos).Magnitude
-		if dOwner > 64.0 then
+		if dOwner > 68.0 then
 			continue
 		end
 		local d = (hrp.Position - originPos).Magnitude
@@ -553,8 +622,9 @@ function PlayerMinionService.Start()
 
 	Players.PlayerRemoving:Connect(clearOwnerMinions)
 
-	RunService.Heartbeat:Connect(function()
+	RunService.Heartbeat:Connect(function(dt: number)
 		local now = os.clock()
+		local stepDt = math.min(dt, 0.05)
 
 		-- Expire Frost chill slows cleanly & restore exact original WalkSpeed!
 		for enemyModel, fx in frostedEnemies do
@@ -604,70 +674,160 @@ function PlayerMinionService.Start()
 				continue
 			end
 
+			-- Play crisp hit-flinch reaction if minion took damage while idle/chasing
+			if m.hum.Health < m.lastHealth - 0.5 then
+				m.lastHealth = m.hum.Health
+				if m.state == "Chase" then
+					setMinionAnim(m, "Filth_HitFlinch", 1.15, false)
+				end
+			else
+				m.lastHealth = m.hum.Health
+			end
+
 			local targetModel, targetRoot = findNearestEnemyTarget(m.root.Position, ownerRoot.Position)
 
-			if m.state == "Attack" then
-				local elapsed = now - m.atkStartedAt
-				local hitDelay = math.min(0.32, m.spec.punchInterval * 0.42)
-				local totalDur = math.min(0.68, m.spec.punchInterval * 0.85)
-				faceFlat(m.root, m.atkDir)
-
-				if not m.atkHitDone and elapsed >= hitDelay then
-					m.atkHitDone = true
-					if targetModel and targetRoot and targetModel.Parent then
-						local dist = (targetRoot.Position - m.root.Position).Magnitude
-						if dist <= 7.8 then
-							local outcome = DamageService.ApplyDamage(
-								targetModel,
-								m.spec.punchDamage,
-								ownerChar, -- credits owner player for kills, Boss participation, & quests!
-								m.atkDir,
-								12,
-								false,
-								nil,
-								false
-							)
-							if outcome == "Hit" and m.spec.appliesFrostSlow then
-								applyFrostChill(targetModel, now)
-							end
-						end
+			-- 1. Pounce Windup (brief feral crouch telegraph before diving bite!)
+			if m.state == "PounceWindup" then
+				local elapsed = now - m.stateStartedAt
+				m.hum:MoveTo(m.root.Position)
+				if elapsed < POUNCE_WINDUP_DUR * 0.62 and targetRoot then
+					local flat = Vector3.new(targetRoot.Position.X - m.root.Position.X, 0, targetRoot.Position.Z - m.root.Position.Z)
+					if flat.Magnitude > 1e-4 then
+						m.pounceDir = flat.Unit
 					end
 				end
+				faceFlat(m.root, m.pounceDir)
+				m.root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, m.root.AssemblyLinearVelocity.Y), 0)
 
-				if elapsed >= totalDur then
-					m.state = "Chase"
-					m.nextPunchAt = now + math.max(0.18, m.spec.punchInterval - totalDur)
-					m.model:SetAttribute("EnemyState", "Chase")
-					setMinionAnim(m, "Ston_Idle", 1.0, true)
+				if elapsed >= POUNCE_WINDUP_DUR then
+					m.state = "PounceLeap"
+					m.stateStartedAt = now
+					m.stateDuration = POUNCE_LEAP_DUR
+					m.pounceHitDone = false
+					m.model:SetAttribute("EnemyState", "Attack")
+					setMinionAnim(m, "Filth_PounceLeap", 1.12, false)
 				end
 				i += 1
 				continue
 			end
 
-			-- Chase nearest enemy & punch with bare fists, or follow cleanly beside owner!
+			-- 2. Pounce Leap (fast diving lunge forward biting enemy on contact!)
+			if m.state == "PounceLeap" then
+				local elapsed = now - m.stateStartedAt
+				local u = math.clamp(elapsed / POUNCE_LEAP_DUR, 0, 1)
+				local easeSpd = m.spec.pounceSpeed * (1.10 - 0.35 * u)
+				local stepDist = easeSpd * stepDt
+				faceFlat(m.root, m.pounceDir)
+
+				local rp = buildEnvRaycastParams(m.model)
+				local wallHit = workspace:Raycast(m.root.Position + Vector3.new(0, 0.4, 0), m.pounceDir * (stepDist + 2.0), rp)
+				local nextFlat = m.root.Position + m.pounceDir * stepDist
+				local floorAhead = workspace:Raycast(nextFlat + Vector3.new(0, 3.5, 0), Vector3.new(0, -10.5, 0), rp)
+				local cliffDrop = if floorAhead then math.abs(floorAhead.Position.Y - (m.root.Position.Y - 2.6)) > 5.5 else true
+
+				if not wallHit and not cliffDrop then
+					local groundY = if floorAhead then (floorAhead.Position.Y + 2.85) else m.root.Position.Y
+					local nextPos = Vector3.new(nextFlat.X, groundY, nextFlat.Z)
+					m.root.CFrame = CFrame.lookAt(nextPos, nextPos + m.pounceDir)
+				end
+				m.root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, m.root.AssemblyLinearVelocity.Y), 0)
+				m.root.AssemblyAngularVelocity = Vector3.zero
+
+				-- Active bite hitbox throughout the pounce lunge!
+				if not m.pounceHitDone then
+					local biteCenter = m.root.Position + m.pounceDir * 1.4
+					local folder = workspace:FindFirstChild(EnemyConfig.FolderName)
+					if folder then
+						for _, ch in folder:GetChildren() do
+							if not ch:IsA("Model") then
+								continue
+							end
+							local st = ch:GetAttribute("EnemyState")
+							if st == "Dead" or st == "Burrowed" or st == "Cutscene" or st == "Escaping" then
+								continue
+							end
+							local eHum = ch:FindFirstChildOfClass("Humanoid")
+							local eHrp = ch:FindFirstChild("HumanoidRootPart")
+							if eHum and eHum.Health > 0 and eHrp and eHrp:IsA("BasePart") then
+								local off = eHrp.Position - biteCenter
+								local flatD = Vector3.new(off.X, 0, off.Z).Magnitude
+								if math.abs(off.Y) <= 5.5 and flatD <= POUNCE_BITE_RADIUS then
+									m.pounceHitDone = true
+									local outcome = DamageService.ApplyDamage(
+										ch,
+										m.spec.biteDamage,
+										ownerChar, -- credits owner player for kills, Boss participation, & quests!
+										m.pounceDir,
+										14,
+										false,
+										nil,
+										false
+									)
+									if outcome == "Hit" and m.spec.appliesFrostSlow then
+										applyFrostChill(ch, now)
+									end
+									-- Crisp post-bite settle instead of sliding past target!
+									m.state = "PounceRecover"
+									m.stateStartedAt = now
+									m.stateDuration = POUNCE_HIT_SETTLE_DUR
+									m.nextPounceAt = now + m.spec.pounceCooldown
+									m.model:SetAttribute("EnemyState", "Recover")
+									setMinionAnim(m, "Filth_Idle", 1.0, true)
+									break
+								end
+							end
+						end
+					end
+				end
+
+				if m.state == "PounceLeap" and elapsed >= POUNCE_LEAP_DUR then
+					-- Missed pounce -> grounded recovery pause (ULTRAKILL Filth miss punish!)
+					m.state = "PounceRecover"
+					m.stateStartedAt = now
+					m.stateDuration = POUNCE_MISS_RECOVER_DUR
+					m.nextPounceAt = now + m.spec.pounceCooldown + 0.25
+					m.model:SetAttribute("EnemyState", "Recover")
+					setMinionAnim(m, "Filth_PounceRecover", 1.0, false)
+				end
+				i += 1
+				continue
+			end
+
+			-- 3. Pounce Recover (grounded pause after missed leap or brief settle after bite)
+			if m.state == "PounceRecover" then
+				m.hum:MoveTo(m.root.Position)
+				m.root.AssemblyLinearVelocity = Vector3.new(0, math.min(0, m.root.AssemblyLinearVelocity.Y), 0)
+				if (now - m.stateStartedAt) >= m.stateDuration then
+					m.state = "Chase"
+					m.model:SetAttribute("EnemyState", "Chase")
+					setMinionAnim(m, "Filth_Idle", 1.0, true)
+				end
+				i += 1
+				continue
+			end
+
+			-- 4. Chase nearest enemy & Pounce Bite, or follow hunched beside owner!
 			if targetModel and targetRoot then
 				local flat = Vector3.new(targetRoot.Position.X - m.root.Position.X, 0, targetRoot.Position.Z - m.root.Position.Z)
 				local dist = flat.Magnitude
 				local dir = if dist > 1e-4 then flat.Unit else m.root.CFrame.LookVector
 				faceFlat(m.root, dir)
-				if dist <= 6.2 and now >= m.nextPunchAt then
-					m.state = "Attack"
-					m.atkStartedAt = now
-					m.atkHitDone = false
-					m.atkDir = dir
-					m.punchToggle = not m.punchToggle
+				if dist <= POUNCE_TRIGGER_RANGE and now >= m.nextPounceAt then
+					m.state = "PounceWindup"
+					m.stateStartedAt = now
+					m.stateDuration = POUNCE_WINDUP_DUR
+					m.pounceDir = dir
+					m.pounceHitDone = false
 					m.hum:MoveTo(m.root.Position)
 					m.model:SetAttribute("EnemyState", "Attack")
-					local spd = if m.spec.name == "Turf" then 1.45 else 1.15
-					setMinionAnim(m, if m.punchToggle then "Ston_Punch1" else "Ston_Punch2", spd, false)
+					setMinionAnim(m, "Filth_PounceWindup", 1.08, false)
 				else
 					m.hum:MoveTo(targetRoot.Position)
-					if m.model:GetAttribute("EnemyAnim") ~= "Ston_Run" then
-						setMinionAnim(m, "Ston_Run", if m.spec.name == "Turf" then 1.25 else 1.05, true)
+					if m.model:GetAttribute("EnemyAnim") ~= "Filth_Run" then
+						setMinionAnim(m, "Filth_Run", if m.spec.name == "Turf" then 1.30 else 1.12, true)
 					end
 				end
 			else
-				-- Follow casually around owner when out of combat
 				local toOwner = Vector3.new(ownerRoot.Position.X - m.root.Position.X, 0, ownerRoot.Position.Z - m.root.Position.Z)
 				local dOwner = toOwner.Magnitude
 				if dOwner > 36 then
@@ -675,13 +835,13 @@ function PlayerMinionService.Start()
 				elseif dOwner > 7.5 then
 					faceFlat(m.root, toOwner)
 					m.hum:MoveTo(ownerRoot.Position)
-					if m.model:GetAttribute("EnemyAnim") ~= "Ston_Run" then
-						setMinionAnim(m, "Ston_Run", 1.0, true)
+					if m.model:GetAttribute("EnemyAnim") ~= "Filth_Run" then
+						setMinionAnim(m, "Filth_Run", 1.0, true)
 					end
 				else
 					m.hum:MoveTo(m.root.Position)
-					if m.model:GetAttribute("EnemyAnim") ~= "Ston_Idle" then
-						setMinionAnim(m, "Ston_Idle", 1.0, true)
+					if m.model:GetAttribute("EnemyAnim") ~= "Filth_Idle" then
+						setMinionAnim(m, "Filth_Idle", 1.0, true)
 					end
 				end
 			end

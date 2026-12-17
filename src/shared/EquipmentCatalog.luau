@@ -33,6 +33,7 @@ EquipmentCatalog.OrderedIds = {
 	"mana_charm",
 	"runner_boots",
 	"parry_manual",
+	"iron_arm",
 }
 
 EquipmentCatalog.Defs = {
@@ -164,6 +165,19 @@ EquipmentCatalog.Defs = {
 		primaryColor = Color3.fromRGB(178, 134, 62),
 		accentColor = Color3.fromRGB(255, 234, 152),
 		visualStyle = "Manual",
+	},
+	iron_arm = {
+		id = "iron_arm",
+		name = "Iron Arm",
+		slot = "Accessory",
+		rarityTier = 3,
+		rarityColor = Color3.fromRGB(246, 198, 96),
+		description = "Boss Relic Accessory. Press [C] to slam the ground & summon 2 Filth minions shaped by the floor material (22 Mana). +10 STR, +3 DEF.",
+		stats = { strength = 10, defense = 3 },
+		exclusiveGroup = "iron_arm",
+		primaryColor = Color3.fromRGB(78, 82, 92),
+		accentColor = Color3.fromRGB(238, 186, 102),
+		visualStyle = "IronArm",
 	},
 } :: { [string]: EquipItemDef }
 

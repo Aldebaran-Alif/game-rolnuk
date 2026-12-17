@@ -355,7 +355,7 @@ local function formatEquipStats(stats: { [string]: number }): string
 	return table.concat(parts, "  •  ")
 end
 
-local function buildWeaponHints(weaponId: string, appleCount: number): { HintEntry }
+local function buildWeaponHints(weaponId: string, appleCount: number, hasIronArm: boolean): { HintEntry }
 	local spec = WeaponCatalog.Get(weaponId)
 	local out: { HintEntry } = {}
 	if spec then
@@ -375,6 +375,9 @@ local function buildWeaponHints(weaponId: string, appleCount: number): { HintEnt
 	else
 		table.insert(out, { label = "Parry / Block", key = "F" })
 		table.insert(out, { label = "Roll / Dive", key = "Q" })
+	end
+	if hasIronArm then
+		table.insert(out, { label = "Iron Arm Summon", key = "C" })
 	end
 	if appleCount > 0 then
 		table.insert(out, { label = "Eat Apple", key = "G" })
@@ -473,7 +476,7 @@ function PilgrammedRightHud.Start(
 	hintsFrame.Name = "MoveHints"
 	hintsFrame.AnchorPoint = Vector2.new(1, 1)
 	hintsFrame.Position = UDim2.new(1, -56, 1, -24)
-	hintsFrame.Size = UDim2.fromOffset(278, 224)
+	hintsFrame.Size = UDim2.fromOffset(286, 266)
 	hintsFrame.BackgroundTransparency = 1
 	hintsFrame.Active = false
 	hintsFrame.Parent = hudRoot
@@ -488,7 +491,7 @@ function PilgrammedRightHud.Start(
 
 	type HintRowWidgets = { row: Frame, moveLbl: TextLabel, keyLbl: TextLabel }
 	local hintRows: { HintRowWidgets } = {}
-	for i = 1, 6 do
+	for i = 1, 7 do
 		local row = Instance.new("Frame")
 		row.Name = "HintRow_" .. tostring(i)
 		row.LayoutOrder = i
@@ -548,7 +551,8 @@ function PilgrammedRightHud.Start(
 		local char = LocalPlayer.Character
 		local eqId = if char then ((char:GetAttribute(CombatConfig.AttrEquippedWeapon) :: string?) or "") else ""
 		local apples = (LocalPlayer:GetAttribute("Mat_Apple") :: number?) or 0
-		local entries = buildWeaponHints(eqId, apples)
+		local hasIronArm = LocalPlayer:GetAttribute("HasIronArmAccessory") == true
+		local entries = buildWeaponHints(eqId, apples, hasIronArm)
 		for idx, w in hintRows do
 			local e = entries[idx]
 			if e then
@@ -575,6 +579,7 @@ function PilgrammedRightHud.Start(
 	end
 	LocalPlayer.CharacterAdded:Connect(bindCharHints)
 	LocalPlayer:GetAttributeChangedSignal("Mat_Apple"):Connect(refreshMoveHints)
+	LocalPlayer:GetAttributeChangedSignal("HasIronArmAccessory"):Connect(refreshMoveHints)
 	LocalPlayer:GetAttributeChangedSignal("ActiveSaveSlot"):Connect(function()
 		hudRoot.Visible = LocalPlayer:GetAttribute("ActiveSaveSlot") ~= nil
 		refreshMoveHints()
