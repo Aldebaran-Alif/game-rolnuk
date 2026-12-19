@@ -9,11 +9,13 @@
 --      clean small PilgrammedInkTheme dialogue "Looking for this?" right above HP & Mana bars ->
 --      Iron-Arm Gate Seal slam -> Boss HP Bar + Poise Bar + Boss Battle Music!
 
+local ContentProvider = game:GetService("ContentProvider")
 local Debris = game:GetService("Debris")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -82,6 +84,27 @@ local cutsceneCeilingY = -16.6
 local cutsceneGateZ = -566.5
 local cutsceneSlowMo = 1.0
 local slowMoToken = 0
+local ENTRANCE_SFX_ID = "rbxassetid://94138990589559"
+local entranceSound: Sound? = nil
+
+local function getOrCreateEntranceSound(): Sound
+	if entranceSound and entranceSound.Parent then
+		return entranceSound
+	end
+	local s = Instance.new("Sound")
+	s.Name = "BanditKingEntranceSFX"
+	s.SoundId = ENTRANCE_SFX_ID
+	s.Volume = 0.85
+	s.PlaybackSpeed = 1.0
+	s.Looped = false
+	local sfxGroup = SoundService:FindFirstChild("SFX")
+	if sfxGroup and sfxGroup:IsA("SoundGroup") then
+		s.SoundGroup = sfxGroup
+	end
+	s.Parent = SoundService
+	entranceSound = s
+	return s
+end
 
 -- Falling ceiling boulders (simulated with slow-mo time scale -> snaps to 100% speed on Boss impact!)
 type FallingBoulder = {
@@ -1348,6 +1371,9 @@ local function clearBossSlowMo()
 	slowMoToken += 1
 	LocalPlayer:SetAttribute("BossCutsceneActive", false)
 	applyPlayerAndBossSlowMo(1.0)
+	if entranceSound and entranceSound.IsPlaying then
+		entranceSound.PlaybackSpeed = 1.0
+	end
 end
 
 local function stepBossHudBars(dt: number)
@@ -1390,6 +1416,10 @@ function BanditKingBossClient.Start()
 	end
 	started = true
 	buildBossHud()
+	task.spawn(function()
+		local s = getOrCreateEntranceSound()
+		pcall(ContentProvider.PreloadAsync, ContentProvider, { s })
+	end)
 
 	-- Always ensure slow-mo resets cleanly if player respawns
 	LocalPlayer.CharacterAdded:Connect(function()
@@ -1448,6 +1478,11 @@ function BanditKingBossClient.Start()
 				slowMoToken += 1
 				local myTok = slowMoToken
 				applyPlayerAndBossSlowMo(0.24)
+				local es = getOrCreateEntranceSound()
+				es:Stop()
+				es.TimePosition = 0
+				es.PlaybackSpeed = 0.45
+				es:Play()
 				spawnCeilingBreachDebris(breachPos, 20)
 				spawnPlungeAirStreak(breachPos + Vector3.new(0, 4, 0), landPos + Vector3.new(0, 2, 0), slowDur)
 				PilgrammedVFX.PlayRockAmbushWarn(breachPos, true)
