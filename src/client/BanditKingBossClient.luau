@@ -85,7 +85,9 @@ local cutsceneGateZ = -566.5
 local cutsceneSlowMo = 1.0
 local slowMoToken = 0
 local ENTRANCE_SFX_ID = "rbxassetid://94138990589559"
+local ENTRANCE_ANIM_ID = "rbxassetid://136572321822031"
 local entranceSound: Sound? = nil
+local entranceAnimTrack: AnimationTrack? = nil
 
 local function getOrCreateEntranceSound(): Sound
 	if entranceSound and entranceSound.Parent then
@@ -778,6 +780,26 @@ local BOSS_HEAVY_SPEED_MULT: { [string]: number } = {
 	EscapeJump = 1.0,
 }
 
+local function getOrCreateEntranceAnimTrack(hum: Humanoid): AnimationTrack?
+	if entranceAnimTrack and entranceAnimTrack.Parent then
+		return entranceAnimTrack
+	end
+	local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+	local anim = Instance.new("Animation")
+	anim.AnimationId = ENTRANCE_ANIM_ID
+	local ok, tr = pcall(function()
+		return animator:LoadAnimation(anim)
+	end)
+	anim:Destroy()
+	if ok and tr then
+		tr.Priority = Enum.AnimationPriority.Action4
+		tr.Looped = false
+		entranceAnimTrack = tr
+		return tr
+	end
+	return nil
+end
+
 local function setBossSwordTrail(model: Model, enabled: boolean)
 	local blade = model:FindFirstChild("SwordBlade")
 	local tr = if blade then blade:FindFirstChild("SwordTrail") else nil
@@ -814,6 +836,31 @@ local function applyBossAnim(st: BossRigState)
 	local offset = math.max(0, workspace:GetServerTimeNow() - t0)
 
 	local idleTr = st.tracks.Idle
+
+	-- Use Roblox Animator AnimationTrack (136572321822031) for V2 CeilingPlunge -> HeroLand without KeyframePlayer conflict!
+	if rawName == "CeilingPlunge" or rawName == "HeroLand" then
+		if st.activeTrack then
+			st.activeTrack:Stop(0)
+			st.activeTrack = nil
+		end
+		if idleTr and idleTr.IsPlaying then
+			idleTr:Stop(0)
+		end
+		st.activeAnimName = rawName
+		local et = getOrCreateEntranceAnimTrack(st.hum)
+		if et then
+			if rawName == "CeilingPlunge" and not et.IsPlaying then
+				et:Play(0.05, 1, cutsceneSlowMo)
+			elseif et.IsPlaying then
+				et:AdjustSpeed(cutsceneSlowMo)
+			end
+		end
+		return
+	end
+
+	if entranceAnimTrack and entranceAnimTrack.IsPlaying then
+		entranceAnimTrack:Stop(0.1)
+	end
 
 	-- AdvancingSpinLunge uses a silky-smooth procedural RenderStepped two-handed grip & continuous RootJoint spin!
 	if rawName == "AdvancingSpinLunge" then
@@ -1373,6 +1420,9 @@ local function clearBossSlowMo()
 	applyPlayerAndBossSlowMo(1.0)
 	if entranceSound and entranceSound.IsPlaying then
 		entranceSound.PlaybackSpeed = 1.0
+	end
+	if entranceAnimTrack and entranceAnimTrack.IsPlaying then
+		entranceAnimTrack:AdjustSpeed(1.0)
 	end
 end
 
