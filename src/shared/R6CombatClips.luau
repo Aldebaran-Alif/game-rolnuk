@@ -251,6 +251,27 @@ local function createSwordIdle(): KeyframeSequence
 	end)
 end
 
+local function createGreatswordIdle(): KeyframeSequence
+	local PERIOD = 96
+	return buildBaked("Greatsword_Idle", true, Enum.AnimationPriority.Idle, PERIOD, function(f: number): FramePose
+		local wBody = math.sin(TWO_PI * (f / PERIOD))
+		local wArm = math.sin(TWO_PI * ((f - 5) / PERIOD))
+		local wWrist = math.sin(TWO_PI * ((f - 10) / PERIOD))
+		local pitch = -4.2 - 1.5 * wBody
+		local yaw = -14 + 2.4 * wBody
+		return {
+			Torso = { pitch, yaw, 1.2 * wBody, 0, -0.09 - 0.032 * wBody, 0 },
+			Head = { 4.2 + 1.3 * wBody, -yaw * 0.85, -0.8 * wBody },
+			["Right Arm"] = { 71 + 1.1 * wArm, 0, 0, 0, 0.06, 0 },
+			["Left Arm"] = { 28 - 2.6 * wArm, 8, -22 - 2.0 * wArm },
+			["Right Leg"] = { -8 - pitch * 0.7, -yaw * 0.75, 5.5 },
+			["Left Leg"] = { 10 - pitch * 0.7, -yaw * 0.75, -5.5 },
+			-- Shoulder carry, blade angled back.
+			Handle = { 86 + 0.65 * wWrist, 0, 0, 0, -0.14, -0.45 },
+		}
+	end)
+end
+
 -- ================================================================ 0b. Sword_Carry (40f looped, Action priority Right Arm + Handle!)
 -- Layers cleanly ABOVE R6_Walk / R6_Run / R6_Jump / R6_Fall (Movement) so the blade stays heroically carried
 -- while legs, torso, head, and left arm keep full expressive locomotion!
@@ -994,6 +1015,7 @@ end
 
 export type CombatClipName =
 	"Sword_Idle"
+	| "Greatsword_Idle"
 	| "Sword_Carry"
 	| "Sword_Combo1"
 	| "Sword_Combo2"
@@ -1037,6 +1059,8 @@ function R6CombatClips.Get(name: CombatClipName): KeyframeSequence
 	local ks: KeyframeSequence
 	if name == "Sword_Idle" then
 		ks = createSwordIdle()
+	elseif name == "Greatsword_Idle" then
+		ks = createGreatswordIdle()
 	elseif name == "Sword_Carry" then
 		ks = createSwordCarry()
 	elseif name == "Sword_Combo1" then

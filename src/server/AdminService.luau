@@ -19,6 +19,7 @@ local WeaponCatalog = require(Shared:WaitForChild("WeaponCatalog"))
 local WorldZones = require(Shared:WaitForChild("WorldZones"))
 
 local CombatService = require(script.Parent:WaitForChild("CombatService"))
+local Stormbreaker = require(script.Parent:WaitForChild("Stormbreaker"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 local StatEquipmentService = require(script.Parent:WaitForChild("StatEquipmentService"))
@@ -409,6 +410,13 @@ local COMMANDS: { [string]: CommandDef } = {
 			end
 			local ok = CombatService.GrantWeapon(player, arg)
 			return true, if ok then ("Granted " .. arg) else ("Already owned: " .. arg)
+		end,
+	},
+
+	EquipStormbreaker = {
+		minRole = "Admin",
+		run = function(player: Player)
+			return Stormbreaker.Toggle(player)
 		end,
 	},
 

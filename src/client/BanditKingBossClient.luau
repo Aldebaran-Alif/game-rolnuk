@@ -25,6 +25,7 @@ local PlayerSpeed = require(Shared:WaitForChild("PlayerSpeed"))
 local R6BossClips = require(Shared:WaitForChild("R6BossClips"))
 local R6Clips = require(Shared:WaitForChild("R6Clips"))
 local R6EnemyClips = require(Shared:WaitForChild("R6EnemyClips"))
+local swordMotion = require(Shared:WaitForChild("EnemySwordMotion"))
 local ZoneAudioConfig = require(Shared:WaitForChild("ZoneAudioConfig"))
 
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
@@ -971,13 +972,13 @@ local function attachBossRig(model: Model)
 	KeyframePlayer.MarkDirty(model)
 	local tracks: { [string]: any } = {
 		-- Reused proven locomotion, mobility, reaction & stagger clips (~0.85x heavy boss cadence)
-		Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
-		Walk = KeyframePlayer.Load(model, R6Clips.Get("Walk")),
-		Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Run")),
-		FrontRoll = KeyframePlayer.Load(model, R6Clips.Get("Roll")),
-		BackRoll = KeyframePlayer.Load(model, R6Clips.Get("Roll")),
-		SideDashL = KeyframePlayer.Load(model, R6Clips.Get("DashLeft")),
-		SideDashR = KeyframePlayer.Load(model, R6Clips.Get("DashRight")),
+		Idle = KeyframePlayer.Load(model, R6BossClips.Get("Idle")),
+		Walk = KeyframePlayer.Load(model, swordMotion(R6Clips.Get("Walk"), "OldGreatsword", true)),
+		Run = KeyframePlayer.Load(model, swordMotion(R6EnemyClips.Get("Thief_Run"), "OldGreatsword", true)),
+		FrontRoll = KeyframePlayer.Load(model, swordMotion(R6Clips.Get("Roll"), "OldGreatsword", true)),
+		BackRoll = KeyframePlayer.Load(model, swordMotion(R6Clips.Get("Roll"), "OldGreatsword", true)),
+		SideDashL = KeyframePlayer.Load(model, swordMotion(R6Clips.Get("DashLeft"), "OldGreatsword", true)),
+		SideDashR = KeyframePlayer.Load(model, swordMotion(R6Clips.Get("DashRight"), "OldGreatsword", true)),
 		HitFlinch = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
 		ParryRecoil = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_HitFlinch")),
 		Staggered = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Stagger")),

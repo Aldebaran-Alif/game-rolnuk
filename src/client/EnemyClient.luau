@@ -18,6 +18,7 @@ local KeyframePlayer = require(Shared:WaitForChild("KeyframePlayer"))
 local Net = require(Shared:WaitForChild("Net"))
 local R6Clips = require(Shared:WaitForChild("R6Clips"))
 local R6EnemyClips = require(Shared:WaitForChild("R6EnemyClips"))
+local swordMotion = require(Shared:WaitForChild("EnemySwordMotion"))
 
 local CombatClient = require(script.Parent:WaitForChild("CombatClient"))
 local InkTheme = require(script.Parent:WaitForChild("PilgrammedInkTheme"))
@@ -954,10 +955,11 @@ local function trackEnemy(model: Instance)
 			Ston_HitFlinch = filthFlinch,
 		}
 	else
+		local weapon = model:GetAttribute("WeaponId") :: string?
 		tracks = {
-			Thief_Idle = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Idle")),
-			Thief_Run = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Run")),
-			Thief_Backstep = KeyframePlayer.Load(model, R6Clips.Get("Roll")),
+			Thief_Idle = KeyframePlayer.Load(model, swordMotion(R6EnemyClips.Get("Thief_Idle"), weapon)),
+			Thief_Run = KeyframePlayer.Load(model, swordMotion(R6EnemyClips.Get("Thief_Run"), weapon)),
+			Thief_Backstep = KeyframePlayer.Load(model, swordMotion(R6Clips.Get("Roll"), weapon)),
 			Thief_Combo1 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo1")),
 			Thief_Combo2 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo2")),
 			Thief_Combo3 = KeyframePlayer.Load(model, R6EnemyClips.Get("Thief_Combo3")),

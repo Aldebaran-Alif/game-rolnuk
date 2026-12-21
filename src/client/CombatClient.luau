@@ -27,6 +27,7 @@ local LocalPlayer = Players.LocalPlayer
 
 type CharCombatTracks = {
 	SwordIdle: any,
+	GreatswordIdle: any,
 	SwordCarry: any,
 	Combo1: any,
 	Combo2: any,
@@ -208,6 +209,7 @@ local function getOrLoadTracks(char: Model): CharCombatTracks?
 	suppressDefaultToolAnims(char, hum)
 	local loaded: CharCombatTracks = {
 		SwordIdle = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Idle")),
+		GreatswordIdle = KeyframePlayer.Load(char, R6CombatClips.Get("Greatsword_Idle")),
 		SwordCarry = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Carry")),
 		Combo1 = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Combo1")),
 		Combo2 = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Combo2")),
@@ -402,11 +404,13 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 		suppressDefaultToolAnims(char, hum)
 	end
 
-	local suppressStance = char:GetAttribute(MovementConfig.AttrWallClimbing) == true
+	local shoulderCarry = weaponId == "OldGreatsword"
+	local movingSpecial = char:GetAttribute(MovementConfig.AttrWallClimbing) == true
 		or char:GetAttribute(MovementConfig.AttrDiving) == true
-		or char:GetAttribute(MovementConfig.AttrLongIdleSitting) == true
 		or char:GetAttribute("LocalDiving") == true
 		or char:GetAttribute("LocalRolling") == true
+	local suppressStance = (movingSpecial and not shoulderCarry)
+		or char:GetAttribute(MovementConfig.AttrLongIdleSitting) == true
 		or char:GetAttribute(CombatConfig.AttrBlocking) == true
 		or (char == LocalPlayer.Character and blockingLocal)
 
@@ -414,7 +418,7 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 	local targetCarry: any? = nil
 	if hum.Health > 0 and not suppressStance then
 		if WeaponCatalog.IsMelee(weaponId) then
-			targetIdle = trs.SwordIdle
+			targetIdle = if shoulderCarry then trs.GreatswordIdle else trs.SwordIdle
 			targetCarry = trs.SwordCarry
 		elseif weaponId == CombatConfig.MagicBranchId then
 			targetIdle = trs.BranchIdle
@@ -448,11 +452,11 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 
 	local wantTrack: any? = nil
 	if targetIdle and targetCarry then
-		wantTrack = if curMode == "Idle" then targetIdle else targetCarry
+		wantTrack = if shoulderCarry or curMode == "Idle" then targetIdle else targetCarry
 	end
 
 	local carryRate = math.clamp(flatSpeed / MovementConfig.WalkBaseSpeed, 0.85, 1.40)
-	local allIdleCarry = { trs.SwordIdle, trs.SwordCarry, trs.BranchIdle, trs.BranchCarry }
+	local allIdleCarry = { trs.SwordIdle, trs.GreatswordIdle, trs.SwordCarry, trs.BranchIdle, trs.BranchCarry }
 	for _, t in allIdleCarry do
 		if t == wantTrack then
 			local targetRate = if t == targetCarry then carryRate else 1

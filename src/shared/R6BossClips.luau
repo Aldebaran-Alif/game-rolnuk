@@ -181,12 +181,12 @@ local function createIdle(): KeyframeSequence
 		return {
 			Torso = { pitch, yaw, 0, 0, -0.08 - 0.028 * wBody, 0 },
 			Head = { 5.5 + 1.2 * wBody, -yaw * 0.85, 0 },
-			-- Right arm forward-down carrying heavy Old Greatsword cleanly off the floor!
-			["Right Arm"] = { 16 + 2.5 * wArm, 6 + 1.2 * wArm, 18 + 1.8 * wArm },
+			-- Shoulder carry, blade angled back.
+			["Right Arm"] = { 71 + 1.1 * wArm, 0, 0, 0, 0.06, 0 },
 			["Left Arm"] = { 18 - 2.2 * wArm, 4, -14 - 1.5 * wArm },
 			["Right Leg"] = { -8 - pitch * 0.75, -yaw * 0.72, 6 },
 			["Left Leg"] = { 10 - pitch * 0.75, -yaw * 0.72, -6 },
-			Handle = { 14 + 2.5 * wWrist, 26 + 1.8 * wWrist, -6 },
+			Handle = { 86 + 0.65 * wWrist, 0, 0, 0, -0.19, -0.51 },
 		}
 	end)
 end

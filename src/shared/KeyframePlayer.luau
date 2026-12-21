@@ -645,6 +645,14 @@ local acc: { [string]: Acc } = {}
 local groupS: { [string]: number } = {}
 local groupSP: { [string]: number } = {}
 
+-- Keep locomotion on the torso and legs, including Action3 rolls.
+-- Weapon actions keep their normal priority over the shoulder pose.
+local shoulderLocomotion: {[string]: boolean} = {
+	R6_Walk = true, R6_Run = true, R6_Jump = true, R6_Fall = true,
+	R6_DoubleJump = true, R6_WallClimb = true, R6_Dive = true,
+	R6_Roll = true, R6_DashLeft = true, R6_DashRight = true,
+}
+
 local function stepRig(r: Rig, dt: number, write: boolean)
 	if r.dirty then
 		scan(r)
@@ -681,6 +689,13 @@ local function stepRig(r: Rig, dt: number, write: boolean)
 	end)
 	local scale = r.model:GetScale()
 	table.clear(acc)
+	local shoulder = false
+	for _, track in tracks do
+		if track._clip.name == "Greatsword_Idle" and track.IsPlaying then
+			shoulder = true
+			break
+		end
+	end
 
 	local g = 1
 	while g <= #tracks do
@@ -695,6 +710,9 @@ local function stepRig(r: Rig, dt: number, write: boolean)
 			local w = tracks[k].WeightCurrent
 			if w > 0 then
 				for name in tracks[k]._clip.joints do
+					if shoulder and (name == "Right Arm" or name == "Handle") and shoulderLocomotion[tracks[k]._clip.name] then
+						continue
+					end
 					if r.joints[name] then
 						groupS[name] = (groupS[name] or 0) + w
 						groupSP[name] = (groupSP[name] or 0) + math.min(w, 1)
@@ -709,6 +727,9 @@ local function stepRig(r: Rig, dt: number, write: boolean)
 				continue
 			end
 			for name, keys in tr._clip.joints do
+				if shoulder and (name == "Right Arm" or name == "Handle") and shoulderLocomotion[tr._clip.name] then
+					continue
+				end
 				if not r.joints[name] then
 					continue
 				end

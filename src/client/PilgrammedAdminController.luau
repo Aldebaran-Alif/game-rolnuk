@@ -447,6 +447,10 @@ function PilgrammedAdminController.Start(
 			end
 		end
 
+		makeActionBtn(iGrid3, wOrder + 1, "Equip Stormbreaker", C.TabStats, function()
+			fireAdmin("EquipStormbreaker")
+		end)
+
 		-- ================================================================ TAB 4: WORLD
 		local wPage = tabPages.World
 		addSectionHeader(wPage, "Time of Day", 1)

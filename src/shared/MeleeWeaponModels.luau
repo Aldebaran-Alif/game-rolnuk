@@ -599,12 +599,67 @@ local function buildIronArmRelic(container: Instance, baseCFrame: CFrame?): Buil
 	return { handle = handle, blade = blade, trail = trail }
 end
 
-local function buildOldGreatsword(container: Instance, baseCFrame: CFrame?, scaleOpt: number?): BuiltMeleeModel
-	return buildFacetedSword(SWORD_SPECS.OldGreatsword, container, baseCFrame, scaleOpt)
-end
-
 local function buildOldSword(container: Instance, baseCFrame: CFrame?, scaleOpt: number?): BuiltMeleeModel
 	return buildFacetedSword(SWORD_SPECS.OldSword, container, baseCFrame, scaleOpt)
+end
+
+local triangle = require(script.Parent.WeaponGeometry)
+local function classic(great: boolean, container: Instance, base: CFrame?, scale: number?): BuiltMeleeModel
+ local s = scale or 1
+ local V,rgb = Vector3.new,Color3.fromRGB
+ local mat = if great then Enum.Material.Wood else Enum.Material.CorrodedMetal
+ local spec = if great then SWORD_SPECS.OldGreatsword else SWORD_SPECS.OldSword
+ local grip = if great then .78 else .52
+ local guard = if great then 1.44 else .901
+ local length = if great then 6.27512 else 4.2
+ local h = makePart("Handle",V(.185,.225,if great then 1.13 else .62)*s,rgb(72,43,29),Enum.Material.Wood)
+ h.CFrame = base or CFrame.identity
+ h.Parent = container
+ h:SetAttribute("SwordDesign",if great then "WoodenGreatsword" else "RustedSword")
+ local function pos(x:number,y:number,z:number): Vector3
+  return V(x,y,grip-z)*s
+ end
+ local dark = if great then rgb(121,52,16) else rgb(81,53,39)
+ local function block(name:string,size:Vector3,center:Vector3,angle:number)
+  local p=makePart(name,size*s,dark,mat)
+  p.Parent=container
+  weldTo(h,p,CFrame.new(center)*CFrame.Angles(angle,0,0))
+ end
+ local span=if great then 1.3932 else 1.1556
+ local depth=if great then .30 else .26
+ block("Crossguard",V(depth,span*.5,.23),pos(0,0,guard),0)
+ for _,k in {-1,1} do
+  block("GuardWing",V(depth*.86,span*.27,.195),pos(0,k*span*.37,guard+.026),-k*.165)
+ end
+ local pom=if great then .383 else .434
+ block("Pommel",V(.25,pom,.176),pos(0,0,.12),0)
+ block("PommelCap",V(.204,pom*.78,.05),pos(0,0,.025),0)
+ block("PommelCollar",V(.205,pom*.79,.04),pos(0,0,.214),0)
+ local profile={{.182,.082,.90},{.158,.072,1.66},{.203,.087,3.49},{.136,.066,3.98},{0,0,4.20}}
+ for _,face in {-1,1} do
+  for _,side in {-1,1} do
+   local col=if great then (if side==face then rgb(196,105,45) else rgb(147,71,26)) else (if side==face then rgb(100,82,70) else rgb(67,54,47))
+   local function ring(q:{number}):(Vector3,Vector3)
+    local z=if great then (if q[3]<1 then guard else 1.53912+(q[3]-1)*1.48) else q[3]
+    return pos(face*q[2]*(if great then 1.16 else 1),0,z),pos(0,side*q[1]*(if great then 1.29 else 1.08),z)
+   end
+   for j=1,4 do
+    local a,b=ring(profile[j])
+    local c,d=ring(profile[j+1])
+    triangle(h,container,a,b,c,col,mat,.012*s)
+    if j<4 then triangle(h,container,b,d,c,col,mat,.012*s) end
+   end
+  end
+ end
+ local start=guard+.10
+ local blade=makePart("SwordBlade",V(.17,.42,length-start)*s,dark,mat)
+ blade.Transparency=1
+ blade.CastShadow=false
+ blade.Parent=container
+ weldTo(h,blade,CFrame.new(pos(0,0,(start+length)/2)))
+ local half=(length-start)*s/2
+ local trail=attachTrail(blade,half,-half,spec.trailCol0,spec.trailCol1,spec.trailLifetime)
+ return {handle=h,blade=blade,trail=trail}
 end
 
 function MeleeWeaponModels.BuildInto(
@@ -613,9 +668,10 @@ function MeleeWeaponModels.BuildInto(
 	baseCFrame: CFrame?,
 	scaleOpt: number?
 ): BuiltMeleeModel
-	if weaponId == "OldGreatsword" then
-		return buildOldGreatsword(container, baseCFrame, scaleOpt)
-	elseif weaponId == "WoodenDagger" then
+	if weaponId == "OldSword" or weaponId == "OldGreatsword" then
+		return classic(weaponId == "OldGreatsword", container, baseCFrame, scaleOpt)
+	end
+	if weaponId == "WoodenDagger" then
 		return buildWoodenDagger(container, baseCFrame)
 	elseif weaponId == "CopperSword" then
 		return buildCopperSword(container, baseCFrame, scaleOpt)
