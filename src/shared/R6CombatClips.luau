@@ -242,8 +242,8 @@ local function createSwordIdle(): KeyframeSequence
 		local wWrist = math.sin(TWO_PI * ((f - 10) / PERIOD))
 		return {
 			["Right Arm"] = { 8 + 0.8 * wArm, -2, -5 + 0.4 * wArm },
-			-- Keep a small inward guard without letting the R6 arm clip through the torso.
-			["Left Arm"] = { 10 - 0.6 * wArm, 0, 20 + 0.6 * wArm },
+			-- Cross the chest gently, with enough forward offset to stay clear of the torso.
+			["Left Arm"] = { 25 - 0.8 * wArm, -10, 34 + 0.8 * wArm },
 			-- A relaxed, slightly angled low carry instead of a straight-down blade.
 			Handle = { -10 + 1.0 * wWrist, 24 + 0.8 * wWrist, -3 },
 		}
