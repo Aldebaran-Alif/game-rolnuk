@@ -29,6 +29,7 @@ type CharCombatTracks = {
 	SwordIdle: any,
 	GreatswordIdle: any,
 	SwordCarry: any,
+	SwordDraw: any,
 	Combo1: any,
 	Combo2: any,
 	Combo3: any,
@@ -211,6 +212,7 @@ local function getOrLoadTracks(char: Model): CharCombatTracks?
 		SwordIdle = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Idle")),
 		GreatswordIdle = KeyframePlayer.Load(char, R6CombatClips.Get("Greatsword_Idle")),
 		SwordCarry = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Carry")),
+		SwordDraw = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Draw")),
 		Combo1 = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Combo1")),
 		Combo2 = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Combo2")),
 		Combo3 = KeyframePlayer.Load(char, R6CombatClips.Get("Sword_Combo3")),
@@ -302,6 +304,55 @@ local function getEquippedWeaponId(char: Model?): string
 		end
 	end
 	return ""
+end
+
+local function isDrawSword(weaponId: string): boolean
+	local spec = WeaponCatalog.Get(weaponId)
+	return spec ~= nil
+		and spec.kind == "Melee"
+		and string.find(spec.classLabel, "Sword", 1, true) ~= nil
+end
+
+local function playSwordDraw(char: Model, trs: CharCombatTracks)
+	if trs.SwordDraw.IsPlaying then
+		trs.SwordDraw:Stop(0)
+	end
+	local hidden: { [BasePart]: number } = {}
+	local function setVisible(visible: boolean)
+		for part, oldTransparency in hidden do
+			if part.Parent then
+				part.LocalTransparencyModifier = if visible then oldTransparency else 1
+			end
+		end
+	end
+	local equippedTool: Tool? = nil
+	for _, child in char:GetChildren() do
+		if child:IsA("Tool") then
+			local weaponId = child:GetAttribute("WeaponId")
+			if typeof(weaponId) == "string" and isDrawSword(weaponId) then
+				equippedTool = child
+				break
+			end
+		end
+	end
+	if equippedTool then
+		for _, descendant in equippedTool:GetDescendants() do
+			if descendant:IsA("BasePart") then
+				hidden[descendant] = descendant.LocalTransparencyModifier
+				descendant.LocalTransparencyModifier = 1
+			end
+		end
+	end
+	local revealConnection = trs.SwordDraw:GetMarkerReachedSignal("RevealSword"):Connect(function()
+		setVisible(true)
+	end)
+	local endedConnection = trs.SwordDraw.Ended:Connect(function()
+		setVisible(true)
+		revealConnection:Disconnect()
+		endedConnection:Disconnect()
+	end)
+	trs.SwordDraw.Looped = false
+	trs.SwordDraw:Play(0.05, 1, 1)
 end
 
 local function playConsumeClipForChar(char: Model, clip: unknown): boolean
@@ -455,7 +506,7 @@ local function updateIdleCarryForChar(char: Model, hum: Humanoid, root: BasePart
 		wantTrack = if shoulderCarry or curMode == "Idle" then targetIdle else targetCarry
 	end
 
-	local carryRate = math.clamp(flatSpeed / MovementConfig.WalkBaseSpeed, 0.85, 1.40)
+	local carryRate = math.clamp(flatSpeed / MovementConfig.WalkBaseSpeed, 0.85, 1.15)
 	local allIdleCarry = { trs.SwordIdle, trs.GreatswordIdle, trs.SwordCarry, trs.BranchIdle, trs.BranchCarry }
 	for _, t in allIdleCarry do
 		if t == wantTrack then
@@ -1023,6 +1074,19 @@ local function bindRemoteCharacter(player: Player, char: Model)
 	if not trs then
 		return
 	end
+	local previousWeaponId = getEquippedWeaponId(char)
+	if isDrawSword(previousWeaponId) then
+		playSwordDraw(char, trs)
+	end
+	char:GetAttributeChangedSignal(CombatConfig.AttrEquippedWeapon):Connect(function()
+		local nextId = getEquippedWeaponId(char)
+		if previousWeaponId == "" and isDrawSword(nextId) then
+			playSwordDraw(char, trs)
+		elseif nextId == "" and trs.SwordDraw.IsPlaying then
+			trs.SwordDraw:Stop(0.08)
+		end
+		previousWeaponId = nextId
+	end)
 	local rootInst = char:WaitForChild("HumanoidRootPart", 5)
 	local root = if rootInst and rootInst:IsA("BasePart") then rootInst else nil
 
@@ -1190,8 +1254,16 @@ local function bindLocalCharacter(char: Model)
 	end)
 
 	local prevEquippedId = getEquippedWeaponId(char)
+	if isDrawSword(prevEquippedId) then
+		local trs = tracksByChar[char]
+		if trs then
+			playSwordDraw(char, trs)
+		end
+	end
 	char:GetAttributeChangedSignal(CombatConfig.AttrEquippedWeapon):Connect(function()
 		local nextId = getEquippedWeaponId(char)
+		local previousId = prevEquippedId
+		local shouldDrawSword = previousId == "" and isDrawSword(nextId)
 		if nextId ~= prevEquippedId then
 			if nextId ~= "" then
 				SfxController.PlayUI("WeaponEquip")
@@ -1207,6 +1279,12 @@ local function bindLocalCharacter(char: Model)
 			bufferedM1At = nil
 		end
 		updateIdleCarryForChar(char, humInst, rootInst)
+		local trs = tracksByChar[char]
+		if shouldDrawSword and trs then
+			playSwordDraw(char, trs)
+		elseif nextId == "" and trs and trs.SwordDraw.IsPlaying then
+			trs.SwordDraw:Stop(0.08)
+		end
 	end)
 
 	char:GetAttributeChangedSignal(CombatConfig.AttrCombatSeq):Connect(function()

@@ -1,7 +1,8 @@
 --!strict
 -- Smooth 60 FPS craft-eased R6 Player Combat animations (Pilgrammed video-matched, method by fwjelaa):
 --   Wooden Sword (full 6-joint + Handle wrist Motor6D articulation + TrailOn/TrailOff markers):
---     Sword_Idle (video-matched forward-up diagonal hold), Sword_Carry (fluid stride sway),
+--     Sword_Idle (neutral legs with a quiet close sword hold), Sword_Carry (compact stride sway),
+--     Sword_Draw (reach over the shoulder and pull to ready),
 --     Sword_Combo1/2/3 (smooth flowing arcs + wrist whip), Sword_Aerial,
 --     Sword_HeavySpin (straight-back coil + level horizontal 360+ whirlwind + cross-chest finish),
 --     Sword_Block, Sword_ParrySuccess
@@ -227,28 +228,26 @@ local function buildBaked(
 	return ks
 end
 
--- ================================================================ 0a. Sword_Idle (96f looped, Pilgrammed video-matched!)
--- Matches user video: athletic warrior poise, right arm cleanly separated at side,
--- sword held forward & slightly up angled diagonally inward, overlapping arm & wrist breath!
+-- ================================================================ 0a. Sword_Idle (120f looped, restrained ordinary-sword stance)
+-- Keep the legs straight and close; only the arms and blade have a very small idle breath.
 local function createSwordIdle(): KeyframeSequence
-	local PERIOD = 96
+	local PERIOD = 120
+	local mask: { [string]: boolean } = {
+		["Right Arm"] = true,
+		["Left Arm"] = true,
+		Handle = true,
+	}
 	return buildBaked("Sword_Idle", true, Enum.AnimationPriority.Idle, PERIOD, function(f: number): FramePose
-		local wBody = math.sin(TWO_PI * (f / PERIOD))
 		local wArm = math.sin(TWO_PI * ((f - 5) / PERIOD))
 		local wWrist = math.sin(TWO_PI * ((f - 10) / PERIOD))
-		local pitch = -4.2 - 1.5 * wBody
-		local yaw = -14 + 2.4 * wBody
 		return {
-			Torso = { pitch, yaw, 1.2 * wBody, 0, -0.09 - 0.032 * wBody, 0 },
-			Head = { 4.2 + 1.3 * wBody, -yaw * 0.85, -0.8 * wBody },
-			["Right Arm"] = { 10 + 2.8 * wArm, 6 + 1.6 * wArm, 18 + 2.2 * wArm },
-			["Left Arm"] = { 28 - 2.6 * wArm, 8, -22 - 2.0 * wArm },
-			["Right Leg"] = { -8 - pitch * 0.7, -yaw * 0.75, 5.5 },
-			["Left Leg"] = { 10 - pitch * 0.7, -yaw * 0.75, -5.5 },
-			-- +rx pitches -Z (blade) UPWARD above horizontal (+6 + arm +10 = ~+16 deg above flat!)
-			Handle = { 6 + 3.0 * wWrist, 36 + 2.2 * wWrist, -6 },
+			["Right Arm"] = { 12 + 1.0 * wArm, 2, 9 + 0.6 * wArm },
+			-- Left forearm sits across the chest in the compact Pilgrammed guard.
+			["Left Arm"] = { 54 - 1.2 * wArm, -12, -18 - 0.8 * wArm },
+			-- A relaxed, slightly angled low carry instead of a straight-down blade.
+			Handle = { -10 + 1.0 * wWrist, 24 + 0.8 * wWrist, -3 },
 		}
-	end)
+	end, mask)
 end
 
 local function createGreatswordIdle(): KeyframeSequence
@@ -272,20 +271,63 @@ local function createGreatswordIdle(): KeyframeSequence
 	end)
 end
 
--- ================================================================ 0b. Sword_Carry (40f looped, Action priority Right Arm + Handle!)
--- Layers cleanly ABOVE R6_Walk / R6_Run / R6_Jump / R6_Fall (Movement) so the blade stays heroically carried
--- while legs, torso, head, and left arm keep full expressive locomotion!
+-- ================================================================ 0b. Sword_Carry (50f looped, Action priority arms + Handle)
+-- Match the stride with a guarded left arm and a steadier sword arm held low at the right side.
 local function createSwordCarry(): KeyframeSequence
-	local PERIOD = 40
-	local mask: { [string]: boolean } = { ["Right Arm"] = true, Handle = true }
+	local PERIOD = 50
+	local mask: { [string]: boolean } = { ["Right Arm"] = true, ["Left Arm"] = true, Handle = true }
 	return buildBaked("Sword_Carry", true, Enum.AnimationPriority.Action, PERIOD, function(f: number): FramePose
 		local wArm = math.sin(TWO_PI * (f / PERIOD))
-		local wWrist = math.sin(TWO_PI * ((f - 5) / PERIOD))
+		local wLeft = math.sin(TWO_PI * ((f - PERIOD * 0.5) / PERIOD))
+		local wWrist = math.sin(TWO_PI * ((f - 6) / PERIOD))
 		return {
-			["Right Arm"] = { 12 + 10 * wArm, 8, 22 + 3.5 * wArm },
-			Handle = { -10 + 6 * wWrist, 22 + 4 * wWrist, -6 },
+			["Right Arm"] = { 7 + 2.0 * wArm, 3, 10 + 1.0 * wArm },
+			["Left Arm"] = { 18 + 3.5 * wLeft, 4, -13 - 1.5 * wLeft },
+			Handle = { -18 + 1.5 * wWrist, 18 + 1.8 * wWrist, -2 },
 		}
 	end, mask)
+end
+
+-- ================================================================ 0c. Sword_Draw (96f one-shot, matched to the supplied R6 reference)
+-- Reach behind, bring the blade upright by the shoulder, sweep across, then settle into carry.
+local function createSwordDraw(): KeyframeSequence
+	local TOTAL = 96
+	local mask: { [string]: boolean } = { ["Right Arm"] = true, ["Left Arm"] = true, Handle = true }
+	local xs = { 0, 20, 36, 48, 60, 72, 84, 96 }
+	local eases: { EaseName } = { "sine_inout", "quad_out", "sine_inout", "quad_out", "sine_inout", "quad_out", "sine_inout" }
+	local rX = { 3, 14, 70, 46, 67, 38, 10, 7 }
+	local rY = { 1, -5, -10, -2, -8, 0, 4, 3 }
+	local rZ = { 8, 18, 34, 24, 32, 22, 12, 10 }
+	local lX = { 16, 18, 12, 25, 21, 24, 16, 16 }
+	local lZ = { -12, -14, -9, -18, -15, -18, -12, -12 }
+	local hX = { -18, -8, 78, 8, 55, -2, -18, -18 }
+	local hY = { 18, 14, -20, -4, -10, 8, 18, 18 }
+	local hZ = { -2, 0, 4, 10, 2, 2, -2, -2 }
+	local hPX = { 0, 0, -0.12, -0.10, -0.06, -0.02, 0, 0 }
+	local hPY = { 0, 0, -0.10, -0.08, -0.04, -0.02, 0, 0 }
+	local hPZ = { 0, 0, 0.16, 0.12, 0.08, 0.04, 0, 0 }
+	return buildBaked("Sword_Draw", false, Enum.AnimationPriority.Action2, TOTAL, function(f: number): FramePose
+		return {
+			["Right Arm"] = {
+				evalEased(xs, rX, eases, f),
+				evalEased(xs, rY, eases, f),
+				evalEased(xs, rZ, eases, f),
+			},
+			["Left Arm"] = {
+				evalEased(xs, lX, eases, f),
+				1,
+				evalEased(xs, lZ, eases, f),
+			},
+			Handle = {
+				evalEased(xs, hX, eases, f),
+				evalEased(xs, hY, eases, f),
+				evalEased(xs, hZ, eases, f),
+				evalEased(xs, hPX, eases, f),
+				evalEased(xs, hPY, eases, f),
+				evalEased(xs, hPZ, eases, f),
+			},
+		}
+	end, mask, { { frame = 36, name = "RevealSword" } })
 end
 
 -- ================================================================ 1. Sword_Combo1 (27f = 0.450s, strike at f12 = 0.20s)
@@ -1017,6 +1059,7 @@ export type CombatClipName =
 	"Sword_Idle"
 	| "Greatsword_Idle"
 	| "Sword_Carry"
+	| "Sword_Draw"
 	| "Sword_Combo1"
 	| "Sword_Combo2"
 	| "Sword_Combo3"
@@ -1063,6 +1106,8 @@ function R6CombatClips.Get(name: CombatClipName): KeyframeSequence
 		ks = createGreatswordIdle()
 	elseif name == "Sword_Carry" then
 		ks = createSwordCarry()
+	elseif name == "Sword_Draw" then
+		ks = createSwordDraw()
 	elseif name == "Sword_Combo1" then
 		ks = createCombo1()
 	elseif name == "Sword_Combo2" then
