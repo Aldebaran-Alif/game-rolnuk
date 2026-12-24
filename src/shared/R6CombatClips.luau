@@ -243,7 +243,7 @@ local function createSwordIdle(): KeyframeSequence
 		return {
 			["Right Arm"] = { 8 + 0.8 * wArm, 1, 1 + 0.4 * wArm },
 			-- Left forearm sits across the chest in the compact Pilgrammed guard.
-			["Left Arm"] = { 54 - 1.2 * wArm, -12, -18 - 0.8 * wArm },
+			["Left Arm"] = { 24 - 0.8 * wArm, -6, -3 - 0.5 * wArm },
 			-- A relaxed, slightly angled low carry instead of a straight-down blade.
 			Handle = { -10 + 1.0 * wWrist, 24 + 0.8 * wWrist, -3 },
 		}
