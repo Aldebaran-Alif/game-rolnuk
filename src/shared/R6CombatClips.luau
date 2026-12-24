@@ -241,7 +241,7 @@ local function createSwordIdle(): KeyframeSequence
 		local wArm = math.sin(TWO_PI * ((f - 5) / PERIOD))
 		local wWrist = math.sin(TWO_PI * ((f - 10) / PERIOD))
 		return {
-			["Right Arm"] = { 12 + 1.0 * wArm, 2, 9 + 0.6 * wArm },
+			["Right Arm"] = { 8 + 0.8 * wArm, 1, 1 + 0.4 * wArm },
 			-- Left forearm sits across the chest in the compact Pilgrammed guard.
 			["Left Arm"] = { 54 - 1.2 * wArm, -12, -18 - 0.8 * wArm },
 			-- A relaxed, slightly angled low carry instead of a straight-down blade.
@@ -281,8 +281,8 @@ local function createSwordCarry(): KeyframeSequence
 		local wLeft = math.sin(TWO_PI * ((f - PERIOD * 0.5) / PERIOD))
 		local wWrist = math.sin(TWO_PI * ((f - 6) / PERIOD))
 		return {
-			["Right Arm"] = { 7 + 2.0 * wArm, 3, 10 + 1.0 * wArm },
-			["Left Arm"] = { 18 + 3.5 * wLeft, 4, -13 - 1.5 * wLeft },
+			["Right Arm"] = { 5 + 1.2 * wArm, 1, 1 + 0.5 * wArm },
+			["Left Arm"] = { 48 + 2.5 * wLeft, -10, -17 - 1.0 * wLeft },
 			Handle = { -18 + 1.5 * wWrist, 18 + 1.8 * wWrist, -2 },
 		}
 	end, mask)
