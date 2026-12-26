@@ -49,3 +49,8 @@ Aturan pengisian:
 - **Jangan** mengedit atau menghapus baris milik developer lain. File ini memakai `merge=union` di `.gitattributes`; jika tetap terjadi conflict, **pertahankan semua baris**.
 - **Wajib** ikut di-commit bersama perubahan fitur/fix agar langsung muncul di bagian **Timeline Prompt** pada website progres.
 
+
+## 5. Wajib Playtest Sebelum Masuk Main
+- Kerjakan satu perubahan kecil di branch terpisah.
+- Jangan merge atau push ke main sebelum developer playtest dan bilang OK.
+- Bagian ini berlaku di atas instruksi commit/push lain di file ini.
